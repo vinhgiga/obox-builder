@@ -26,8 +26,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from tests.runtime import collection_filter, resource_for
 from tests.storage import database
 
-CUSTOMERS = "/api/customers"
-INVOICES = "/api/invoices"
+CUSTOMERS = "/api/admin/customers"
+INVOICES = "/api/admin/invoices"
+TYPES = "/api/admin/types"
 GROUPS = CUSTOMERS + ":groups"
 
 
@@ -379,7 +380,7 @@ def test_filter_operator_matrix_compares_to_sql(tmp_path: Path) -> None:
                         )
                         result = await get(
                             client,
-                            "/api/types",
+                            TYPES,
                             filter=collection_filter((field, op, [token] if op == "in" else token)),
                         )
                         assert [row["id"] for row in result["items"]] == list(expected), (field, op)
@@ -393,10 +394,10 @@ def test_filter_operator_matrix_compares_to_sql(tmp_path: Path) -> None:
                 (("note", "contains", "%_*"), [1]),
                 (("occurred_at", "in", ["2021-01-01T16:00:00Z", "2021-01-02T00:00:00Z"]), [1, 2]),
             ]:
-                result = await get(client, "/api/types", filter=collection_filter(term))
+                result = await get(client, TYPES, filter=collection_filter(term))
                 assert [row["id"] for row in result["items"]] == ids, term
 
-            groups = await get(client, "/api/types:groups", group="-note,-state,-calendar_day")
+            groups = await get(client, TYPES + ":groups", group="-note,-state,-calendar_day")
             assert groups["items"] == [
                 {
                     "key": {"note": first["note"], "state": "draft", "calendarDay": "2021-01-01"},
@@ -439,9 +440,9 @@ def test_collection_query_validation(tmp_path: Path) -> None:
                 (CUSTOMERS, "group", "state"),
                 (CUSTOMERS, "cursor", "opaque"),
                 (INVOICES, "filter", collection_filter(("invoice_date", "is", "2021-02-29"))),
-                ("/api/types", "filter", collection_filter(("payload", "is_empty", None))),
-                ("/api/types", "ordering", "payload"),
-                ("/api/types:groups", "group", "payload"),
+                (TYPES, "filter", collection_filter(("payload", "is_empty", None))),
+                (TYPES, "ordering", "payload"),
+                (TYPES + ":groups", "group", "payload"),
                 (GROUPS, "group", "state,state"),
                 (GROUPS, "group", "id,state,country,city"),
             ]:

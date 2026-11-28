@@ -6,11 +6,13 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
+import sqlalchemy as sa
+from sqlalchemy.orm import Mapper
+
 from obox.api import ModelApi
 from obox.core.exceptions import ImproperlyConfigured
 from obox.resources import ModelResource
 from obox.views.generic import ModelViewSet
-from obox.views.generic._model import model_permission
 
 if TYPE_CHECKING:
     from obox.apps import AppConfig
@@ -53,7 +55,7 @@ def _bindings(
 
 def mount_resource(
     runtime: _Runtime,
-    target: type[ModelResource[T]],
+    target: type[Any],
     *,
     slug: str | None = None,
     api: type[ModelApi[T]] | None = ModelApi,
@@ -63,8 +65,7 @@ def mount_resource(
     runtime.check_mutable()
     if api is None and views is None:
         raise ImproperlyConfigured("Choose at least one resource adapter.")
-    if not isinstance(target, type) or not issubclass(target, ModelResource):
-        raise ImproperlyConfigured("Register a ModelResource subclass.")
+    target = _resource_class(target)
     if api is not None and not issubclass(api, ModelApi):
         raise ImproperlyConfigured("Use a ModelApi subclass.")
     if views is not None and not issubclass(views, ModelViewSet):
@@ -79,15 +80,18 @@ def mount_resource(
         raise ImproperlyConfigured(f"{model.__name__} is already registered.")
 
     slug = slug or getattr(views, "slug", None) or getattr(api, "slug", None)
+    resource_slug = _slug(slug or _model_slug(model.__name__))
+    permission_prefix = f"admin.{resource_slug.replace('-', '_')}"
     ui = api_router = None
     if views is not None:
-        view_slug = slug or _model_slug(model.__name__)
-        view_path = (app.ui_path() if app else "") + "/" + _slug(view_slug)
-        ui = views.build_router(view_path, resource)
+        view_path = (app.ui_path() if app else "/admin") + "/" + resource_slug
+        ui = views.build_router(view_path, resource, permission_prefix=permission_prefix)
     if api is not None:
         api_slug = slug or resource.pk.table.name
-        base = app.api_path(runtime.settings) if app else runtime.settings.api_prefix
-        api_router = api().build_resource_router(f"{base}/{_slug(api_slug)}", resource)
+        base = app.api_path(runtime.settings) if app else runtime.settings.api_prefix + "/admin"
+        api_router = api().build_resource_router(
+            f"{base}/{_slug(api_slug)}", resource, permission_prefix=permission_prefix
+        )
 
     if ui is not None:
         runtime.add_ui_prefix(ui.prefix)
@@ -97,13 +101,22 @@ def mount_resource(
                 {
                     "label": model.__name__,
                     "url": ui.prefix,
-                    "view_permission": model_permission(model, "view"),
-                    "add_permission": model_permission(model, "add"),
+                    "list_permission": f"{permission_prefix}.list",
+                    "create_permission": f"{permission_prefix}.create",
                 }
             )
     if api_router is not None:
         runtime.include_router(api_router, app_api=app is not None and app.api_prefix is not None)
     runtime._resources[identity] = model
+
+
+def _resource_class(target: type[Any]) -> type[ModelResource[Any]]:
+    if isinstance(target, type) and issubclass(target, ModelResource):
+        return target
+    mapper = sa.inspect(target, raiseerr=False) if isinstance(target, type) else None
+    if isinstance(mapper, Mapper):
+        return type(f"{target.__name__}Resource", (ModelResource,), {"model": target})
+    raise ImproperlyConfigured("Register a mapped model or ModelResource subclass.")
 
 
 def _slug(name: str) -> str:

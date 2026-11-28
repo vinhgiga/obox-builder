@@ -175,10 +175,17 @@ def test_crud_permissions_visibility_and_wire_contract(tmp_path: Path) -> None:
             assert (await client.head(POSTS)).status_code == 401
             for method, path in [
                 ("POST", POSTS),
+                ("PUT", POSTS + "/1"),
                 ("PATCH", POSTS + "/1"),
                 ("DELETE", POSTS + "/1"),
             ]:
-                body = {"titleText": "Test"} if method != "DELETE" else None
+                body = (
+                    {"titleText": "Test", "summaryText": None, "categoryId": 1}
+                    if method == "PUT"
+                    else {"titleText": "Test"}
+                    if method in {"POST", "PATCH"}
+                    else None
+                )
                 assert (
                     await client.request(method, path, headers=VIEWER, json=body)
                 ).status_code == 403
@@ -204,16 +211,37 @@ def test_crud_permissions_visibility_and_wire_contract(tmp_path: Path) -> None:
             detail = f"{POSTS}/{stored_id}"
             assert created.headers["location"] == detail
             assert (await client.get(detail, headers=VIEWER)).json() == data
-            for method in ("GET", "PATCH", "DELETE"):
-                body = {"titleText": "Test"} if method == "PATCH" else None
+            delete_path = detail
+            for method in ("GET", "PUT", "PATCH", "DELETE"):
+                body = (
+                    {"titleText": "Test", "summaryText": None, "categoryId": 1}
+                    if method == "PUT"
+                    else {"titleText": "Test"}
+                    if method == "PATCH"
+                    else None
+                )
+                path = delete_path if method == "DELETE" else detail
                 assert (
-                    await client.request(method, detail, headers=OTHER, json=body)
+                    await client.request(method, path, headers=OTHER, json=body)
                 ).status_code == 404
 
             changed = await client.patch(detail, headers=EDITOR, json={"summaryText": "Changed"})
             assert changed.json() == {**data, "summaryText": "Changed"}
             assert (await client.patch(detail, headers=EDITOR, json={})).json() == changed.json()
-            assert (await client.put(detail, headers=EDITOR, json={})).status_code == 405
+            assert (await client.put(detail, headers=EDITOR, json={})).status_code == 422
+            replaced = await client.put(
+                detail,
+                headers=EDITOR,
+                json={"titleText": "Replacement", "summaryText": None, "categoryId": 1},
+            )
+            assert replaced.status_code == 200
+            assert replaced.json() == {
+                "id": stored_id,
+                "titleText": "Replacement",
+                "summaryText": None,
+                "categoryId": 1,
+            }
+            data = replaced.json()
             cleared = await client.patch(detail, headers=EDITOR, json={"summaryText": None})
             assert cleared.json() == data
             assert (
@@ -227,14 +255,14 @@ def test_crud_permissions_visibility_and_wire_contract(tmp_path: Path) -> None:
             assert bad_fk.status_code == 422
             assert bad_fk.json()["errors"][0]["pointer"] == "#/categoryId"
             assert (await client.get(POSTS + "/bad", headers=EDITOR)).status_code == 422
-            deleted = await client.delete(detail, headers=EDITOR)
+            deleted = await client.delete(delete_path, headers=EDITOR)
             assert deleted.status_code == 204
             assert deleted.content == b""
             assert (await client.get(detail, headers=EDITOR)).status_code == 404
 
             schema = runtime.app.openapi()
             member = schema["paths"][f"{POSTS}/{{id}}"]
-            assert member.keys() == {"get", "patch", "delete"}
+            assert member.keys() == {"get", "put", "patch", "delete"}
             assert member["patch"]["parameters"][0]["schema"]["type"] == "integer"
             assert "requestBody" in schema["paths"][POSTS]["post"]
             assert "Problem" in schema["components"]["schemas"]

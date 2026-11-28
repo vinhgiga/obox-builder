@@ -20,7 +20,7 @@ def run(project: Path, *args: str, env: dict[str, str] | None = None) -> None:
 def check_http(url: str, password: str) -> None:
     with httpx.Client(base_url=url) as client:
         home = client.get("/")
-        collection = client.get("/product")
+        collection = client.get("/admin/product")
         for response in (home, collection):
             assert response.status_code == 303, response.text
             assert response.headers["location"].startswith("/auth/login?")
@@ -37,12 +37,12 @@ def check_http(url: str, password: str) -> None:
         )
         assert session.status_code == 303, session.text
 
-        assert client.get("/product").status_code == 200
-        form = client.get("/product/add")
+        assert client.get("/admin/product").status_code == 200
+        form = client.get("/admin/product/new")
         assert form.status_code == 200
         masked = re.search(r'name="csrfmiddlewaretoken"\s+value="([^"]+)"', form.text)
         assert masked is not None
-        invalid = client.post("/product/add", data={"csrfmiddlewaretoken": masked[1]})
+        invalid = client.post("/admin/product/new", data={"csrfmiddlewaretoken": masked[1]})
         assert invalid.status_code == 422, invalid.text
         stylesheet = re.search(r'href="([^"]+tabler\.min\.css)"', page.text)
         assert stylesheet is not None
@@ -53,15 +53,18 @@ def check_http(url: str, password: str) -> None:
         csrf = client.get("/v0/auth/csrf")
         csrf.raise_for_status()
         client.headers["X-CSRF-Token"] = csrf.json()["csrfToken"]
-        product = client.post("/v0/product", json={"name": "Desk lamp", "price": "12.00"})
+        product = client.post("/v0/admin/product", json={"name": "Desk lamp", "price": "12.00"})
         assert product.status_code == 201, product.text
         pk = product.json()["id"]
-        for action in ("view", "change", "delete"):
-            assert client.get(f"/product/{pk}/{action}").status_code == 200
-        assert client.get(f"/v0/product/{pk}").json()["name"] == "Desk lamp"
+        assert client.get(f"/admin/product/{pk}").headers["location"] == (
+            f"/admin/product/{pk}/edit"
+        )
+        assert client.get(f"/admin/product/{pk}/edit").status_code == 200
+        assert client.get(f"/admin/product/{pk}/delete").status_code == 200
+        assert client.get(f"/v0/admin/product/{pk}").json()["name"] == "Desk lamp"
         assert client.get("/v0/products").status_code == 404
         assert client.get("/api/products").status_code == 404
-        assert client.delete(f"/v0/product/{pk}").status_code == 204
+        assert client.delete(f"/v0/admin/product/{pk}").status_code == 204
 
 
 def main() -> None:
@@ -84,17 +87,12 @@ def main() -> None:
             '    name = "app.products"\n',
             encoding="utf-8",
         )
-        registration = (
-            "from obox import ModelResource\n"
-            "from app.products.models import Product\n"
-            "class ProductResource(ModelResource[Product]):\n"
-            "    model = Product\n"
-            "obox.register(ProductResource)\n"
-        )
+        registration = "from app.products.models import Product\nobox.register(Product)\n"
         for path, code in (
             (
                 project / "settings.py",
-                '\nINSTALLED_APPS.append("app.products.apps.ProductsConfig")\n',
+                '\nINSTALLED_APPS.append("app.products.apps.ProductsConfig")\n'
+                f"STATIC_ROOT = {str(root / 'static')!r}\n",
             ),
             (project / "main.py", "\n" + registration),
         ):

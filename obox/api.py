@@ -49,7 +49,7 @@ from obox.web.schemas import ApiRequest, ApiResponse
 ModelT = TypeVar("ModelT")
 P = ParamSpec("P")
 R = TypeVar("R")
-RouterMethod = Literal["list", "retrieve", "create", "patch", "delete"]
+RouterMethod = Literal["list", "retrieve", "create", "put", "patch", "delete"]
 
 __all__ = [
     "PUBLIC",
@@ -66,6 +66,7 @@ _ROUTES: dict[RouterMethod, tuple[str, str, int, str]] = {
     "list": ("GET", "", 200, "view"),
     "retrieve": ("GET", "/{id}", 200, "view"),
     "create": ("POST", "", 201, "add"),
+    "put": ("PUT", "/{id}", 200, "change"),
     "patch": ("PATCH", "/{id}", 200, "change"),
     "delete": ("DELETE", "/{id}", 204, "delete"),
 }
@@ -194,7 +195,7 @@ def _body_schema(resource: ModelResource[Any], action: RouterMethod) -> type[Api
         )
         fields[name] = (
             Annotated[annotation, SkipValidation],
-            ... if action == "create" and info.is_required() else None,
+            ... if (action == "create" and info.is_required()) or action == "put" else None,
         )
     return create_model(f"{resource.model.__name__}{action.title()}", __base__=ApiRequest, **fields)
 
@@ -287,7 +288,13 @@ class ModelApi(Generic[ModelT]):
             prefix or getattr(cls, "prefix", None) or "", resource()
         )
 
-    def build_resource_router(self, prefix: str, resource: ModelResource[ModelT]) -> APIRouter:
+    def build_resource_router(
+        self,
+        prefix: str,
+        resource: ModelResource[ModelT],
+        *,
+        permission_prefix: str | None = None,
+    ) -> APIRouter:
         if not isinstance(prefix, str) or not re.fullmatch(
             r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", prefix
         ):
@@ -339,7 +346,20 @@ class ModelApi(Generic[ModelT]):
         for action, (verb, path, status, operation) in _ROUTES.items():
             if action not in actions:
                 continue
-            permission = self.permissions.get(action, f"{label}.{operation}_{permission_model}")
+            permission_action = {
+                "list": "list",
+                "retrieve": "read",
+                "create": "create",
+                "put": "update",
+                "patch": "patch",
+                "delete": "delete",
+            }[action]
+            default_permission = (
+                f"{permission_prefix}.{permission_action}"
+                if permission_prefix is not None
+                else f"{label}.{operation}_{permission_model}"
+            )
+            permission = self.permissions.get(action, default_permission)
             dependency = require(permission)
             name = (
                 f"{self.name_prefix}-{action}"
@@ -421,7 +441,7 @@ class ModelApi(Generic[ModelT]):
 
             return list_rows
 
-        if action in {"create", "patch"}:
+        if action in {"create", "put", "patch"}:
             body = _body_schema(definition, action)
 
             async def create_row(

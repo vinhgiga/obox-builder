@@ -46,12 +46,12 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
                 "url": localize(request, item["url"], rooted=True),
                 "kind": "resource",
                 "list_url": localize(request, item["url"], rooted=True),
-                "add_url": localize(request, item["url"] + "/add", rooted=True)
-                if has_permission(ctx.principal, item["add_permission"])
+                "add_url": localize(request, item["url"] + "/new", rooted=True)
+                if has_permission(ctx.principal, item["create_permission"])
                 else None,
             }
             for item in getattr(config, "_registered_resources", ())
-            if has_permission(ctx.principal, item["view_permission"])
+            if has_permission(ctx.principal, item["list_permission"])
         )
         entries.extend(await config.get_navigation(obox, request, ctx))
         if entries:

@@ -54,7 +54,8 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                 except (NotFound, PermissionDenied):
                     pass
                 else:
-                    url = self.route_url("detail", pk=str(getattr(obj, resource.lookup_name)))
+                    if self.has_model_permission(resource.model, "change"):
+                        url = await self.write_url("update", resource, obj)
             keys = tuple(getattr(obj, name) for name in groups)
             headers = []
             for index, name in enumerate(groups, 1):

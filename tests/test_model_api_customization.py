@@ -27,7 +27,7 @@ from tests.test_resources import Items
 ARCHIVE = "catalog.item.archive"
 SYNC = "catalog.item.sync"
 RUN_SYNC = "catalog.item.run_sync"
-ITEMS = "/v0/v01_form_items"
+ITEMS = "/v0/admin/v01_form_items"
 
 
 def resolve(request: Request) -> Principal:
@@ -260,7 +260,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
                 assert problem.headers["content-type"] == "application/problem+json"
                 assert (
                     await client.get(
-                        f"{ITEMS}/100", headers={"x-test-permissions": "tests.view_item"}
+                        f"{ITEMS}/100", headers={"x-test-permissions": "admin.item.read"}
                     )
                 ).status_code == 410
                 client.cookies.set("session", "present")
@@ -330,7 +330,7 @@ def test_create_only_api_uses_a_single_collection_path() -> None:
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"x-test-permissions": "tests.add_item"},
+                headers={"x-test-permissions": "admin.item.create"},
             ) as client:
                 created = await client.post(ITEMS, json={"name": "only", "price": "2"})
                 assert created.status_code == 201

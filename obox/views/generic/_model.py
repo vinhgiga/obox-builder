@@ -55,6 +55,7 @@ def model_permission(model: type[Any], operation: str) -> str:
 class ModelContextMixin(View, Generic[ModelT]):
     resource: type[ModelResource[ModelT]] | ModelResource[ModelT]
     fields: Sequence[str] | None = None
+    permission_prefix: str | None = None
     route_names: ClassVar[Mapping[str, str]] = {}
 
     def check(self) -> None:
@@ -75,6 +76,14 @@ class ModelContextMixin(View, Generic[ModelT]):
         return self.resource
 
     def has_model_permission(self, model: type[Any], operation: str) -> bool:
+        if self.permission_prefix is not None:
+            action = {
+                "view": "list",
+                "add": "create",
+                "change": "update",
+                "delete": "delete",
+            }.get(operation, operation)
+            return has_permission(self.request.user, f"{self.permission_prefix}.{action}")
         return has_permission(self.request.user, model_permission(model, operation))
 
     def route_url(self, operation: str, **params: Any) -> str | None:

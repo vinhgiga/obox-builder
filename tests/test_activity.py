@@ -14,10 +14,11 @@ from obox.contrib.activity.models import Event
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
+from obox.runtime.registration import mount_resource
 from obox.web.identity import get_principal
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import build_runtime
+from tests.runtime import build_runtime, resource_for
 from tests.storage import database
 
 
@@ -34,7 +35,16 @@ class Entry(Base):
 
 
 ACTOR = Principal(
-    id=1, is_authenticated=True, permissions=frozenset({"tests.view_entry", "tests.comment_entry"})
+    id=1,
+    is_authenticated=True,
+    permissions=frozenset(
+        {
+            "tests.view_entry",
+            "tests.comment_entry",
+            "admin.entry.read",
+            "activity.access_history",
+        }
+    ),
 )
 
 
@@ -47,7 +57,7 @@ class History(Activity):
 
 
 @asynccontextmanager
-async def runtime(path: Path) -> AsyncIterator[Any]:
+async def runtime(path: Path, *, admin: bool = False) -> AsyncIterator[Any]:
     async with database(path / "history.sqlite3", (Base.metadata, HistoryBase.metadata)) as factory:
         history = History(models={Entry: ("name", "private_note")})
         app = build_runtime(
@@ -57,6 +67,8 @@ async def runtime(path: Path) -> AsyncIterator[Any]:
             ),
             features=(history,),
         )
+        if admin:
+            mount_resource(app, resource_for(Entry), api=None)
         async with (
             app.app.router.lifespan_context(app.app),
             httpx.AsyncClient(
@@ -110,6 +122,26 @@ def test_history_captures_same_transaction_actor_changes_and_rollback(tmp_path: 
                     await session.scalar(sa.select(Event.action).order_by(Event.id.desc()))
                     == "delete"
                 )
+
+    asyncio.run(scenario())
+
+
+def test_history_page_is_scoped_and_uses_tracked_fields(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with runtime(tmp_path, admin=True) as (app, _, client):
+            async with app.uow(principal=ACTOR) as ctx:
+                visible = Entry(name="First", tenant=1, private_note="Sensitive")
+                hidden = Entry(name="Other tenant", tenant=2, private_note="Hidden")
+                ctx.session.add_all((visible, hidden))
+                await ctx.session.flush()
+                visible.name = "Second"
+                await ctx.session.flush()
+
+            page = await client.get("/admin/entry/1/history")
+            assert page.status_code == 200, page.text
+            assert "Second" in page.text
+            assert "Sensitive" not in page.text
+            assert (await client.get("/admin/entry/2/history")).status_code == 404
 
     asyncio.run(scenario())
 

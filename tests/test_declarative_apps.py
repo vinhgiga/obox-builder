@@ -55,7 +55,7 @@ def test_installed_app_exposes_shared_resource_views_and_api() -> None:
                     headers={"x-test-user": "admin"},
                 ) as client,
             ):
-                assert (await client.get("/inventory/item/add")).status_code == 200
+                assert (await client.get("/inventory/item/new")).status_code == 200
                 data = {
                     "csrfmiddlewaretoken": client.cookies["csrftoken"],
                     "name": " Alpha ",
@@ -63,9 +63,9 @@ def test_installed_app_exposes_shared_resource_views_and_api() -> None:
                 }
                 assert (
                     "Total must be at least 2."
-                    in (await client.post("/inventory/item/add", data=data)).text
+                    in (await client.post("/inventory/item/new", data=data)).text
                 )
-                created = await client.post("/inventory/item/add", data={**data, "price": "2.00"})
+                created = await client.post("/inventory/item/new", data={**data, "price": "2.00"})
                 assert (created.status_code, created.headers["location"]) == (
                     303,
                     "/inventory/item",
@@ -73,7 +73,7 @@ def test_installed_app_exposes_shared_resource_views_and_api() -> None:
                 listing = await client.get(INVENTORY_API)
                 assert [item["name"] for item in listing.json()["items"]] == ["alpha"]
                 row = listing.json()["items"][0]
-                assert "alpha" in (await client.get(f"/inventory/item/{row['id']}/view")).text
+                assert "alpha" in (await client.get(f"/inventory/item/{row['id']}/edit")).text
 
     asyncio.run(scenario())
 
@@ -143,9 +143,9 @@ def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None
                 ) as client,
             ):
                 root = "/manage/inventory/stock-items"
-                assert (await client.get(f"{root}/add")).status_code == 200
+                assert (await client.get(f"{root}/new")).status_code == 200
                 created = await client.post(
-                    f"{root}/add",
+                    f"{root}/new",
                     data={
                         "csrfmiddlewaretoken": client.cookies["csrftoken"],
                         "name": "Alpha",
@@ -155,7 +155,7 @@ def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None
                 assert created.headers["location"] == root
                 rest = await client.get("/service/inventory/stock-items")
                 row = rest.json()["items"][0]
-                assert (await client.get(f"{root}/{row['id']}/view")).text == "alpha"
+                assert (await client.get(f"{root}/{row['id']}")).text == "alpha"
                 assert (await client.get("/service/inventory/status")).json() == {"state": "ready"}
                 assert (
                     await client.get("/service/inventory/stock-items", headers={"x-test-user": ""})
@@ -205,7 +205,7 @@ def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
                 transport = httpx.ASGITransport(app=app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                     await login(client)
-                    token = (await issue(client, ["tests.view_item"]))["token"]
+                    token = (await issue(client, ["tests.view_item", "admin.item.list"]))["token"]
                 async with httpx.AsyncClient(
                     transport=transport,
                     base_url="http://test",

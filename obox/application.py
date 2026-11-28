@@ -11,7 +11,6 @@ from fastapi import FastAPI
 from obox.api import ModelApi
 from obox.apps import apps
 from obox.conf import settings
-from obox.resources import ModelResource
 from obox.views.generic import ModelViewSet
 
 T = TypeVar("T")
@@ -45,7 +44,7 @@ class Obox:
 
     def register(
         self,
-        target: type[ModelResource[T]],
+        target: type[Any],
         *,
         slug: str | None = None,
         api: type[ModelApi[T]] | None = ModelApi,

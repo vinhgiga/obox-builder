@@ -121,15 +121,15 @@ def test_file_json_contract_across_upload_resume_claim_and_widget(tmp_path: Path
             assert renamed.status_code == 200
             assert set(renamed.json()) == FILE_FIELDS
             assert renamed.json()["filename"] == "renamed.png"
-            page = await client.get("/documents/add")
+            page = await client.get("/admin/documents/new")
             assert page.status_code == 200, page.text
             assert 'name="attachments"' in page.text
             assert "renamed.png" in page.text
-            other = await client.get("/documents/add", headers={"actor": "2"})
+            other = await client.get("/admin/documents/new", headers={"actor": "2"})
             assert "renamed.png" not in other.text
-            await client.get("/documents/add")
+            await client.get("/admin/documents/new")
             created_record = await client.post(
-                "/documents/add",
+                "/admin/documents/new",
                 data={
                     "name": "Example",
                     "attachments": upload["id"],
@@ -153,7 +153,7 @@ def test_file_json_contract_across_upload_resume_claim_and_widget(tmp_path: Path
                 ("is_not_empty", "Example"),
             ]:
                 filtered = await client.get(
-                    "/v0/documents",
+                    "/v0/admin/documents",
                     params={"filter": collection_filter(("attachments", expression, None))},
                 )
                 assert filtered.status_code == 200, filtered.text
@@ -162,7 +162,7 @@ def test_file_json_contract_across_upload_resume_claim_and_widget(tmp_path: Path
                 ({"filter": collection_filter(("attachments", "is", "empty"))}, "invalid_query"),
                 ({"ordering": "attachments"}, "invalid_query"),
             ]:
-                invalid = await client.get("/v0/documents", params=params)
+                invalid = await client.get("/v0/admin/documents", params=params)
                 assert invalid.status_code == 422
                 assert invalid.json()["code"] == code
             reordered = await client.put(

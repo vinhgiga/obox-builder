@@ -1,0 +1,38 @@
+{% extends base_template|default("obox/base.html") %}
+{% block content %}
+  {% set routes = view.route_names|default({}) %}
+  <nav class="d-flex gap-2 mb-4" aria-label="History navigation">
+    {% if routes.get("list") %}<a class="btn btn-outline-secondary btn-sm"
+   href="{{ request.url_for(routes['list']) }}">Back to list</a>{% endif %}
+    {% if routes.get("update") %}<a class="btn btn-primary btn-sm"
+   href="{{ request.url_for(routes['update'], pk=view.kwargs['pk']) }}">Edit</a>{% endif %}
+  </nav>
+  {% if items %}
+    <ol class="list-group list-group-flush">
+      {% for item in items %}
+        <li class="list-group-item px-0">
+          <p class="mb-2">
+            <time datetime="{{ item.occurred_at.isoformat() }}">{{ item.occurred_at }}</time>
+            · {{ item.actor.display_name }} · {{ item.source }}
+          </p>
+          {% if item.kind == "revision" %}
+            <strong>{{ item.action|capitalize }}</strong>
+            <ul class="mb-0">
+              {% for change in item.changes %}
+                <li>{{ change.field }}: {{ change.before|default(none)|tojson }} → {{ change.after|default(none)|tojson }}</li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="mb-0">{{ item.comment.body }}</p>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="text-secondary">No history is available.</p>
+  {% endif %}
+  {% if page.next_cursor %}
+    <a class="btn btn-outline-secondary btn-sm mt-3"
+       href="{{ request.url.include_query_params(cursor=page.next_cursor) }}">Next</a>
+  {% endif %}
+{% endblock %}

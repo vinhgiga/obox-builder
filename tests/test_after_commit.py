@@ -137,9 +137,9 @@ def test_rest_and_html_delete_share_after_commit_hook(caplog: pytest.LogCaptureF
                             Item(id=2, name="html", price=Decimal("2")),
                         ]
                     )
-                assert (await client.delete("/v0/items/1")).status_code == 204
+                assert (await client.delete("/v0/admin/items/1")).status_code == 204
                 assert deleted == [1]
-                url = "/items/2/delete"
+                url = "/admin/items/2/delete"
                 page = await client.get(url)
                 assert page.status_code == 200
                 token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.text)

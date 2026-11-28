@@ -17,7 +17,6 @@ from obox.views.generic import DetailView, ModelViewSet
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import resource_for
 from tests.test_forms_integration import Item, configured
 
 
@@ -71,7 +70,13 @@ def authenticated_app() -> FastAPI:
     async def identity(request: Request, call_next: Any) -> Any:
         who = request.headers.get("x-test-user")
         permissions = frozenset(
-            f"tests.{action}_item" for action in ("add", "view", "change", "delete")
+            {
+                *(f"tests.{action}_item" for action in ("add", "view", "change", "delete")),
+                *(
+                    f"admin.item.{action}"
+                    for action in ("list", "read", "create", "update", "patch", "delete")
+                ),
+            }
         )
         actor = Principal(
             id=1,
@@ -98,8 +103,9 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
         async with configured():
             app = authenticated_app()
             Obox(app).register(Items)
-            api_path = "/v0/v01_form_items"
+            api_path = "/v0/admin/v01_form_items"
             item_path = f"{api_path}/1"
+            delete_path = item_path
             schema = app.openapi()
             assert api_path in schema["paths"]
             assert "/v0/items" not in schema["paths"]
@@ -114,24 +120,28 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
                     headers={"x-test-user": "editor"},
                 ) as client,
             ):
-                html = await client.get("/item/add")
+                html = await client.get("/admin/item/new")
                 assert html.status_code == 200
                 cookie = client.cookies["csrftoken"]
                 token = {"csrfmiddlewaretoken": cookie}
                 auth = {"authorization": "Bearer test"}
-                denied = await client.post("/item/add", data={"name": "aa", "price": "2"})
+                denied = await client.post("/admin/item/new", data={"name": "aa", "price": "2"})
                 assert denied.status_code == 403
                 denied = await client.post(api_path, json={"name": "aa", "price": "2"})
                 assert denied.status_code == 403
 
                 invalid = {"name": "Alpha", "price": "1"}
-                rejected = await client.post("/item/add", data={**invalid, **token})
+                rejected = await client.post("/admin/item/new", data={**invalid, **token})
                 assert "Total must be at least 2." in rejected.text
                 rejected = await client.post(api_path, headers=auth, json=invalid)
                 assert rejected.status_code == 422
                 assert "Total must be at least 2." in rejected.text
                 for endpoint, headers, data in [
-                    ("/item/add", {}, {**token, "name": "Alpha", "price": "2", "quantity": "3"}),
+                    (
+                        "/admin/item/new",
+                        {},
+                        {**token, "name": "Alpha", "price": "2", "quantity": "3"},
+                    ),
                     (api_path, auth, {"name": "Alpha", "price": "2", "quantity": 3}),
                 ]:
                     payload: dict[str, Any] = (
@@ -141,11 +151,11 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
                         await client.post(endpoint, headers=headers, **payload)
                     ).status_code == 403
                 created = await client.post(
-                    "/item/add", data={**token, "name": " Alpha ", "price": "2"}
+                    "/admin/item/new", data={**token, "name": " Alpha ", "price": "2"}
                 )
                 assert (created.status_code, created.headers["location"]) == (
                     303,
-                    "/item",
+                    "/admin/item",
                 )
                 stored = (await client.get(item_path)).json()
                 assert stored["name"] == "alpha"
@@ -160,13 +170,13 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
                 assert (
                     await client.patch(item_path, headers=auth, json={"price": None})
                 ).status_code == 422
-                assert (await client.delete(item_path, headers=auth)).status_code == 403
-                assert (await client.post("/item/1/delete", data=token)).status_code == 403
+                assert (await client.delete(delete_path, headers=auth)).status_code == 403
+                assert (await client.post("/admin/item/1/delete", data=token)).status_code == 403
                 assert (
                     await client.get(api_path, headers={"x-test-user": "inactive"})
                 ).status_code == 401
                 assert (
-                    await client.delete(item_path, headers={**auth, "x-test-user": "scoped"})
+                    await client.delete(delete_path, headers={**auth, "x-test-user": "scoped"})
                 ).status_code == 403
 
                 for name in ("private", "zeta"):
@@ -176,9 +186,9 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
                 listing = (await client.get(api_path, params={"includeTotal": "true"})).json()
                 assert listing["total"] == 2
                 assert [item["name"] for item in listing["items"]] == ["zeta", "alpha"]
-                assert "private" not in (await client.get("/item")).text
+                assert "private" not in (await client.get("/admin/item")).text
                 assert (await client.get(f"{api_path}/2")).status_code == 404
-                assert (await client.get("/item/2/view")).status_code == 404
+                assert (await client.get("/admin/item/2")).status_code == 404
 
     asyncio.run(scenario())
 
@@ -191,7 +201,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                 await connection.run_sync(AlbumBase.metadata.create_all)
             app = authenticated_app()
             obox = Obox(app)
-            obox.register(resource_for(Album))
+            obox.register(Album)
             async with default_session_factory().begin() as session:
                 session.add(
                     Album(
@@ -208,7 +218,9 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                     headers={"x-test-user": "admin"},
                 ) as client,
             ):
-                created = await client.post("/v0/album", json={"title": "New Album", "artistId": 1})
+                created = await client.post(
+                    "/v0/admin/album", json={"title": "New Album", "artistId": 1}
+                )
                 assert created.status_code == 201, created.text
                 assert created.headers["content-type"].startswith("application/json")
                 assert created.json() == {
@@ -217,7 +229,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                     "artistId": 1,
                 }
 
-                response = await client.get("/v0/album/1")
+                response = await client.get("/v0/admin/album/1")
                 assert response.status_code == 200, response.text
                 assert response.json() == {
                     "albumId": 1,
@@ -225,7 +237,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                     "artistId": 1,
                 }
 
-                patched = await client.patch("/v0/album/1", json={"title": "Updated Album"})
+                patched = await client.patch("/v0/admin/album/1", json={"title": "Updated Album"})
                 assert patched.status_code == 200, patched.text
                 assert patched.json() == {
                     "albumId": 1,
@@ -233,30 +245,35 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                     "artistId": 1,
                 }
 
-                updated = await client.patch("/v0/album/1", json={"artistId": 2})
+                replaced = await client.put(
+                    "/v0/admin/album/1", json={"title": "Replaced Album", "artistId": 2}
+                )
+                assert replaced.status_code == 200, replaced.text
+                assert replaced.json()["title"] == "Replaced Album"
+                updated = await client.patch("/v0/admin/album/1", json={"artistId": 1})
                 assert updated.status_code == 200, updated.text
                 assert updated.json() == {
                     "albumId": 1,
-                    "title": "Updated Album",
-                    "artistId": 2,
+                    "title": "Replaced Album",
+                    "artistId": 1,
                 }
 
-                missing_patch = await client.patch("/v0/album/999", json={"title": "Missing"})
+                missing_patch = await client.patch("/v0/admin/album/999", json={"title": "Missing"})
                 assert missing_patch.status_code == 404
-                assert (await client.get("/v0/album/999")).status_code == 404
-                invalid = await client.patch("/v0/album/1", json={"title": "x" * 161})
+                assert (await client.get("/v0/admin/album/999")).status_code == 404
+                invalid = await client.patch("/v0/admin/album/1", json={"title": "x" * 161})
                 assert invalid.status_code == 422
                 assert invalid.json()["title"] == "Unprocessable Content"
                 assert invalid.json()["code"] == "validation_error"
-                assert (await client.get("/v0/album/1")).json() == updated.json()
+                assert (await client.get("/v0/admin/album/1")).json() == updated.json()
 
-                missing_delete = await client.delete("/v0/album/999")
+                missing_delete = await client.delete("/v0/admin/album/999")
                 assert missing_delete.status_code == 404
-                deleted = await client.delete("/v0/album/1")
+                deleted = await client.delete("/v0/admin/album/1")
                 assert deleted.status_code == 204
                 assert deleted.content == b""
-                assert (await client.get("/v0/album/1")).status_code == 404
-                assert (await client.delete("/v0/album/1")).status_code == 404
+                assert (await client.get("/v0/admin/album/1")).status_code == 404
+                assert (await client.delete("/v0/admin/album/1")).status_code == 404
 
     asyncio.run(scenario())
 
@@ -318,10 +335,10 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
             ):
                 assert (await client.get("/tests/inventory")).status_code == 200
                 assert (await client.get("/v0/tests/inventory")).status_code == 200
-                await client.get("/tests/inventory/add")
+                await client.get("/tests/inventory/new")
                 assert (
                     await client.post(
-                        "/tests/inventory/add",
+                        "/tests/inventory/new",
                         data={
                             "csrfmiddlewaretoken": client.cookies["csrftoken"],
                             "name": "one",
@@ -329,7 +346,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
                         },
                     )
                 ).status_code == 303
-                assert (await client.get("/tests/inventory/1/view")).text == "one"
+                assert (await client.get("/tests/inventory/1")).text == "one"
                 assert (await client.get("/custom/item/1")).text == "one"
                 assert "tests.view_item" in obox._runtime.permissions
 

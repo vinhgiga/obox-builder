@@ -54,8 +54,6 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
                 kwargs: dict[str, Any] = options
                 with pytest.raises(ImproperlyConfigured, match=error):
                     obox.register(ItemResource, **kwargs)
-            with pytest.raises(ImproperlyConfigured, match="ModelResource subclass"):
-                obox.register(Item)  # type: ignore[arg-type]
             with pytest.raises(ImproperlyConfigured, match="ModelViewSet subclass"):
                 obox.register(ItemResource, views=GridView)  # type: ignore[arg-type]
             with pytest.raises(ImproperlyConfigured, match="resource slug"):
@@ -68,10 +66,18 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
 
             with pytest.raises(ImproperlyConfigured, match="ModelResource"):
                 MissingResource.as_view()
-            obox.register(ItemResource)
+            obox.register(Item)
+            assert str(app.url_path_for("obox:views:/admin/item:changelist")) == "/admin/item"
+            assert obox._runtime.permissions.keys() >= {
+                "admin.item.list",
+                "admin.item.read",
+                "admin.item.create",
+                "admin.item.update",
+                "admin.item.patch",
+                "admin.item.delete",
+            }
             with pytest.raises(ImproperlyConfigured, match="already registered"):
                 obox.register(ItemResource, api=None)
-            assert str(app.url_path_for("obox:views:/item:changelist")) == "/item"
 
     asyncio.run(scenario())
 
@@ -133,7 +139,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 ) as client,
             ):
                 assert (await client.get("/v0/tests/v01_form_items")).status_code == 404
-                page = await client.get("/tests/item/add")
+                page = await client.get("/tests/item/new")
                 assert page.status_code == 200
                 assert "Details" in page.text
                 assert "Title" in page.text
@@ -141,12 +147,12 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.text)
                 assert token is not None
                 data = {"csrfmiddlewaretoken": token[1], "name": "Alpha", "price": "1.00"}
-                saved = await client.post("/tests/item/add", data=data)
+                saved = await client.post("/tests/item/new", data=data)
                 assert saved.status_code == 303
                 assert (await client.get("/tests/item")).status_code == 200
                 assert (await client.get("/tests/item?q=absent")).status_code == 200
                 assert (
-                    await client.post("/tests/item/1/change", data={**data, "name": "Beta"})
+                    await client.post("/tests/item/1/edit", data={**data, "name": "Beta"})
                 ).status_code == 303
                 deleted = await client.post(
                     "/tests/item/1/delete", data={"csrfmiddlewaretoken": token[1]}
@@ -156,7 +162,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                     "/item",
                 )
                 assert events == [("save", False), ("save", True), ("delete", 1), ("delete", 1)]
-                assert (await client.get("/tests/item/1/change")).status_code == 404
+                assert (await client.get("/tests/item/1/edit")).status_code == 404
 
     asyncio.run(scenario())
 
@@ -172,29 +178,63 @@ def test_view_only_actor_sees_readonly_values_and_cannot_change() -> None:
                 actor=Principal(
                     id=1,
                     is_authenticated=True,
-                    permissions=frozenset({"tests.view_item"}),
+                    permissions=frozenset({"admin.item.list"}),
                 ),
             )
             Obox(app).register(ItemResource, api=None)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
-                response = await client.get("/item/1/view")
-                assert response.status_code == 200
-                assert "original" in response.text
-                assert 'name="name"' not in response.text
-                assert ">Save<" not in response.text
-                token = client.cookies.get("csrftoken", "")
+                assert (await client.get("/admin/item")).status_code == 200
+                assert (await client.get("/admin/item/1")).status_code == 403
                 denied = await client.post(
-                    "/item/1/change",
-                    data={
-                        "name": "changed",
-                        "price": "1",
-                        "csrfmiddlewaretoken": token,
-                    },
+                    "/admin/item/1/edit",
+                    data={"name": "changed", "price": "1", "csrfmiddlewaretoken": ""},
                 )
                 assert denied.status_code == 403
-                assert "original" in (await client.get("/item/1/view")).text
+
+    asyncio.run(scenario())
+
+
+def test_registered_api_separates_list_and_read_permissions() -> None:
+    class HeaderActors:
+        def __init__(self, app: Any) -> None:
+            self.app = app
+
+        async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+            headers = dict(scope["headers"])
+            permissions = frozenset(headers.get(b"x-permissions", b"").decode().split())
+            scope["user"] = Principal(id=1, is_authenticated=True, permissions=permissions)
+            await self.app(scope, receive, send)
+
+    async def scenario() -> None:
+        async with configured():
+            app = FastAPI(openapi_url=None)
+            app.add_middleware(HeaderActors)
+            Obox(app).register(ItemResource, views=None)
+            collection = f"/v0/admin/{Item.__tablename__}"
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                assert (
+                    await client.get(collection, headers={"x-permissions": "admin.item.list"})
+                ).status_code == 200
+                assert (
+                    await client.get(collection, headers={"x-permissions": "admin.item.read"})
+                ).status_code == 403
+                assert (
+                    await client.get(
+                        collection + "/1", headers={"x-permissions": "admin.item.list"}
+                    )
+                ).status_code == 403
+                assert (
+                    await client.get(
+                        collection + "/1", headers={"x-permissions": "admin.item.read"}
+                    )
+                ).status_code == 404
 
     asyncio.run(scenario())
 
@@ -234,11 +274,14 @@ def test_registered_grid_links_and_pagination() -> None:
                 response = await client.get("/tests/item")
                 assert "alpha" in response.text
                 assert "gamma" not in response.text
-                assert "/tests/item/1/view" in response.text
+                assert "/tests/item/1/edit" in response.text
                 assert 'name="q"' in response.text
                 assert (await client.post("/tests/item")).status_code == 405
-                protected = await client.get("/tests/item/3/view")
-                assert "Edit" in protected.text
+                protected = await client.get("/tests/item/3")
+                assert (protected.status_code, protected.headers["location"]) == (
+                    307,
+                    "/tests/item/3/edit",
+                )
                 assert 'href="/tests/item/3/delete"' not in protected.text
                 assert "gamma" in (await client.get("/tests/item?page=2")).text
 
@@ -286,7 +329,13 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                path = "/inventory"
+                path = "/admin/inventory"
+                alias = await client.get("/admin/inventory/1")
+                assert (alias.status_code, alias.headers["location"]) == (
+                    307,
+                    "/admin/inventory/1/edit",
+                )
+                assert (await client.get("/admin/inventory/1/history")).status_code == 404
                 first = await client.get(path)
                 assert first.status_code == 200
                 assert first.text.index(">beta<") < first.text.index(">alpha<")
@@ -298,7 +347,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 assert ungrouped.status_code == 200
                 assert ungrouped.text.index(">alpha<") < ungrouped.text.index(">alpine<")
                 assert 'class="group-count"' not in ungrouped.text
-                response = await client.get("/v0/inventory")
+                response = await client.get("/v0/admin/inventory")
                 assert [row["name"] for row in response.json()["items"]] == [
                     "alpha",
                     "alpine",
@@ -312,7 +361,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 assert grid.status_code == 200
                 assert "alpine" in grid.text
                 assert "alpha" not in grid.text
-                response = await client.get("/v0/inventory", params=params)
+                response = await client.get("/v0/admin/inventory", params=params)
                 assert [row["name"] for row in response.json()["items"]] == ["alpine"]
                 cleared = await client.get(
                     path, params={"filter": "", "group": "price", "page": "2"}

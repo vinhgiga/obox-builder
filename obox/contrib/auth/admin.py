@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from obox.runtime.context import Context
     from obox.runtime.runtime import _Runtime
 
-ACTIONS = ("list", "retrieve", "create", "update", "delete")
+ACTIONS = ("list", "read", "create", "update", "patch", "delete")
 MAX_LENGTH = 150
 
 
