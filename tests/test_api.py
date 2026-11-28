@@ -102,19 +102,19 @@ class PostResource(ModelResource[Post]):
 class Posts(ModelApi[Post]):
     resource = PostResource
     prefix = "/posts"
-    search_fields: Sequence[str] = ("title_text",)
-    ordering_fields: Sequence[str] = ("title_text",)
+    search_fields: Sequence[str] = ["title_text"]
+    ordering_fields: Sequence[str] = ["title_text"]
 
 
 class Albums(ModelApi[Album]):
     resource = resource_for(Album)
-    actions: tuple[Literal["retrieve"]] = ("retrieve",)
+    actions: list[Literal["retrieve"]] = ["retrieve"]
     permissions = MappingProxyType({"retrieve": ("tests.view_album", "tests.view_post")})
 
 
 class AlbumsWithRelationship(ModelApi[AlbumWithRelationship]):
     resource = resource_for(AlbumWithRelationship)
-    actions: tuple[Literal["retrieve"]] = ("retrieve",)
+    actions: list[Literal["retrieve"]] = ["retrieve"]
     permissions = MappingProxyType(
         {"retrieve": ("tests.view_albumwithrelationship", "tests.view_post")}
     )
@@ -370,7 +370,7 @@ def test_list_scope_search_sort_and_pagination(tmp_path: Path) -> None:
 
 def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
     class Resource(PostResource):
-        group_fields = ("summary_text",)
+        group_fields = ["summary_text"]
 
         def get_queryset(self) -> sa.Select[tuple[Post]]:
             return super().get_queryset().where(Post.id >= 2).order_by(Post.id).limit(2)
@@ -514,7 +514,7 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
     class Records(ModelApi[Record]):
         resource = resource_for(Record, write_schema=RecordWrite)
         prefix = "/records"
-        actions = ("create", "retrieve")
+        actions = ["create", "retrieve"]
         permissions = MappingProxyType({"create": ("tests.add_record", "tests.add_post")})
         read_schema = RecordRead
 
@@ -558,7 +558,7 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
 
 def test_rejects_bad_schema_and_duplicate_routes() -> None:
     with pytest.raises(ImproperlyConfigured):
-        resource_for(Post, fields=("owner_id",))()
+        resource_for(Post, fields=["owner_id"])()
     with pytest.raises(ImproperlyConfigured):
         resource_for(
             Post, write_schema=type("BadWrite", (ApiRequest,), {"__annotations__": {"id": int}})

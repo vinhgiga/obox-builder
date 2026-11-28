@@ -33,9 +33,9 @@ from obox.contrib.analytics import Avg, Count, Pivot, Sum
 pivot = Pivot(
     name="sales",
     data=sales_frame,
-    rows=("category", "code"),
-    columns=("status", "channel"),
-    values=(Count("code"), Sum("amount"), Avg("amount")),
+    rows=["category", "code"],
+    columns=["status", "channel"],
+    values=[Count("code"), Sum("amount"), Avg("amount")],
     drill=True,
 )
 

@@ -32,7 +32,7 @@ class Record(Base):
 
 class ReviewResource(ModelResource[Record]):
     model = Record
-    fields = ("name", "rate", "note")
+    fields = ["name", "rate", "note"]
     write_schema = ReviewInput
 
 class ReviewGrid(GridView[Record]):

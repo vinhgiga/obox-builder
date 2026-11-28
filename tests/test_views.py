@@ -121,8 +121,8 @@ def test_generic_views_create_update_delete_and_queryset_contract() -> None:
         success_url = "/items/"
 
     class List(GridView):
-        resource = resource_for(Item, fields=("id", "name", "price", "quantity"))
-        fields = ("name",)
+        resource = resource_for(Item, fields=["id", "name", "price", "quantity"])
+        fields = ["name"]
 
     async def scenario() -> None:
         async with configured():

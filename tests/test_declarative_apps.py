@@ -37,7 +37,7 @@ class ItemViews(ModelViewSet[Item]):
 
 class ItemApi(ModelApi[Item]):
     resource = Items
-    actions = ("list", "retrieve")
+    actions = ["list", "retrieve"]
 
 
 def test_installed_app_exposes_shared_resource_views_and_api() -> None:
@@ -124,7 +124,7 @@ def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None
         api_prefix = "/service/inventory"
         views: ClassVar[list[type[StockViews]]] = [StockViews]
         apis: ClassVar[list[type[ItemApi]]] = [ItemApi]
-        routers: ClassVar[list[APIRouter]] = [router]
+        routers: list[APIRouter] = [router]
 
     async def scenario() -> None:
         async with configured():
@@ -178,7 +178,7 @@ def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
         api_prefix = "/inventory"
         views: ClassVar[list[type[Items]]] = [Items]
         apis: ClassVar[list[type[Items]]] = [Items]
-        routers: ClassVar[list[APIRouter]] = [router]
+        routers: list[APIRouter] = [router]
 
     async def scenario() -> None:
         async with configured():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -19,10 +20,11 @@ class Route:
     title: str | None = None
     permission: str | None = None
     menu: bool = True
-    components: tuple[str, ...] = ()
+    components: Sequence[str] = ()
     view: type[TemplateView] | None = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "components", tuple(self.components))
         if (
             not isinstance(self.path, str)
             or not self.path.startswith("/")

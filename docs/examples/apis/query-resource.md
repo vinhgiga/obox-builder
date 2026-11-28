@@ -11,13 +11,13 @@ from .models import Product
 
 class Products(ModelResource[Product]):
     model = Product
-    search_fields = ("name",)
-    ordering_fields = ("name", "price")
+    search_fields = ["name"]
+    ordering_fields = ["name", "price"]
 
 
 class ProductApi(ModelApi[Product]):
     resource = Products
-    actions = ("list", "retrieve")
+    actions = ["list", "retrieve"]
 
 
 obox.register(Products, api=ProductApi, views=False)

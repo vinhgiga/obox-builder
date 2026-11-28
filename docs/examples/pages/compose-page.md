@@ -11,14 +11,14 @@ from obox.routes import Route
 class SalesConfig(AppConfig):
     name = "app.sales"
     ui_prefix = "/workspace/sales"
-    routes = (
+    routes = [
         Route(
             "/revenue",
             "sales/revenue.html",
             title="Revenue",
             permission="sales.view_sale",
         ),
-    )
+    ]
 ```
 
 Templates decide which components appear and where they sit:

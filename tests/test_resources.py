@@ -51,7 +51,7 @@ class ItemInput(BaseModel):
 class Items(ModelResource[Item]):
     model = Item
     write_schema = ItemInput
-    ordering = ("-name",)
+    ordering = ["-name"]
 
     def get_queryset(self) -> sa.Select[tuple[Item]]:
         return super().get_queryset().where(Item.name != "private")
@@ -281,7 +281,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
 def test_app_registration_custom_views_and_direct_adapters() -> None:
     class ItemApi(ModelApi[Item]):
         resource = Items
-        actions = ("list", "retrieve")
+        actions = ["list", "retrieve"]
 
     class ItemDetail(DetailView):
         resource = Items

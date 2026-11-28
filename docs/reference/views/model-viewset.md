@@ -16,7 +16,7 @@ from .resources import Products
 
 
 class ProductGrid(GridView[Product]):
-    fields = ("name", "price")
+    fields = ["name", "price"]
 
 
 class ProductPages(ModelViewSet[Product]):

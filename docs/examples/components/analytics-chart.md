@@ -14,7 +14,7 @@ from app.sales.models import Sale
 class RevenueByRegion(Bar):
     name = "revenueByRegion"
     source = Sale
-    fields = ("region", "revenue")
+    fields = ["region", "revenue"]
     title = "Revenue by region"
     x = "region"
     y = Sum("revenue")
@@ -23,14 +23,14 @@ class RevenueByRegion(Bar):
 
 class SalesConfig(AppConfig):
     name = "app.sales"
-    routes = (
+    routes = [
         Route(
             "/revenue",
             "sales/revenue.html",
             title="Revenue",
             permission="sales.view_sale",
         ),
-    )
+    ]
 ```
 
 ```jinja

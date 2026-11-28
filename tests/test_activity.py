@@ -65,7 +65,7 @@ async def runtime(path: Path, *, admin: bool = False) -> AsyncIterator[Any]:
             settings=RuntimeConfig(
                 session_factory=factory, principal_dependency=lambda: ACTOR, csrf_secret="x" * 32
             ),
-            features=(history,),
+            features=[history],
         )
         if admin:
             mount_resource(app, resource_for(Entry), api=None)

@@ -87,11 +87,13 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
 
     class ItemList(GridView):
         resource = resource_for(Item)
-        fields = ("id", "name")
+        fields = ["id", "name"]
 
     class ItemCreate(CreateView):
         form_class = ItemForm
-        fieldsets = (("Details", {"fields": ("name", "price", "quantity")}),)
+        fieldsets = [
+            ("Details", {"fields": ["name", "price", "quantity"]}),
+        ]
 
     class ItemUpdate(UpdateView):
         form_class = ItemForm
@@ -101,7 +103,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
 
     class ItemsResource(ModelResource[Item]):
         model = Item
-        readonly_fields = ("quantity",)
+        readonly_fields = ["quantity"]
 
         async def perform_create(self, data: dict[str, Any]) -> Item:
             events.append(("save", False))
@@ -248,7 +250,7 @@ def test_registered_grid_links_and_pagination() -> None:
                     await resource.create({"name": name, "price": "1"})
 
             class Items(GridView[Item]):
-                fields = ("name",)
+                fields = ["name"]
                 page_size = 2
 
             class LockedItems(ModelResource[Item]):
@@ -293,14 +295,14 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
 
     class VisibleItems(ModelResource[Item]):
         model = Item
-        fields = ("name", "price", "quantity")
-        search_fields = ("name",)
+        fields = ["name", "price", "quantity"]
+        search_fields = ["name"]
 
         def get_queryset(self) -> sa.Select[tuple[Item]]:
             return super().get_queryset().where(Item.name != "private")
 
     class Items(GridView[Item]):
-        fields = ("name",)
+        fields = ["name"]
         page_size = 2
         view = ViewConfig(
             filter=FilterGroup(children=(FilterTerm("quantity", "is", 1),)),

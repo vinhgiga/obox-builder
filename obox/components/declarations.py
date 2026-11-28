@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Mapping, Sequence
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
@@ -59,9 +59,9 @@ class Component:
     _dataset: Any | None = None
     name: str | None = None
     source: type[Any] | None = None
-    fields: tuple[str, ...] = ()
-    filter_fields: tuple[str, ...] | None = None
-    ordering: tuple[str, ...] = ()
+    fields: Sequence[str] = ()
+    filter_fields: Sequence[str] | None = None
+    ordering: Sequence[str] = ()
 
     def get_queryset(self, ctx: Context) -> Any:
         import sqlalchemy as sa
@@ -71,7 +71,7 @@ class Component:
         return sa.select(self.source)
 
     def get_fields(self, ctx: Context) -> tuple[str, ...]:
-        return self.fields
+        return tuple(self.fields)
 
     def has_permission(self, ctx: Context) -> bool:
         return True
@@ -91,7 +91,7 @@ class Component:
     query_model: type[ApiRequest] | None = None
     result_model: type[ApiResponse] | None = None
     filters: FilterGroup | Mapping[str, Any] = FilterGroup()
-    required_fields: tuple[str, ...] = ()
+    required_fields: Sequence[str] = ()
     plugin: str | None = None
 
     @property

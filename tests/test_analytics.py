@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal, localcontext
@@ -107,15 +107,15 @@ class Policy:
         ) and ctx.principal.has_perm("tests.view_record")
 
 
-FIELDS = ("id", "distributor", "region", "amount", "quantity", "active", "occurred_on", "moment")
+FIELDS = ["id", "distributor", "region", "amount", "quantity", "active", "occurred_on", "moment"]
 
-WIDGETS = (
+WIDGETS: list[Pivot | Chart] = [
     Pivot(
         name="pivot",
         source=Sale,
         fields=FIELDS,
         rows="distributor",
-        values=(Measure("sum", "amount"),),
+        values=[Measure("sum", "amount")],
         columns="region",
         title="Revenue",
         drill=True,
@@ -169,12 +169,12 @@ WIDGETS = (
         filters={"region": "East"},
         drill=True,
     ),
-)
+]
 
 
 @asynccontextmanager
 async def application(
-    path: Path, *, widgets: tuple[Pivot | Chart, ...] = WIDGETS, **limits: Any
+    path: Path, *, widgets: Sequence[Pivot | Chart] = WIDGETS, **limits: Any
 ) -> AsyncIterator[tuple[_Runtime, httpx.AsyncClient, Policy]]:
     engine = create_async_engine(
         os.getenv("OBOX_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{path / 'analytics.db'}")
@@ -218,7 +218,7 @@ async def application(
                 },
             )
             value = cls(**vars(widget))
-            value.filter_fields = ("distributor", "region", "amount", "occurred_on", "active")
+            value.filter_fields = ["distributor", "region", "amount", "occurred_on", "active"]
             bound.append(value)
         widgets = tuple(bound)
         templates = path / "templates" / "admin"
@@ -233,22 +233,22 @@ async def application(
         config.label = "admin"
         config.ui_prefix = "/admin/admin"
         config.components = widgets
-        config.routes = (
+        config.routes = [
             Route(
                 "/report",
                 "admin/report.html",
                 title="Sales <report>",
-                components=tuple(str(widget.name) for widget in widgets),
+                components=[str(widget.name) for widget in widgets],
             ),
-        )
+        ]
         settings = RuntimeConfig(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: STAFF,
             csrf_secret="a" * 32,
-            template_dirs=(path / "templates",),
+            template_dirs=[path / "templates"],
         )
         app = build_runtime(
-            FastAPI(), settings, app_configs=(config,), features=(Analytics(**limits),)
+            FastAPI(), settings, app_configs=[config], features=[Analytics(**limits)]
         )
         async with app.app.router.lifespan_context(app.app):
             async with app.uow(principal=STAFF) as ctx:
@@ -309,7 +309,7 @@ def test_aggregates_and_totals(tmp_path: Path, operation: Any, total: Any) -> No
             assert service is not None
             query = Pivot(
                 rows="distributor",
-                values=(Measure(operation, None if operation == "count" else "amount"),),
+                values=[Measure(operation, None if operation == "count" else "amount")],
                 columns="region",
             )
             async with app.uow(principal=STAFF) as ctx:
@@ -356,7 +356,7 @@ def test_filters_weighted_average_empty_and_null(tmp_path: Path) -> None:
                 assert service is not None
                 query = Pivot(
                     rows="distributor",
-                    values=(Measure("avg", "amount"),),
+                    values=[Measure("avg", "amount")],
                     columns="region",
                     row_sort="value",
                     row_descending=True,
@@ -580,7 +580,7 @@ def test_boundaries_sorting_keys_and_masking(tmp_path: Path) -> None:
                     await service.aggregate(
                         Pivot(
                             rows="distributor",
-                            values=(Measure("sum", "amount"),),
+                            values=[Measure("sum", "amount")],
                             row_sort="value",
                             row_descending=True,
                         )._layout(),
@@ -619,7 +619,7 @@ def test_boundaries_sorting_keys_and_masking(tmp_path: Path) -> None:
     [
         Pivot(rows="missing"),
         Pivot(rows="extra"),
-        Pivot(rows="region", values=(Measure("sum", "active"),)),
+        Pivot(rows="region", values=[Measure("sum", "active")]),
         Pivot(rows="region", columns="region"),
     ],
 )
@@ -802,9 +802,9 @@ def test_multidimensional_sql_pivot_and_drill_match_scoped_source(tmp_path: Path
         name="multi",
         source=Sale,
         fields=FIELDS,
-        rows=("distributor", "region"),
-        columns=("active", "occurred_on"),
-        values=(
+        rows=["distributor", "region"],
+        columns=["active", "occurred_on"],
+        values=[
             Count(),
             Count("id"),
             CountNumbers("quantity"),
@@ -813,7 +813,7 @@ def test_multidimensional_sql_pivot_and_drill_match_scoped_source(tmp_path: Path
             Avg("amount"),
             Min("amount"),
             Max("amount"),
-        ),
+        ],
         drill=True,
     )
 
@@ -908,7 +908,7 @@ def test_sql_pivot_without_dimensions_returns_one_grand_total(tmp_path: Path) ->
         name="summary",
         source=Sale,
         fields=FIELDS,
-        values=(Count(), Sum("amount")),
+        values=[Count(), Sum("amount")],
     )
 
     async def scenario() -> None:

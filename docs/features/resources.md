@@ -25,10 +25,10 @@ class ProductInput(BaseModel):
 
 class ProductResource(ModelResource[Product]):
     model = Product
-    fields = ("id", "name", "price")
+    fields = ["id", "name", "price"]
     write_schema = ProductInput
-    search_fields = ("name",)
-    ordering = ("name",)
+    search_fields = ["name"]
+    ordering = ["name"]
 ```
 
 Use `ModelViewSet` to attach custom HTML views to a resource in `AppConfig.views`.
@@ -41,7 +41,7 @@ from .resources import ProductResource
 
 
 class ProductGrid(GridView[Product]):
-    fields = ("id", "name", "price")
+    fields = ["id", "name", "price"]
     page_size = 25
 
 

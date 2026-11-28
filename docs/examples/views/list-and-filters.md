@@ -13,12 +13,12 @@ from .models import Product
 
 class Products(ModelResource[Product]):
     model = Product
-    search_fields = ("name",)
-    ordering_fields = ("name", "price")
+    search_fields = ["name"]
+    ordering_fields = ["name", "price"]
 
 
 class ProductGrid(GridView[Product]):
-    fields = ("name", "price")
+    fields = ["name", "price"]
     page_size = 25
     view = ViewConfig(
         filter=FilterGroup(children=(FilterTerm("status", "is", "live"),)),

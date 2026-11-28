@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from decimal import Decimal
@@ -44,12 +44,12 @@ class Record(Base):
     amount: Mapped[Decimal] = mapped_column(sa.Numeric(20, 2))
 
 
-FIELDS = ("id", "region_name", "amount")
+FIELDS = ["id", "region_name", "amount"]
 
 
 class Selection:
-    source = Record
-    fields = FIELDS
+    source: type[Any] | None = Record
+    fields: Sequence[str] = FIELDS
 
     def get_queryset(self, ctx: Context) -> Any:
         return sa.select(Record).where(Record.tenant_id == ctx.principal.id)
@@ -65,7 +65,7 @@ class Totals(Selection, Bar):
 class Matrix(Selection, Pivot):
     name = "matrix"
     rows = "region_name"
-    values = (Sum("amount"),)
+    values = [Sum("amount")]
     drill = True
 
 
@@ -86,8 +86,8 @@ ROOT = "/v0/metrics/components"
 async def runtime(
     tmp_path: Path,
     *,
-    components: tuple[Any, ...] = (Totals, Matrix),
-    routes: tuple[Route, ...] = (),
+    components: Sequence[Any] = (Totals, Matrix),
+    routes: Sequence[Route] = (),
     actor: Any = ACTOR,
 ) -> AsyncIterator[tuple[_Runtime, httpx.AsyncClient]]:
 
@@ -117,10 +117,10 @@ async def runtime(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: actor,
             csrf_secret="a" * 32,
-            template_dirs=(tmp_path,),
+            template_dirs=[tmp_path],
         ),
-        app_configs=(config,),
-        features=(Analytics(),),
+        app_configs=[config],
+        features=[Analytics()],
     )
     try:
         async with (
@@ -216,7 +216,7 @@ def test_component_and_records_permissions_and_field_projection(tmp_path: Path) 
         protected = Totals(
             permission="metrics.analytics.view", records_permission="metrics.analytics.inspect"
         )
-        async with runtime(tmp_path, components=(protected,)) as (obox, client):
+        async with runtime(tmp_path, components=[protected]) as (obox, client):
             assert (await client.post(ROOT + "/totals:query", json={})).status_code == 403
             actor = replace(ACTOR, permissions=ACTOR.permissions | {"metrics.analytics.view"})
             obox.app.dependency_overrides[get_principal] = lambda: actor
@@ -246,12 +246,12 @@ def test_template_components_use_explicit_names_and_filters(tmp_path: Path) -> N
         "/report",
         "metrics/report.html",
         permission="metrics.pages.report",
-        components=("matrix", "east"),
+        components=["matrix", "east"],
     )
 
     async def scenario() -> None:
         east = Matrix(name="east", filters={"region_name": "East"})
-        async with runtime(tmp_path, components=(Matrix, east), routes=(route,)) as (obox, client):
+        async with runtime(tmp_path, components=[Matrix, east], routes=[route]) as (obox, client):
             local = "/admin/metrics/_components/"
             assert (await client.get("/admin/metrics/report")).status_code == 403
             actor = replace(ACTOR, permissions=ACTOR.permissions | {"metrics.pages.report"})
@@ -277,7 +277,7 @@ def test_template_components_use_explicit_names_and_filters(tmp_path: Path) -> N
 def test_chart_selections_are_bound_to_identity_filters_and_actor(tmp_path: Path) -> None:
 
     async def scenario() -> None:
-        async with runtime(tmp_path, components=(Totals, Totals(name="other"))) as (obox, client):
+        async with runtime(tmp_path, components=[Totals, Totals(name="other")]) as (obox, client):
             response = await client.post(
                 ROOT + "/totals:query", json={"filter": region_filter("East")}
             )
@@ -329,7 +329,7 @@ class AsyncEcho(Echo):
 def test_custom_api_schemas_hooks_and_request_isolation(tmp_path: Path) -> None:
 
     async def scenario() -> None:
-        async with runtime(tmp_path, components=(Echo, AsyncEcho)) as (obox, client):
+        async with runtime(tmp_path, components=[Echo, AsyncEcho]) as (obox, client):
             for name in ("echo", "asyncEcho", "echo"):
                 response = await client.post(ROOT + f"/{name}:query", json={"displayName": "hello"})
                 assert response.status_code == 200, response.text
@@ -364,8 +364,8 @@ def test_template_components_are_escaped_and_isolated(tmp_path: Path) -> None:
             return {"value": "<img src=x>", "count": len(self.state)}
 
     async def scenario() -> None:
-        route = Route("/notes", "notes.html", components=("note",))
-        async with runtime(tmp_path, components=(Note,), routes=(route,)) as (_, client):
+        route = Route("/notes", "notes.html", components=["note"])
+        async with runtime(tmp_path, components=[Note], routes=[route]) as (_, client):
             for _ in range(2):
                 response = await client.get("/admin/metrics/notes")
                 assert response.status_code == 200
@@ -377,7 +377,7 @@ def test_template_components_are_escaped_and_isolated(tmp_path: Path) -> None:
 
 def test_template_component_data_requires_each_permission_layer(tmp_path: Path) -> None:
     (tmp_path / "report.html").write_text("{{ components.protected }}")
-    route = Route("/report", "report.html", components=("protected",))
+    route = Route("/report", "report.html", components=["protected"])
     actors = (
         (Principal(), 401),
         (Principal(is_authenticated=True, permissions=frozenset({"tests.view_record"})), 403),
@@ -408,7 +408,7 @@ def test_template_component_data_requires_each_permission_layer(tmp_path: Path) 
     async def scenario() -> None:
         for actor, status in actors:
             async with runtime(
-                tmp_path, components=(ProtectedTotals,), routes=(route,), actor=actor
+                tmp_path, components=[ProtectedTotals], routes=[route], actor=actor
             ) as (
                 _,
                 client,
@@ -421,13 +421,13 @@ def test_template_component_data_requires_each_permission_layer(tmp_path: Path) 
 
 def test_unknown_component_fails_before_database_startup() -> None:
     config = AppConfig("obox")
-    config.routes = (Route("/missing", "page.html", components=("missing",)),)
+    config.routes = [Route("/missing", "page.html", components=["missing"])]
     sessions = sessions_for("sqlite+aiosqlite://")
     with (
         track_checkouts(sessions) as checkouts,
         pytest.raises(ImproperlyConfigured, match="Unknown component 'missing'"),
     ):
-        build_runtime(FastAPI(), RuntimeConfig(session_factory=sessions), app_configs=(config,))
+        build_runtime(FastAPI(), RuntimeConfig(session_factory=sessions), app_configs=[config])
     assert not checkouts
 
 
@@ -450,7 +450,7 @@ def test_invalid_components_fail_before_database_startup(
     config = AppConfig("obox")
     config.label = "metrics"
     config.ui_prefix = "/admin/metrics"
-    config.components = (component,)
+    config.components = [component]
 
     def build() -> None:
         session_factory = sessions_for("sqlite+aiosqlite://")
@@ -461,8 +461,8 @@ def test_invalid_components_fail_before_database_startup(
                 principal_dependency=lambda: ACTOR,
                 csrf_secret="a" * 32,
             ),
-            app_configs=(config,),
-            features=(Analytics(),),
+            app_configs=[config],
+            features=[Analytics()],
         )
         with track_checkouts(session_factory) as checkouts:
             obox.check()
@@ -481,7 +481,7 @@ def test_constructor_overrides_snapshot_and_narrowing_hooks(tmp_path: Path) -> N
     declaration = Narrow(name="narrow", title="Narrow")
 
     async def scenario() -> None:
-        async with runtime(tmp_path, components=(declaration,)) as (obox, client):
+        async with runtime(tmp_path, components=[declaration]) as (obox, client):
             declaration.x = "amount"
             declaration.title = "Changed"
             response = await client.post(ROOT + "/narrow:query", json={})
@@ -535,7 +535,7 @@ def test_invalid_custom_output_is_a_server_error(tmp_path: Path) -> None:
             return {"displayName": "ok", "count": "invalid"}
 
     async def scenario() -> None:
-        async with runtime(tmp_path, components=(Invalid,)) as (_, client):
+        async with runtime(tmp_path, components=[Invalid]) as (_, client):
             response = await client.post(ROOT + "/echo:query", json={"displayName": "hello"})
             assert response.status_code == 500
             assert "count" not in response.json()["detail"]
@@ -549,7 +549,7 @@ def test_filtered_chart_cannot_escape_a_limited_source(tmp_path: Path) -> None:
             return super().get_queryset(ctx).order_by(Record.id).limit(1)
 
     async def scenario() -> None:
-        async with runtime(tmp_path, components=(Limited,)) as (_, client):
+        async with runtime(tmp_path, components=[Limited]) as (_, client):
             result = await client.post(
                 ROOT + "/matrix:query", json={"filter": region_filter("West")}
             )

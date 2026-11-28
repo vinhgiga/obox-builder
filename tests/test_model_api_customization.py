@@ -45,11 +45,11 @@ class SyncResult(ApiResponse):
 
 def test_public_crud_scopes_data_and_replaces_default_permissions() -> None:
     class PublicItems(Items):
-        group_fields = ("quantity",)
+        group_fields = ["quantity"]
 
     class ItemApi(ModelApi[Item]):
         resource = PublicItems
-        actions = ("list", "retrieve", "delete")
+        actions = ["list", "retrieve", "delete"]
         permissions = MappingProxyType({"list": PUBLIC, "retrieve": PUBLIC})
 
     class ArchiveItems(Items):
@@ -57,7 +57,7 @@ def test_public_crud_scopes_data_and_replaces_default_permissions() -> None:
             return action == "delete" and obj is not None and obj.name != "keep"
 
     class ArchiveApi(ModelApi[Item]):
-        actions: tuple[RouterMethod, ...] = ("delete",)
+        actions: list[RouterMethod] = ["delete"]
         permissions = MappingProxyType({"delete": ARCHIVE})
         principal_dependency = staticmethod(resolve)
 
@@ -199,10 +199,10 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
 
     class ItemApi(BaseApi):
         resource = Items
-        actions: tuple[RouterMethod, ...] = ("retrieve",)
+        actions: list[RouterMethod] = ["retrieve"]
         principal_dependency = staticmethod(resolve)
-        dependencies = (Depends(require_feature),)
-        tags = ("inventory",)
+        dependencies = [Depends(require_feature)]
+        tags = ["inventory"]
         name_prefix = "items"
         error_status = MappingProxyType({NotFound: 410})
         removed = None  # type: ignore[assignment]
@@ -287,12 +287,12 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
 def test_router_builds_use_their_own_resource() -> None:
     class ItemApi(ModelApi[Item]):
         resource = Items
-        actions: tuple[RouterMethod, ...] = ("retrieve",)
+        actions: list[RouterMethod] = ["retrieve"]
         permissions = MappingProxyType({"retrieve": PUBLIC})
 
     class CompactItems(ModelResource[Item]):
         model = Item
-        fields = ("name",)
+        fields = ["name"]
 
     async def scenario() -> None:
         async with configured():
@@ -319,7 +319,7 @@ def test_router_builds_use_their_own_resource() -> None:
 def test_create_only_api_uses_a_single_collection_path() -> None:
     class CreateOnly(ModelApi[Item]):
         resource = Items
-        actions: tuple[RouterMethod, ...] = ("create",)
+        actions: list[RouterMethod] = ["create"]
 
     async def scenario() -> None:
         async with configured():
@@ -365,7 +365,7 @@ def test_invalid_model_api_routes_and_error_policies_are_rejected() -> None:
 
     class ConflictingApi(ModelApi[Item]):
         resource = Items
-        actions: tuple[RouterMethod, ...] = ("retrieve",)
+        actions: list[RouterMethod] = ["retrieve"]
 
         @route.get("/{alias}", permission=PUBLIC)
         def lookup(self, alias: int) -> int:

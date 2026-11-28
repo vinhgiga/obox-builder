@@ -60,7 +60,7 @@ def configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[AppConfig,
             (templates / f"{name}.html").write_text("{{ title }}:{{ value }}")
         config = AppConfig(f"{package}.{label}")
         config.ui_prefix = f"/admin/{label}"
-        config.routes = tuple(
+        config.routes = [
             Route(
                 f"/{name}",
                 f"{label}/{name}.html",
@@ -68,7 +68,7 @@ def configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[AppConfig,
                 view=ContextView,
             )
             for name in ("t1", "t2")
-        )
+        ]
         result.append(config)
     return tuple(result)
 
@@ -145,14 +145,14 @@ def test_route_permissions_enforce_exact_grants(
 def test_route_name_path_and_template_do_not_define_permission(
     configs: tuple[AppConfig, ...],
 ) -> None:
-    configs[0].routes = (Route("/reports", "first/t1.html", permission="first.pages.export"),)
+    configs[0].routes = [Route("/reports", "first/t1.html", permission="first.pages.export")]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     assert obox.routes["first", "reports"].permission == "first.pages.export"
     obox.check()
 
 
 def test_routes_without_permission_are_public(configs: tuple[AppConfig, ...]) -> None:
-    configs[0].routes = (Route("/open", "first/t1.html"),)
+    configs[0].routes = [Route("/open", "first/t1.html")]
 
     async def scenario() -> None:
         app = FastAPI()
@@ -183,7 +183,7 @@ def test_invalid_route_paths_fail(path: str) -> None:
 
 
 def test_missing_template_fails_before_opening_database(configs: tuple[AppConfig, ...]) -> None:
-    configs[0].routes = (Route("/missing", "first/absent.html"),)
+    configs[0].routes = [Route("/missing", "first/absent.html")]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     with (
         track_checkouts(obox.session_factory) as checkouts,
@@ -198,7 +198,7 @@ def test_dynamic_template_includes_are_allowed(
 ) -> None:
     templates = Path(configs[0].path) / "templates" / "first"
     (templates / "dynamic.html").write_text("{% include selected_template %}")
-    configs[0].routes = (Route("/dynamic", "first/dynamic.html"),)
+    configs[0].routes = [Route("/dynamic", "first/dynamic.html")]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     obox.check()
 
@@ -270,7 +270,7 @@ def test_api_routers_preserve_dependencies_lifespan_and_security_metadata(
             app,
             settings=configured(configs, lambda: identities["principal"]),
             app_configs=configs,
-            features=(Auth(admin=False, secure=False),),
+            features=[Auth(admin=False, secure=False)],
         )
         schema = app.openapi()
         assert "security" not in schema["paths"]["/v0/first/public/ping"]["get"]

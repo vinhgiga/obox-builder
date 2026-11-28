@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -29,13 +29,11 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
     DeclarativeBase,
-    InstrumentedAttribute,
     Mapped,
     mapped_column,
     relationship,
     selectinload,
 )
-from sqlalchemy.sql.elements import ColumnElement
 
 from tests.runtime import sessions_for
 from tests.storage import database
@@ -97,10 +95,10 @@ class EntryService:
 class Entries(ModelResource[Entry]):
     model = Entry
     write_schema = EntryInput
-    readonly_fields = ("owner_id",)
-    fields = ("id", "name", "amount", "owner_id", "payload")
-    ordering: Sequence[str | ColumnElement[Any] | InstrumentedAttribute[Any]] = ("name",)
-    load_options = (selectinload(Entry.children),)
+    readonly_fields = ["owner_id"]
+    fields = ["id", "name", "amount", "owner_id", "payload"]
+    ordering = ["name"]
+    load_options = [selectinload(Entry.children)]
 
     def get_queryset(self) -> sa.Select[tuple[Entry]]:
         return super().get_queryset().where(Entry.owner_id == self.principal.id)
@@ -113,7 +111,7 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
     class Directory(Entries):
         lookup_field = "name"
         page_size = 1
-        ordering = (Entry.name.desc(),)
+        ordering = [Entry.name.desc()]
 
         async def check_permission(self, action: str, obj: Entry | None = None) -> None:
             if action == "retrieve" and obj is not None and obj.name == "restricted":
@@ -132,7 +130,7 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
 
     class DirectoryAPI(ModelApi[Entry]):
         resource = Directory
-        actions = ("list", "retrieve")
+        actions = ["list", "retrieve"]
         default_limit = 1
         max_limit = 2
 
@@ -397,7 +395,7 @@ def test_html_route_catches_dependency_entry_and_exit_errors() -> None:
         raise ResourceConflict("Commit failed.")
 
     class Endpoint(View):
-        dependencies = (Depends(dependency, scope="function"),)
+        dependencies = [Depends(dependency, scope="function")]
         csrf_protect = False
 
         async def get(self, request: Request, **kwargs: Any) -> HTMLResponse:

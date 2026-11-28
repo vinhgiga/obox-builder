@@ -65,11 +65,11 @@ class ProductInput(BaseModel):
 
 class ProductResource(ModelResource[Product]):
     model = Product
-    fields = ("id", "name", "price")
+    fields = ["id", "name", "price"]
     write_schema = ProductInput
-    search_fields = ("name",)
-    ordering_fields = ("name", "price")
-    ordering = ("name",)
+    search_fields = ["name"]
+    ordering_fields = ["name", "price"]
+    ordering = ["name"]
 ```
 
 Register it at the root with `obox.register(ProductResource)`, or in
@@ -102,11 +102,11 @@ from obox.views.generic import CreateView, GridView, ModelViewSet
 
 
 class ProductGrid(GridView[Product]):
-    fields = ("name", "price")
+    fields = ["name", "price"]
 
 
 class ProductCreate(CreateView[Product]):
-    fieldsets = (("Details", {"fields": ("name", "price")}),)
+    fieldsets = [("Details", {"fields": ["name", "price"]})]
 
 
 class ProductApi(ModelApi[Product]):

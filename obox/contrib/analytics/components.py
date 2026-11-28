@@ -133,7 +133,7 @@ class Pivot(Component):
     result_model: type[ApiResponse] | None = PivotMatrix
     rows: str | tuple[str, ...] | list[str] = ""
     columns: str | tuple[str, ...] | list[str] | None = None
-    values: tuple[Measure, ...] = (Measure(),)
+    values: list[Measure] | tuple[Measure, ...] = (Measure(),)
     values_axis: ValuesAxis = "columns"
     values_position: int | None = None
     row_sort: Literal["group", "value"] = "group"

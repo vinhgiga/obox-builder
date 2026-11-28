@@ -36,7 +36,7 @@ class Document(Base):
 
 class Documents(ModelResource[Document]):
     model = Document
-    fields = ("id", "name", "attachments")
+    fields = ["id", "name", "attachments"]
 
 
 PNG = b"\x89PNG\r\n\x1a\ncontent"

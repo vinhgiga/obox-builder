@@ -83,24 +83,24 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
         await connection.run_sync(Base.metadata.create_all)
     config = AppConfig("tests")
     config.label = "admin"
-    config.routes = (Route("/widgets", "obox/index.html", title="Widgets"),)
+    config.routes = [Route("/widgets", "obox/index.html", title="Widgets")]
     app = build_runtime(
         FastAPI(),
         settings=RuntimeConfig(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: principal,
             csrf_secret="x" * 32,
-            auth_password_validators=(
+            auth_password_validators=[
                 {
                     "NAME": "obox.contrib.auth.password_validation.MinimumLengthValidator",
                     "OPTIONS": {"min_length": 12},
                 },
-            ),
+            ],
         ),
-        app_configs=(config, AppConfig.create("obox.contrib.auth.apps.AuthConfig"))
+        app_configs=[config, AppConfig.create("obox.contrib.auth.apps.AuthConfig")]
         if not admin
-        else (config,),
-        features=(Auth(backend=StubBackend(principal), secure=False, admin=admin),),
+        else [config],
+        features=[Auth(backend=StubBackend(principal), secure=False, admin=admin)],
     )
     from fastapi import APIRouter, Depends
     from obox.web.dependencies import api_context

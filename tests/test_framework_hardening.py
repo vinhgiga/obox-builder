@@ -31,7 +31,7 @@ class Example(Base):
 class Examples(ModelApi[Example]):
     resource = resource_for(Example)
     prefix = "/examples"
-    actions = ("list",)
+    actions = ["list"]
 
 
 @pytest.mark.parametrize(
