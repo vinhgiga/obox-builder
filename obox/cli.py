@@ -16,7 +16,6 @@ _TEMPLATE_FILES = {
     ".editorconfig": "editorconfig.tmpl",
     "justfile": "justfile.tmpl",
     "main.py": "main.py.tmpl",
-    "models.py": "models.py.tmpl",
     "settings.py": "settings.py.tmpl",
     "alembic.ini": "alembic.ini.tmpl",
     "migrations/env.py": "migrations/env.py.tmpl",

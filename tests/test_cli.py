@@ -22,6 +22,7 @@ def test_scaffold_uses_standard_settings_and_keeps_existing_project_files(tmp_pa
     project = startproject("example", tmp_path)
     assert marker.read_text() == "# user configuration\n"
     assert (project / "settings.py").is_file()
+    assert not (project / "models.py").exists()
     assert not (project / "urls.py").exists()
     assert not (project / "setting.py").exists()
     for path in project.rglob("*.py"):

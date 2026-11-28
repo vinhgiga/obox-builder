@@ -15,7 +15,7 @@ namespace package, or you can add empty `__init__.py` files to `app/` and
 from sqlalchemy import Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 from decimal import Decimal
-from models import Base
+from obox.db import Base
 
 
 class Product(Base):

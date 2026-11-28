@@ -3,7 +3,7 @@
 ```python
 from sqlalchemy.orm import Mapped, mapped_column
 from obox.contrib.files import File, IMAGES, attachments
-from models import Base
+from obox.db import Base
 
 
 class Article(Base):
