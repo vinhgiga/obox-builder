@@ -99,7 +99,7 @@ class Worker:
     async def deliver(self, delivery: Delivery) -> tuple[str, int | None, str | None]:
         plugin = self.plugin
         async with asyncio.timeout(30):
-            async with plugin.app.uow(principal=None, source="api") as ctx:
+            async with plugin.app.uow(source="api") as ctx:
                 sub = await ctx.session.get(Subscription, delivery.subscription_id)
                 event = await ctx.session.get(Event, delivery.event_id)
                 if (

@@ -204,7 +204,7 @@ class Files:
     async def collect(self, *, max_age: timedelta = timedelta(hours=24)) -> int:
         """Remove expired attachments; also called by the hourly cleanup task."""
         cutoff = datetime.now(UTC) - max_age
-        async with self.app.uow(principal=None) as ctx:
+        async with self.app.uow() as ctx:
             for model in self.models:
                 if not any(
                     "obox_files" in relation.info for relation in sa.inspect(model).relationships
@@ -237,7 +237,7 @@ class Files:
             await anyio.Path(self.root / key).unlink(missing_ok=True)
             await anyio.Path(self.root / "tmp" / str(fid)).unlink(missing_ok=True)
         # A failed DB commit can leave a file without a metadata row.
-        async with self.app.uow(principal=None) as ctx:
+        async with self.app.uow() as ctx:
             live = set((await ctx.session.scalars(sa.select(File.id))).all())
 
         def sweep() -> None:

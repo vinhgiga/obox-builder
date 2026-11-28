@@ -5,11 +5,11 @@ from decimal import Decimal
 import httpx
 import pytest
 from obox import ModelResource, Obox
-from obox.api import Context
 from obox.core.exceptions import ImproperlyConfigured, ResourceConflict
 from obox.core.principal import ANONYMOUS
 from obox.db.engine import default_session_factory
 from obox.db.transaction import atomic
+from obox.runtime.context import Context
 from sqlalchemy import select
 from sqlalchemy.exc import InvalidRequestError
 

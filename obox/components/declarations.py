@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Mapping
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
-from pydantic import Field, JsonValue, PrivateAttr, StrictStr
+from pydantic import Field, JsonValue, PrivateAttr
 
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import valid_permission
@@ -20,8 +20,8 @@ if TYPE_CHECKING:
 
 
 class ComponentQuery(ApiRequest):
-    _options: dict[str, Any] | None = PrivateAttr(default=None)
-    query: list[tuple[StrictStr, StrictStr]] = Field(default_factory=list)
+    filter: dict[str, JsonValue] | None = None
+    search: str = Field(default="", max_length=256)
 
 
 class ComponentRecords(ComponentQuery):
@@ -154,9 +154,10 @@ class Component:
         raise NotFound("Record inspection is disabled.")
 
 
-def component_name(name: Any) -> None:
+def component_name(name: Any) -> str:
     if not isinstance(name, str) or re.fullmatch(r"[a-z][a-zA-Z0-9]*", name) is None:
         raise ImproperlyConfigured("Component names must be camelCase identifiers.")
+    return name
 
 
 def fixed_filters(value: FilterGroup | Mapping[str, Any]) -> FilterGroup:

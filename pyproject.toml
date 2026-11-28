@@ -144,21 +144,19 @@ exclude_type_checking_imports = true
 name = "Analytical and history execution do not depend on HTTP or rendering"
 type = "forbidden"
 source_modules = ["obox.contrib.analytics.query", "obox.contrib.activity.tracking"]
-forbidden_modules = ["fastapi", "jinja2", "obox._runtime"]
+forbidden_modules = ["fastapi", "jinja2", "obox.runtime.runtime"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Domain operations are independent of HTTP and rendering"
 type = "forbidden"
-source_modules = ["obox.core", "obox.resources", "obox.services"]
+source_modules = ["obox.core", "obox.resources"]
 forbidden_modules = ["fastapi", "starlette", "jinja2"]
 
 [[tool.importlinter.contracts]]
 name = "HTML and REST adapters are independent"
 type = "independence"
 modules = ["obox.views", "obox.api"]
-# App registration composes both surfaces during application setup.
-ignore_imports = ["obox.apps -> obox.runtime.registration"]
 
 [[tool.importlinter.contracts]]
 name = "Contrib app modules follow inward dependencies"

@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from obox.components.query import invalid, parameters
 from obox.contrib.activity.schemas import (
     ActivityPage,
     CommentInput,
@@ -15,6 +14,7 @@ from obox.contrib.activity.schemas import (
 )
 from obox.contrib.activity.services import comment, comment_etag, comment_row, read
 from obox.runtime.context import Context
+from obox.web.query import invalid, parameters
 from obox.web.routes import ApiRoute
 from obox.web.schemas import FieldError, Problem
 

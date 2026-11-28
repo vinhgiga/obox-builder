@@ -12,7 +12,6 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI
-from obox.api import PUBLIC, api_context
 from obox.contrib.auth.apps import Auth
 from obox.contrib.auth.models import APIToken, Role, User
 from obox.contrib.auth.models import Base as AuthBase
@@ -21,6 +20,7 @@ from obox.core.exceptions import NotFound
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
 from obox.runtime.runtime import _Runtime
+from obox.web.dependencies import PUBLIC, api_context
 from obox.web.routes import ApiRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column

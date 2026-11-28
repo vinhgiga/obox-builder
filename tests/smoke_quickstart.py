@@ -69,7 +69,7 @@ def main() -> None:
     assert obox is not None
     password = "quickstart-test-password-2026"  # noqa: S105
     docs = Path(__file__).resolve().parents[1] / "docs/examples/quickstart.md"
-    model, registration = re.findall(r"```python\n(.*?)```", docs.read_text("utf-8"), re.S)
+    model, _ = re.findall(r"```python\n(.*?)```", docs.read_text("utf-8"), re.S)
     with TemporaryDirectory(prefix="obox-quickstart-") as directory:
         root = Path(directory)
         run(root, obox, "startproject", "example")
@@ -78,8 +78,24 @@ def main() -> None:
         products = project / "app" / "products"
         products.mkdir(parents=True)
         (products / "models.py").write_text(model, encoding="utf-8")
+        (products / "apps.py").write_text(
+            "from obox.apps import AppConfig\n"
+            "class ProductsConfig(AppConfig):\n"
+            '    name = "app.products"\n',
+            encoding="utf-8",
+        )
+        registration = (
+            "from obox import ModelResource\n"
+            "from app.products.models import Product\n"
+            "class ProductResource(ModelResource[Product]):\n"
+            "    model = Product\n"
+            "obox.register(ProductResource)\n"
+        )
         for path, code in (
-            (project / "settings.py", '\nINSTALLED_APPS.append("app.products")\n'),
+            (
+                project / "settings.py",
+                '\nINSTALLED_APPS.append("app.products.apps.ProductsConfig")\n',
+            ),
             (project / "main.py", "\n" + registration),
         ):
             with path.open("a", encoding="utf-8") as file:

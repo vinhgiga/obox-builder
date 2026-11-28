@@ -15,8 +15,8 @@ from obox.core.principal import ANONYMOUS
 from obox.web.dependencies import _RoutePermission
 from obox.web.http import read_form
 from obox.web.i18n import N_, context, translate
+from obox.web.navigation import navigation
 from obox.web.routes import OboxRoute, authentication_challenge
-from obox.web.ui import build_navigation
 
 if TYPE_CHECKING:
     from obox.contrib.auth.apps import Auth
@@ -89,7 +89,6 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                 **context(request),
                 "title": translate(request, "Sign in"),
                 "site_title": app.app.title,
-                "base_template": app.settings.base_template,
                 "navigation": [],
                 "error": error,
                 "login_label": auth.login_label,
@@ -151,8 +150,7 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                         **context(request),
                         "title": translate(request, "Account"),
                         "site_title": app.app.title,
-                        "base_template": app.settings.base_template,
-                        "navigation": await build_navigation(app, request, ctx),
+                        "navigation": await navigation(app, request, ctx),
                         "principal": ctx.principal,
                         "auth": auth,
                         "csrf": app.csrf.token(request, ctx.principal),

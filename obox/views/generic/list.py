@@ -7,37 +7,29 @@ from fastapi import Request
 from fastapi.responses import Response
 from starlette.datastructures import URL
 
-from obox.components.query import parameters
 from obox.core.async_utils import invoke
 from obox.core.exceptions import ImproperlyConfigured, NotFound, PermissionDenied
 from obox.core.pagination import Page
 from obox.resources import ModelResource
 from obox.views.generic._model import ModelContextMixin, ModelT, ModelTemplateMixin, field_options
 from obox.views.generic._query import ViewConfig
-from obox.views.generic.base import View
 from obox.web.i18n import language_url
+from obox.web.query import parameters
 
 
-class GridView(ModelTemplateMixin, ModelContextMixin[ModelT], View):
-    fields: Sequence[str] | None = None
+class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     page_size: int | None = None
     view = ViewConfig()
     object_list: Sequence[ModelT]
 
     def check(self) -> None:
         super().check()
-        if self.fields is not None and (
-            not isinstance(self.fields, Sequence)
-            or isinstance(self.fields, str)
-            or any(not isinstance(name, str) for name in self.fields)
-        ):
-            raise ImproperlyConfigured("GridView.fields must be a sequence of field names.")
+        if not isinstance(self.view, ViewConfig):
+            raise ImproperlyConfigured("Provide a ViewConfig for view.")
         if self.page_size is not None and (
             type(self.page_size) is not int or not 1 <= self.page_size <= 100
         ):
             raise ImproperlyConfigured("Choose a page size between 1 and 100.")
-        if not isinstance(self.view, ViewConfig):
-            raise ImproperlyConfigured("Provide a ViewConfig for view.")
 
     def _collection_url(self, url: URL | None = None, **updates: int) -> str:
         params = {**self.request.query_params, **updates}
@@ -54,7 +46,7 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT], View):
     ) -> list[dict[str, Any]]:
         rows = []
         previous: tuple[Any, ...] = ()
-        for obj in page:
+        for obj in page.items:
             url = None
             if "detail" in self.route_names and self.has_model_permission(resource.model, "view"):
                 try:
@@ -90,21 +82,18 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT], View):
         return rows
 
     def get_template_names(self) -> list[str]:
-        if self.template_name:
-            return [self.template_name]
-        return self.model_template_names(self.bound_resource().model, "grid", suffix="_grid")
+        return self.model_template_names(self.bound_resource().model, "grid")
 
     async def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         resource = self.bound_resource()
         params = parameters(
             request.query_params.multi_items(), {"page", "q", "filter", "ordering", "group"}
         )
-        state = resource.collection(
-            params,
-            default_filter=self.view.filter,
-            default_sort=self.view.sort,
-            default_group=self.view.group,
-        )
+        if self.view.sort:
+            params.setdefault("ordering", ",".join(self.view.sort))
+        if self.view.group:
+            params.setdefault("group", ",".join(self.view.group))
+        state = resource.collection(params, default_filter=self.view.filter)
         try:
             number = int(params.get("page", "1"))
         except ValueError as exc:

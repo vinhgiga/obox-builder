@@ -6,14 +6,10 @@ import sqlalchemy as sa
 
 from obox.core.exceptions import BuilderValidationError
 from obox.db.fields import FILTER_EMPTY_OPERATORS, FILTER_OPERATORS, schema, validate
-from obox.db.filters import FilterGroup, FilterTerm, compile_condition, compile_filter
+from obox.db.filters import FilterGroup, FilterTerm, compile_filter
 
 
-def filter_condition(
-    builder: Any, readable: set[str], field: str, op: str, value: Any, dialect: str = ""
-) -> Any:
-    if op.startswith("pg."):
-        return compile_condition(builder, readable, FilterTerm(field, op, value), dialect)
+def filter_condition(builder: Any, readable: set[str], field: str, op: str, value: Any) -> Any:
     if field not in builder.filter_fields or field not in readable:
         raise BuilderValidationError({field: ["Filtering this field is not permitted."]})
     column = getattr(builder.model, field)
@@ -49,10 +45,8 @@ def filter_condition(
     return match
 
 
-def filter_tree(
-    builder: Any, readable: set[str], node: FilterGroup | FilterTerm, dialect: str
-) -> Any | None:
+def filter_tree(builder: Any, readable: set[str], node: FilterGroup | FilterTerm) -> Any | None:
     return compile_filter(
         node,
-        lambda term: filter_condition(builder, readable, term.field, term.op, term.value, dialect),
+        lambda term: filter_condition(builder, readable, term.field, term.op, term.value),
     )[1]

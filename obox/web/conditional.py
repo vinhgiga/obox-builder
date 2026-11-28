@@ -3,8 +3,8 @@
 import re
 from collections.abc import Sequence
 
-from obox.components.query import invalid
 from obox.core.exceptions import PreconditionFailed, PreconditionRequired
+from obox.web.query import invalid
 
 
 def check_match(values: Sequence[str], current: str, *, single: bool = False) -> None:

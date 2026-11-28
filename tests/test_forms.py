@@ -65,9 +65,9 @@ def test_numeric_boundaries(rate: str) -> None:
 def test_errors_preserve_raw_values(rate: str) -> None:
     form = ReviewForm({"name": "Alice", "rate": rate})
     assert not validate(form)
-    assert form.errors_for("rate")
+    assert form.errors["rate"]
     assert form.cleaned_data is None
-    assert form.value("rate") == rate
+    assert form["rate"].value() == rate
 
 
 def test_validation_error_locations_codes_and_cross_field_errors() -> None:
@@ -274,6 +274,42 @@ def test_multipart_upload_size_and_stream_lifetime(size: int, valid: bool) -> No
         assert form.has_error("upload", "max_size")
 
 
+def test_file_control_measures_unknown_size_and_preserves_position() -> None:
+    from io import BytesIO
+
+    from starlette.datastructures import UploadFile
+
+    class Input(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        document: UploadFile
+
+    class UploadForm(forms.Form[Input]):
+        schema = Input
+        field_options: ClassVar[dict[str, Any]] = {
+            "document": forms.FileField(widget=forms.FileInput(max_size=3))
+        }
+
+    async def scenario() -> None:
+        stream = BytesIO(b"pdf")
+        stream.seek(1)
+        file = UploadFile(stream, filename="file.pdf")
+        form = UploadForm({"document": file})
+        assert await form.is_valid()
+        assert form.cleaned_data is not None
+        assert form.cleaned_data.document is file
+        assert stream.tell() == 1
+
+        stream.close()
+        form = UploadForm({"document": file})
+        assert not await form.is_valid()
+        assert form.has_error("document", "invalid")
+        form = UploadForm({"document": "not a file"})
+        assert not await form.is_valid()
+        assert form.has_error("document", "invalid")
+
+    asyncio.run(scenario())
+
+
 def test_empty_form_and_configuration_errors() -> None:
     assert validate(forms.Form({}, schema=type("EmptyInput", (BaseModel,), {})))
     with pytest.raises(ImproperlyConfigured, match="schema"):
@@ -304,5 +340,4 @@ def test_schema_error_locations_are_preserved_and_control_metadata_survives_bind
     form = Numbers(FormData([("values", '[1, "invalid"]')]), schema=Input)
     assert isinstance(form.fields["values"].widget, forms.Textarea)
     assert not validate(form)
-    assert form.error_details[0]["loc"] == ("values", 1)
-    assert form.errors_for("values")
+    assert form.errors["values"]

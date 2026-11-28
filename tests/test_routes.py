@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Any
@@ -59,12 +58,13 @@ def configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[AppConfig,
         templates.mkdir(parents=True)
         for name in ("t1", "t2", "missing"):
             (templates / f"{name}.html").write_text("{{ title }}:{{ value }}")
-        config = AppConfig(f"{package}.{label}", import_module(f"{package}.{label}"))
+        config = AppConfig(f"{package}.{label}")
+        config.ui_prefix = f"/admin/{label}"
         config.routes = tuple(
             Route(
                 f"/{name}",
                 f"{label}/{name}.html",
-                permission="custom_action1",
+                permission=f"{label}.pages.custom_action1",
                 view=ContextView,
             )
             for name in ("t1", "t2")
@@ -97,7 +97,7 @@ def test_routes_bind_once_without_mutating_shared_declarations(
             assert bound.path == f"/admin/{label}/{name}"
             assert second.routes[label, name] is not bound
     assert set(first.permissions) == {"first.pages.custom_action1", "second.pages.custom_action1"}
-    assert configs[0].routes[0].permission == "custom_action1"
+    assert configs[0].routes[0].permission == "first.pages.custom_action1"
     assert configs[0].routes[0].path == "/t1"
 
 
@@ -121,7 +121,7 @@ def test_routes_bind_once_without_mutating_shared_declarations(
         ),
     ],
 )
-def test_short_route_permissions_enforce_exact_grants(
+def test_route_permissions_enforce_exact_grants(
     configs: tuple[AppConfig, ...], actor: Principal, status: int
 ) -> None:
     async def scenario() -> None:
@@ -145,10 +145,10 @@ def test_short_route_permissions_enforce_exact_grants(
 def test_route_name_path_and_template_do_not_define_permission(
     configs: tuple[AppConfig, ...],
 ) -> None:
-    configs[0].routes = (Route("/reports", "first/t1.html", name="renamed", permission="export"),)
+    configs[0].routes = (Route("/reports", "first/t1.html", permission="first.pages.export"),)
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
-    assert obox.routes["first", "renamed"].permission == "first.pages.export"
-    obox.check(strict=True)
+    assert obox.routes["first", "reports"].permission == "first.pages.export"
+    obox.check()
 
 
 def test_routes_without_permission_are_public(configs: tuple[AppConfig, ...]) -> None:
@@ -169,7 +169,7 @@ def test_routes_without_permission_are_public(configs: tuple[AppConfig, ...]) ->
 
 
 @pytest.mark.parametrize(
-    "permission", ["", "_private", "two..parts", "a.b.c.d", " leading", "a-b", 42]
+    "permission", ["", "export", "_private", "two..parts", "a.b.c.d", " leading", "a-b", 42]
 )
 def test_invalid_route_permissions_fail(permission: Any) -> None:
     with pytest.raises(ImproperlyConfigured, match="permission"):
@@ -189,19 +189,35 @@ def test_missing_template_fails_before_opening_database(configs: tuple[AppConfig
         track_checkouts(obox.session_factory) as checkouts,
         pytest.raises(ImproperlyConfigured, match=r"first/absent\.html"),
     ):
-        obox.check(strict=True)
+        obox.check()
     assert not checkouts
 
 
-def test_dynamic_template_reference_is_diagnostic_not_a_startup_error(
+def test_dynamic_template_includes_are_allowed(
     configs: tuple[AppConfig, ...],
 ) -> None:
     templates = Path(configs[0].path) / "templates" / "first"
     (templates / "dynamic.html").write_text("{% include selected_template %}")
     configs[0].routes = (Route("/dynamic", "first/dynamic.html"),)
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
-    diagnostics = obox.check(strict=True)
-    assert any(item.code == "dynamic_template_reference" for item in diagnostics)
+    obox.check()
+
+
+@pytest.mark.parametrize(
+    "paths", [("/team", "/team"), ("/team", "/team/history"), ("/team", "/v0/history")]
+)
+def test_app_ui_prefix_conflicts_fail_before_startup(
+    configs: tuple[AppConfig, ...], paths: tuple[str, str]
+) -> None:
+    configs[0].ui_prefix, configs[1].ui_prefix = paths
+    with pytest.raises(ImproperlyConfigured, match="must not overlap"):
+        build_runtime(FastAPI(), configured(configs), app_configs=configs)
+
+
+def test_reserved_language_prefix_fails_at_registration(configs: tuple[AppConfig, ...]) -> None:
+    configs[0].ui_prefix = "/vi/reports"
+    with pytest.raises(ImproperlyConfigured, match="language prefixes"):
+        build_runtime(FastAPI(), configured(configs), app_configs=configs)
 
 
 def test_invalid_route_view_is_rejected() -> None:
@@ -213,9 +229,12 @@ def test_invalid_route_view_is_rejected() -> None:
 def test_invalid_app_route_configuration_is_rejected(
     configs: tuple[AppConfig, ...], field: str
 ) -> None:
+    app = FastAPI()
     setattr(configs[0], field, (object(),))
     with pytest.raises(ImproperlyConfigured, match=field):
-        build_runtime(FastAPI(), configured(configs), app_configs=configs)
+        build_runtime(app, configured(configs), app_configs=configs)
+    with pytest.raises(ImproperlyConfigured, match="Application setup failed"):
+        app.state.obox.check()
 
 
 def test_api_routers_preserve_dependencies_lifespan_and_security_metadata(

@@ -32,7 +32,6 @@ class Authorization:
         if (
             ctx._owner is not self.app
             or not ctx._active
-            or ctx._failed
             or ctx.session.sync_session.get_transaction() is not ctx._transaction
         ):
             raise ImproperlyConfigured("Use an active unit of work from this application.")

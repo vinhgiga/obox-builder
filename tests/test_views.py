@@ -89,6 +89,13 @@ def test_typed_form_view_renders_errors_and_reads_validated_attributes() -> None
                 )
                 assert valid.status_code == 200
                 assert valid.text == "ALICE:4:example"
+                non_form = await client.post(
+                    "/contact/",
+                    json={"name": "Alice"},
+                    headers={"X-CSRFToken": token[1], "X-Obox-Request": "true"},
+                )
+                assert non_form.status_code == 422
+                assert non_form.json()["errors"][0]["detail"] == "Use form data."
 
     asyncio.run(scenario())
 
@@ -188,14 +195,14 @@ def test_as_view_uses_new_instances_and_preserves_path_parameters() -> None:
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
             router = APIRouter()
-            router.add_api_route("/{pk:int}/", Counter.as_view(), methods=["GET", "OPTIONS"])
+            Counter.as_route(router, "/{pk:int}/", name="count")
             app.include_router(router, prefix="/nested")
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
                 assert (await client.get("/nested/2/")).text == "1:2"
                 assert (await client.get("/nested/3/")).text == "1:3"
-                assert (await client.options("/nested/2/")).status_code == 200
+                assert (await client.options("/nested/2/")).status_code == 204
                 assert (await client.get("/nested/not-int/")).status_code == 404
 
     asyncio.run(scenario())
@@ -241,29 +248,15 @@ def test_native_route_names_and_csrf_origin_checks() -> None:
     asyncio.run(scenario())
 
 
-def test_jinja_backend_options_errors_and_standalone_template_view(tmp_path: Any) -> None:
-    import pytest
-    from jinja2 import TemplateNotFound as TemplateDoesNotExist
-    from jinja2 import TemplateSyntaxError
+def test_jinja_autoescaping_and_standalone_template_view(tmp_path: Any) -> None:
     from obox.conf import settings
-    from obox.template.backends.jinja2 import Jinja2
     from obox.views.generic import TemplateView
 
     (tmp_path / "hello.html").write_text("{{ value }}:{{ marker }}")
-    config = {"DIRS": [tmp_path], "OPTIONS": {"autoescape": True}}
-    backend = Jinja2(config)
-    assert (
-        backend.env.get_template("hello.html").render({"value": "<ok>", "marker": "yes"})
-        == "&lt;ok&gt;:yes"
-    )
-    with pytest.raises(TemplateDoesNotExist, match="absent"):
-        backend.env.get_template("absent.html")
-    with pytest.raises(TemplateSyntaxError):
-        backend.env.from_string("{% broken %}")
 
     async def scenario() -> None:
         async with configured():
-            settings.TEMPLATES = [{**config, "BACKEND": "obox.template.backends.jinja2.Jinja2"}]
+            settings.TEMPLATE_DIRS = [tmp_path]
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
             app.add_api_route(

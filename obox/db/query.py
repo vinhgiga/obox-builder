@@ -157,7 +157,7 @@ def _collection_filter(
             "lte": column <= value,
         }[op]
 
-    clean, expression, _ = compile_filter(tree, compile_term)
+    clean, expression = compile_filter(tree, compile_term)
     return (clean if isinstance(clean, FilterGroup) else FilterGroup()).to_dict(), expression
 
 
@@ -210,8 +210,6 @@ class CollectionQuery:
         allowed: Mapping[str, tuple[str, ...]],
         specs: Mapping[str, ModelField],
         default_filter: FilterGroup | None = None,
-        default_sort: Sequence[str] = (),
-        default_group: Sequence[str] = (),
     ) -> CollectionQuery:
         try:
             tree = parse_filter(params["filter"]) if "filter" in params else default_filter
@@ -228,14 +226,10 @@ class CollectionQuery:
         return cls(
             clean,
             predicate,
-            parse_order(
-                params.get("ordering", ",".join(default_sort)), set(allowed["ordering"]), maximum=5
-            ),
-            parse_order(
-                params.get("group", ",".join(default_group)), set(allowed["group"]), maximum=3
-            ),
+            parse_order(params.get("ordering", ""), set(allowed["ordering"]), maximum=5),
+            parse_order(params.get("group", ""), set(allowed["group"]), maximum=3),
             search.strip(),
-            "ordering" in params or bool(default_sort),
+            "ordering" in params,
         )
 
     def apply(self, stmt: Any, model: type[Any], search_fields: Sequence[str]) -> Any:

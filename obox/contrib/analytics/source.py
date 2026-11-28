@@ -45,7 +45,7 @@ class DataSource:
         self.dataset, self.app, self.filters = Dataset(component), app, filters
 
     def context(self, ctx: Any) -> None:
-        if ctx._owner is not self.app or not ctx._active or ctx._failed:
+        if ctx._owner is not self.app or not ctx._active:
             raise ImproperlyConfigured("Use an active unit of work from this application.")
 
     async def authorize(self, action: str, ctx: Any, obj: Any = None) -> None:
@@ -67,7 +67,6 @@ class DataSource:
             self.dataset,
             set(self.dataset.readable(ctx)),
             self.filters,
-            ctx.session.get_bind().dialect.name,
         )
         return stmt.where(condition) if condition is not None else stmt
 
@@ -81,9 +80,7 @@ class DataSource:
         readable = set(self.dataset.readable(ctx))
         stmt = self.statement("list", ctx)
         if filter_group is not None:
-            condition = filter_tree(
-                self.dataset, readable, filter_group, ctx.session.get_bind().dialect.name
-            )
+            condition = filter_tree(self.dataset, readable, filter_group)
             if condition is not None:
                 stmt = stmt.where(condition)
         if search:

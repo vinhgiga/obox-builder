@@ -4,18 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from jinja2 import pass_context
 from markupsafe import Markup
 from starlette.types import Receive, Scope, Send
 
 from obox.components.declarations import ComponentQuery, ComponentRecords
-from obox.components.scan import ComponentUse, component_signature
 from obox.core.exceptions import BuilderValidationError, ImproperlyConfigured
 from obox.db.filters import FilterGroup, FilterTerm, parse_filter
 from obox.runtime.context import Context
@@ -23,24 +19,11 @@ from obox.web.dependencies import permission_required
 from obox.web.i18n import context as translation_context
 from obox.web.i18n import localize, translate
 from obox.web.routes import ApiRoute
-from obox.web.ui import build_navigation, filter_columns
+from obox.web.ui import filter_columns, template_context
 
 if TYPE_CHECKING:
     from obox.components.service import ComponentService
     from obox.runtime.runtime import _Runtime
-
-_rendering_request: ContextVar[Request | None] = ContextVar(
-    "obox_template_component_request", default=None
-)
-
-
-@contextmanager
-def use_component_request(request: Request) -> Any:
-    token: Token[Request | None] = _rendering_request.set(request)
-    try:
-        yield
-    finally:
-        _rendering_request.reset(token)
 
 
 class ComponentDataRoute(ApiRoute):
@@ -65,9 +48,7 @@ def endpoint(service: ComponentService, action: str) -> str:
 
 def _query(request: Request, service: ComponentService, *, records: bool = False) -> ComponentQuery:
     obox = request.app.state.obox
-    prefixes = tuple(
-        name + "." for label, name in obox._template_components if label == service.app_label
-    )
+    prefixes = tuple(name + "." for label, name in obox.components if label == service.app_label)
     prefix = service.name + "."
     pairs, selection = [], {}
     for key, value in request.query_params.multi_items():
@@ -84,12 +65,6 @@ def _query(request: Request, service: ComponentService, *, records: bool = False
             pairs.append((key.removeprefix(prefix), value))
         elif not key.startswith(prefixes):
             raise BuilderValidationError({key: ["Use a declared component filter prefix."]})
-    from pydantic import ValidationError
-
-    try:
-        query = ComponentRecords.model_validate(selection) if records else ComponentQuery()
-    except ValidationError as exc:
-        raise BuilderValidationError({"records": [error["msg"] for error in exc.errors()]}) from exc
     if service.dataset is not None:
         filters, operators, predicate, search = {}, {}, None, None
         for key, value in pairs:
@@ -112,40 +87,37 @@ def _query(request: Request, service: ComponentService, *, records: bool = False
         ]
         if predicate is not None:
             terms.append(predicate)
-        query._options = {
-            "filter_group": FilterGroup(children=tuple(terms)),
-            "search": search,
-        }
+        selection.update(filter=FilterGroup(children=tuple(terms)).to_dict(), search=search or "")
     elif pairs:
-        raise BuilderValidationError({"query": ["This component has no source filters."]})
-    return query
+        raise BuilderValidationError({"filter": ["This component has no source."]})
+    from pydantic import ValidationError
+
+    try:
+        model = ComponentRecords if records else ComponentQuery
+        return model.model_validate(selection)
+    except ValidationError as exc:
+        raise BuilderValidationError({"query": [error["msg"] for error in exc.errors()]}) from exc
 
 
 def build_component_ui(
     obox: _Runtime, app_label: str, services: Sequence[ComponentService]
 ) -> APIRouter:
-    from obox.web.routes import OboxRoute
-
     router = APIRouter(
-        route_class=OboxRoute,
         include_in_schema=False,
         dependencies=[Depends(permission_required(f"{app_label}.components.access"))],
     )
     dependency = Depends(obox.context_dependency("ui"), scope="function")
-    bindings = tuple(services)
-    if any(service.definition.plugin == "analytics" for service in bindings) and not any(
+    if any(service.definition.plugin == "analytics" for service in services) and not any(
         getattr(route, "name", None) == "obox_analytics_components_static"
         for route in obox.app.routes
     ):
         obox.mount_static(
-            f"{obox.settings.ui_prefix}/_components/static",
+            "/_components/static",
             namespace="analytics",
             name="obox_analytics_components_static",
         )
 
     def add(service: ComponentService) -> None:
-        if service.query_model is None:
-            return
         path = f"/_components/{service.name}"
 
         async def data(request: Request, ctx: Context = dependency) -> Any:
@@ -175,22 +147,15 @@ def build_component_ui(
             ]
             base = request.url.remove_query_params("offset")
             config = obox.apps[app_label]
-            back = localize(request, config.ui_path(obox.settings))
+            back = localize(request, config.ui_path())
             return cast(
                 HTMLResponse,
                 obox.templates.TemplateResponse(
                     request=request,
                     name="obox_analytics/records.html",
                     context={
-                        **translation_context(request),
-                        "request": request,
-                        "base_template": obox.settings.base_template,
+                        **await template_context(obox, request, ctx),
                         "title": translate(request, service.definition.title),
-                        "site_title": obox.app.title,
-                        "principal": ctx.principal,
-                        "auth": obox.auth,
-                        "csrf": obox.csrf.token(request, ctx.principal),
-                        "navigation": await build_navigation(obox, request, ctx),
                         "columns": columns,
                         "rows": rows,
                         "back_url": back,
@@ -216,52 +181,20 @@ def build_component_ui(
             route_class_override=ComponentDataRoute,
         )
 
-    for service in bindings:
+    for service in services:
         add(service)
     return router
 
 
-def install_component_global(env: Any) -> None:
-    @pass_context
-    def component(context: Any, ref: str, **kwargs: Any) -> Markup:
-        key = kwargs.pop("key", None)
-        props = kwargs
-        request = context.get("request") or _rendering_request.get()
-        if request is None:
-            raise ImproperlyConfigured("component() requires a TemplateView route.")
-        signature = component_signature(ref, props)
-        components = getattr(request.state, "obox_component_markup", {})
-        try:
-            if key is not None:
-                expected = request.state.obox_component_keys[signature]
-                if expected != key:
-                    raise ImproperlyConfigured(
-                        f"component({ref!r}) was rendered with an unscanned key."
-                    )
-            # These strings were rendered through the configured autoescaping Jinja environment.
-            return Markup(components[signature])  # noqa: S704
-        except KeyError as exc:
-            raise ImproperlyConfigured(
-                f"Component {ref!r} was not declared in this route's templates."
-            ) from exc
-
-    env.globals["component"] = component
-
-
-async def resolve_components(
+async def render_components(
     obox: _Runtime,
-    app_label: str,
-    route_name: str,
+    bindings: Sequence[ComponentService],
     request: Request,
     ctx: Context,
 ) -> dict[str, Any]:
     from obox.contrib.analytics.charts import ChartSpec
 
-    bindings: Sequence[tuple[ComponentUse, ComponentService]] = obox._route_components[
-        app_label, route_name
-    ]
-    markup: dict[str, str] = {}
-    keys: dict[str, str] = {}
+    markup: dict[str, Markup] = {}
     widget_config: dict[str, Any] = {}
     labels = {
         "empty": translate(request, "Empty"),
@@ -280,9 +213,8 @@ async def resolve_components(
         "allRecords": translate(request, "All records"),
     }
 
-    for use, service in bindings:
-        markup[use.signature] = ""
-        keys[use.signature] = service.name
+    for service in bindings:
+        markup[service.name] = Markup()
         if not await service.permitted(ctx):
             continue
         definition, spec = service.definition, service.spec
@@ -295,7 +227,7 @@ async def resolve_components(
         }
         if definition.template:
             values = await service.context(ctx=ctx)
-            markup[use.signature] = obox.templates.env.get_template(definition.template).render(
+            html = obox.templates.env.get_template(definition.template).render(
                 {
                     **values,
                     "request": request,
@@ -303,10 +235,11 @@ async def resolve_components(
                     "title": item["title"],
                 }
             )
+            markup[service.name] = Markup(html)  # noqa: S704
             continue
         if definition.plugin != "analytics":
             raise ImproperlyConfigured(
-                f"Component {use.ref!r} requires a template or analytics renderer."
+                f"Component {service.name!r} requires a template or analytics renderer."
             )
         description = (await service.describe(ctx=ctx)).presentation
         if service.dataset is not None:
@@ -349,10 +282,7 @@ async def resolve_components(
                 "request": request,
             }
         )
-        markup[use.signature] = str(cast(Any, module).widget(service.name, item))
-
-    request.state.obox_component_markup = markup
-    request.state.obox_component_keys = keys
+        markup[service.name] = Markup(cast(Any, module).widget(service.name, item))  # noqa: S704
     return {
         "components": markup,
         "widget_config": widget_config,

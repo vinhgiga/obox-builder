@@ -14,7 +14,7 @@ from obox.contrib.files import IMAGES, File, Files, attachments
 from obox.contrib.files.models import Base as FileBase
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
-from obox.runtime.registration import Registration
+from obox.runtime.registration import mount_resource
 from obox.runtime.runtime import _Runtime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -61,7 +61,7 @@ async def application(tmp_path: Path) -> AsyncIterator[tuple[_Runtime, httpx.Asy
             ),
             features=[Files(root=tmp_path / "media", models=(Document,))],
         )
-        Registration(Documents, "documents", True, True).mount(app)
+        mount_resource(app, Documents, slug="documents")
         async with (
             app.app.router.lifespan_context(app.app),
             httpx.AsyncClient(

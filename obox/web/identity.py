@@ -13,5 +13,4 @@ async def get_principal(request: Request) -> Any:
 
 async def identify(request: Request, principal: Any = Depends(get_principal)) -> Any:
     request.scope["user"] = principal
-    request.state._obox_identified = True
     return principal

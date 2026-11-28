@@ -1,6 +1,5 @@
 import asyncio
 from decimal import Decimal
-from importlib import import_module
 from typing import Annotated, Any, ClassVar, Self
 
 import httpx
@@ -18,6 +17,7 @@ from obox.views.generic import DetailView, ModelViewSet
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from tests.runtime import resource_for
 from tests.test_forms_integration import Item, configured
 
 
@@ -191,7 +191,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                 await connection.run_sync(AlbumBase.metadata.create_all)
             app = authenticated_app()
             obox = Obox(app)
-            obox.register(Album)
+            obox.register(resource_for(Album))
             async with default_session_factory().begin() as session:
                 session.add(
                     Album(
@@ -208,9 +208,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                     headers={"x-test-user": "admin"},
                 ) as client,
             ):
-                created = await client.post(
-                    "/v0/album/", json={"title": "New Album", "artistId": 1}
-                )
+                created = await client.post("/v0/album", json={"title": "New Album", "artistId": 1})
                 assert created.status_code == 201, created.text
                 assert created.headers["content-type"].startswith("application/json")
                 assert created.json() == {
@@ -294,7 +292,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
 
     async def scenario() -> None:
         async with configured():
-            settings.INSTALLED_APPS = [Inventory("tests", import_module("tests"))]
+            settings.INSTALLED_APPS = [Inventory("tests")]
             app = authenticated_app()
             obox = Obox(app)
             nested = APIRouter(prefix="/custom")
@@ -304,7 +302,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
                 methods=["GET"],
                 dependencies=[Depends(permission_required("tests.view_item", html=True))],
             )
-            nested.include_router(ItemApi().build_router("/items"))
+            nested.include_router(ItemApi.as_router("/items"))
             app.include_router(nested)
             schema = app.openapi()["paths"]
             assert set(schema["/v0/tests/inventory"]) == {"get"}
@@ -358,7 +356,7 @@ def test_startup_audits_native_route_permissions_and_order(
             outer = APIRouter()
             outer.include_router(inner)
             app.include_router(outer)
-            Obox(app).register(Item)
+            Obox(app).register(Items)
             with pytest.raises(ImproperlyConfigured, match=message):
                 async with app.router.lifespan_context(app):
                     pytest.fail("Invalid route configuration must fail at startup.")

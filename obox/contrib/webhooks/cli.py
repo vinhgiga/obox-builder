@@ -42,7 +42,7 @@ async def run(arguments: argparse.Namespace) -> None:
         raise ValueError("The application must install the Webhooks plugin.")
     async with obox.app.router.lifespan_context(obox.app):
         if arguments.action == "prune":
-            async with obox.uow(principal=None) as ctx:
+            async with obox.uow() as ctx:
                 await plugin.prune(ctx)
             return
         worker = Worker(plugin)

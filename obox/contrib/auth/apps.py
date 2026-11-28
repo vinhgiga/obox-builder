@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from functools import partial
-from importlib import import_module
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
 
@@ -252,7 +251,7 @@ class Auth:
             if isinstance(config, AuthConfig):
                 config.ui_prefix = self.prefix
             else:
-                config = AuthConfig(AuthConfig.name, import_module(AuthConfig.name))
+                config = AuthConfig(AuthConfig.name)
                 config.ui_prefix = self.prefix
                 app.add_app(config)
             app.include_router(
@@ -266,7 +265,9 @@ class Auth:
                 if route.name in public:
                     app._public_routes.add(id(route.original_route))
         app.include_router(routes, ui=True)
-        app.provide_defaults(principal_dependency=self.principal)
+        from obox.web.identity import get_principal
+
+        app.app.dependency_overrides.setdefault(get_principal, self.principal)
         if self.api:
             from obox.contrib.auth.api import build_router
 

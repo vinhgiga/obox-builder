@@ -14,7 +14,6 @@ from obox.forms.widgets import CheckboxInput, FileInput, Select, Textarea, TextI
 
 class Field:
     widget: Any = TextInput
-    empty_values: tuple[Any, ...] = (None, "", [], (), {})
 
     def __init__(
         self,
@@ -30,55 +29,33 @@ class Field:
         self.help_text, self.disabled = help_text, disabled
         chosen = widget or type(self).widget
         self.widget = chosen() if isinstance(chosen, type) else chosen
-        self.error_messages = {
-            "required": "This field is required.",
-            "invalid": "Enter a valid value.",
-        }
-
-    def to_python(self, value: Any) -> Any:
-        return None if value in self.empty_values else value
-
-    async def clean(self, value: Any) -> Any:
-        value = self.to_python(value)
-        if self.required and value in self.empty_values:
-            raise ValidationError(self.error_messages["required"], code="required")
-        return value
 
 
 class FileField(Field):
-    widget = FileInput
+    widget: Any = FileInput
 
-    def to_python(self, value: Any) -> UploadFile | None:
-        if value in self.empty_values:
+    async def clean(self, value: Any) -> UploadFile | None:
+        if value in (None, ""):
             return None
         if not isinstance(value, UploadFile):
-            raise ValidationError(self.error_messages["invalid"], code="invalid")
-        return value if value.filename else None
-
-    async def clean(self, value: Any) -> Any:
-        await self._validate_size(value, self.widget)
-        return await super().clean(value)
-
-    @staticmethod
-    async def _validate_size(value: object, widget: object) -> None:
-        if not isinstance(value, UploadFile) or not value.filename:
-            return
-        limit = widget.max_size if isinstance(widget, FileInput) else None
-        if limit is None:
-            return
-        size = value.size
-        if size is None:
-            try:
-                size = await asyncio.to_thread(FileField._measure_size, value.file)
-            except (OSError, ValueError) as exc:
+            raise ValidationError("Enter a valid file.", code="invalid")
+        if not value.filename:
+            return None
+        limit = self.widget.max_size if isinstance(self.widget, FileInput) else None
+        if limit is not None:
+            size = value.size
+            if size is None:
+                try:
+                    size = await asyncio.to_thread(self._measure_size, value.file)
+                except (OSError, ValueError) as exc:
+                    raise ValidationError(
+                        "Cannot determine the uploaded file size.", code="invalid"
+                    ) from exc
+            if size > limit:
                 raise ValidationError(
-                    "Cannot determine the uploaded file size.", code="invalid"
-                ) from exc
-        if size > limit:
-            raise ValidationError(
-                f"Ensure this file is at most {limit} bytes (it has {size}).",
-                code="max_size",
-            )
+                    f"Ensure this file is at most {limit} bytes (it has {size}).", code="max_size"
+                )
+        return value
 
     @staticmethod
     def _measure_size(file: BinaryIO) -> int:
@@ -92,14 +69,9 @@ class FileField(Field):
 class BooleanField(Field):
     widget = CheckboxInput
 
-    def to_python(self, value: Any) -> bool:
-        return value not in (None, "", False, "false", "False", "0")
-
 
 class JSONField(Field):
     widget: Any = Textarea
-    # Empty arrays and objects are legitimate JSON values, not missing input.
-    empty_values = (None, "")
 
 
 class ChoiceField(Field):

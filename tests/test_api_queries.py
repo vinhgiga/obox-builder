@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
-from obox.runtime.registration import Registration
+from obox.runtime.registration import mount_resource
 from obox.runtime.runtime import _Runtime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -91,7 +91,7 @@ async def application(
             ),
         )
         for model, slug in [(Customer, "customers"), (Invoice, "invoices"), (TypedRow, "types")]:
-            Registration(model, slug, True, False).mount(runtime)
+            mount_resource(runtime, resource_for(model), slug=slug, views=None)
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

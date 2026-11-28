@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
-from typing import Any, ClassVar, cast
+from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.params import Depends as Dependency
 from fastapi.responses import HTMLResponse, Response
 from markupsafe import escape
 from starlette.datastructures import MutableHeaders
@@ -15,47 +15,30 @@ from starlette.exceptions import HTTPException
 from starlette.types import Message, Receive, Scope, Send
 
 from obox.core.async_utils import invoke
-from obox.core.exceptions import DomainError, ImproperlyConfigured, PermissionDenied
+from obox.core.exceptions import DomainError, ImproperlyConfigured
+from obox.core.principal import Identity
 from obox.web.identity import identify
-from obox.web.routes import MethodRoute, error_status
+from obox.web.routes import MethodRoute, api_problem, authentication_response, error_status
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from obox.components.service import ComponentService
 
 
 async def _html_error(request: Request, exc: Exception) -> Response:
     from jinja2 import TemplateNotFound
 
-    runtime = getattr(request.app.state, "obox", None)
-    status = 403 if isinstance(exc, PermissionDenied) else error_status(exc)
-    if runtime is not None and isinstance(exc, DomainError):
-        request.state.obox_html_permission = True
-        response = await runtime.problem(request, exc)
-    else:
-        detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
-        if isinstance(exc, PermissionDenied) and not detail:
-            detail = "Forbidden"
-        response = HTMLResponse(
-            escape("Invalid input." if isinstance(exc, RequestValidationError) else str(detail)),
-            status_code=status,
-            headers=exc.headers if isinstance(exc, HTTPException) else None,
-        )
-    templates = (
-        runtime.templates if runtime is not None else getattr(request.app.state, "templates", None)
-    )
-    if (
-        templates is not None
-        and status in {403, 404}
-        and request.headers.get("x-obox-request") != "true"
-    ):
-        name = f"{status}.html"
+    status = error_status(exc)
+    if request.headers.get("x-obox-request") == "true":
+        return await api_problem(request, exc)
+    if status in {403, 404}:
         try:
-            templates.env.get_template(name)
-        except TemplateNotFound:
-            pass
-        else:
             return cast(
                 Response,
-                templates.TemplateResponse(
+                request.app.state.obox.templates.TemplateResponse(
                     request=request,
-                    name=name,
+                    name=f"{status}.html",
                     status_code=status,
                     context={
                         **getattr(request.state, "obox_template_context", {}),
@@ -63,7 +46,19 @@ async def _html_error(request: Request, exc: Exception) -> Response:
                     },
                 ),
             )
-    return cast(Response, response)
+        except TemplateNotFound:
+            pass
+    detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+    if isinstance(exc, RequestValidationError):
+        detail = "Invalid input."
+    return authentication_response(
+        request,
+        exc,
+        HTMLResponse(
+            escape(str(detail)), status_code=status, headers=getattr(exc, "headers", None)
+        ),
+        ui=True,
+    )
 
 
 class HTMLRoute(MethodRoute):
@@ -92,36 +87,19 @@ class HTMLRoute(MethodRoute):
             await response(scope, receive, respond)
 
 
-@asynccontextmanager
-async def _request_session(request: Request) -> AsyncIterator[Any]:
-    runtime = request.app.state.obox
-    async with runtime.uow(principal=request.user, request=request, source="ui") as context:
-        yield context
-
-
 class View:
-    session: Any
-    principal: Any
-    dependencies: ClassVar[Sequence[Any]] = ()
-    principal_dependency: Any = None
+    session: AsyncSession
+    principal: Identity
+    dependencies: ClassVar[Sequence[Dependency]] = ()
+    extra_context: dict[str, Any] | None = None
     csrf_protect = True
-    http_method_names: ClassVar[list[str]] = [
-        "get",
-        "post",
-        "put",
-        "patch",
-        "delete",
-        "head",
-        "options",
-        "trace",
-    ]
+    request: Request
+    kwargs: dict[str, Any]
+    http_method_names = ("get", "post", "put", "patch", "delete", "head", "options")
 
     def __init__(self, **kwargs: Any) -> None:
         for key, value in kwargs.items():
             setattr(self, key, value)
-        self.request: Request
-        self.args: tuple[Any, ...]
-        self.kwargs: dict[str, Any]
 
     def check(self) -> None:
         """Validate effective configuration before accepting requests."""
@@ -134,11 +112,10 @@ class View:
         *,
         name: str,
         initkwargs: dict[str, Any] | None = None,
-        dependencies: Sequence[Any] = (),
+        dependencies: Sequence[Dependency] = (),
     ) -> None:
-        options = initkwargs or {}
-        endpoint = cls.as_view(**options)
-        methods = endpoint.view_methods
+        endpoint = cls.as_view(**(initkwargs or {}))
+        methods = [method.upper() for method in cls.http_method_names if hasattr(cls, method)]
         if "GET" in methods and "HEAD" not in methods:
             methods.append("HEAD")
         router.add_api_route(
@@ -156,16 +133,8 @@ class View:
         path = str(self.request.app.url_path_for(name, **params))
         return str(self.request.scope.get("root_path", "")).rstrip("/") + path
 
-    def redirect(self, name_or_path: str, **params: Any) -> Response:
-        from starlette.responses import RedirectResponse
-
-        return RedirectResponse(
-            name_or_path if name_or_path.startswith("/") else self.reverse(name_or_path, **params),
-            status_code=303,
-        )
-
     @classmethod
-    def as_view(cls, **initkwargs: Any) -> Any:
+    def as_view(cls, **initkwargs: Any) -> Callable[..., Awaitable[Response]]:
         for key in initkwargs:
             if key in cls.http_method_names or not any(
                 key in vars(base) or key in getattr(base, "__annotations__", {})
@@ -173,39 +142,36 @@ class View:
             ):
                 raise TypeError(f"{cls.__name__}.as_view() received an invalid keyword {key!r}.")
 
-        prototype = cls(**initkwargs)
-        prototype.check()
-        principal_dependency = cls.principal_dependency or identify
+        cls(**initkwargs).check()
 
         async def view(
-            request: Request, principal: Any = Depends(principal_dependency)
+            request: Request, principal: Annotated[Identity, Depends(identify)]
         ) -> Response:
-            request.scope["user"] = principal
-            request.state._obox_identified = True
+            from obox.middleware.csrf import check_csrf, set_csrf_cookie
+            from obox.web.ui import template_context
+
             self = cls(**initkwargs)
-            self.setup(request, **request.path_params)
+            self.request, self.kwargs = request, request.path_params
+            runtime = request.app.state.obox
             try:
-                async with _request_session(request) as context:
-                    self.session, self.principal = context.session, context.principal
-                    runtime = request.app.state.obox
-                    from obox.web.i18n import context as translation_context
-                    from obox.web.ui import build_navigation
-
+                async with runtime.uow(
+                    principal=principal, request=request, source="ui"
+                ) as context:
+                    self.session, self.principal = context.session, principal
                     request.state.obox_context = context
-                    request.state.obox_template_context = {
-                        **translation_context(request),
-                        "site_title": runtime.app.title,
-                        "base_template": runtime.settings.base_template,
-                        "navigation": await build_navigation(runtime, request, context),
-                        "principal": context.principal,
-                        "auth": runtime.auth,
-                        "csrf": runtime.csrf.token(request, context.principal),
-                    }
-                    from obox.middleware.csrf import check_csrf, set_csrf_cookie
-
+                    request.state.obox_template_context = await template_context(
+                        runtime, request, context
+                    )
                     if self.csrf_protect and not getattr(request.state, "_obox_html_csrf", False):
-                        await check_csrf(request, multipart=True)
-                    response = cast(Response, await invoke(self.dispatch, request, **self.kwargs))
+                        await check_csrf(request)
+                    method = request.method.lower()
+                    if method == "head" and not hasattr(self, "head"):
+                        method = "get"
+                    if method not in self.http_method_names or not hasattr(self, method):
+                        raise HTTPException(405)
+                    response = cast(
+                        Response, await invoke(getattr(self, method), request, **self.kwargs)
+                    )
                     set_csrf_cookie(request, response)
                     return response
             except (DomainError, HTTPException, RequestValidationError) as exc:
@@ -213,42 +179,7 @@ class View:
             finally:
                 await request.close()
 
-        endpoint: Any = view
-        endpoint.view_methods = prototype.allowed_methods()
-        endpoint.view_class = cls
-        endpoint.view_initkwargs = initkwargs
-        endpoint.http_method_names = cls.http_method_names
-        return endpoint
-
-    def setup(self, request: Request, *args: Any, **kwargs: Any) -> None:
-        self.request, self.args, self.kwargs = request, args, kwargs
-        if hasattr(self, "get") and not hasattr(self, "head"):
-            self.head = cast(Any, self).get
-
-    async def dispatch(self, request: Request, *args: Any, **kwargs: Any) -> Any:
-        method = request.method.lower()
-        handler = (
-            getattr(self, method, self.http_method_not_allowed)
-            if method in self.http_method_names
-            else self.http_method_not_allowed
-        )
-        return await invoke(handler, request, *args, **kwargs)
-
-    def allowed_methods(self) -> list[str]:
-        return [method.upper() for method in self.http_method_names if hasattr(self, method)]
-
-    def http_method_not_allowed(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        return Response(status_code=405, headers={"Allow": ", ".join(self.allowed_methods())})
-
-    def options(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        return Response(headers={"Allow": ", ".join(self.allowed_methods()), "Content-Length": "0"})
-
-
-class ContextMixin:
-    def check(self) -> None:
-        """Cooperate with other view configuration checks."""
-
-    extra_context: dict[str, Any] | None = None
+        return view
 
     def get_context_data(self, **kwargs: Any) -> Any:
         return {
@@ -259,15 +190,11 @@ class ContextMixin:
         }
 
 
-class TemplateResponseMixin:
+class TemplateResponseMixin(View):
     template_name: str | None = None
-    content_type: str | None = None
-    request: Request
 
     def check(self) -> None:
-        check = getattr(super(), "check", None)
-        if check is not None:
-            check()
+        super().check()
         if (
             type(self).get_template_names is TemplateResponseMixin.get_template_names
             and not self.template_name
@@ -293,10 +220,6 @@ class TemplateResponseMixin:
             else runtime.csrf.token(self.request, self.request.user)
         )
         context.setdefault("csrf_token", token)
-        context = {
-            **getattr(self.request.state, "obox_template_context", {}),
-            **context,
-        }
         names = self.get_template_names()
         template = templates.env.select_template(names)
         return cast(
@@ -304,12 +227,26 @@ class TemplateResponseMixin:
             templates.TemplateResponse(
                 request=self.request,
                 name=template.name or names[0],
-                context={"request": self.request, **context},
+                context={**self.request.state.obox_template_context, **context},
                 **response_kwargs,
             ),
         )
 
 
-class TemplateView(TemplateResponseMixin, ContextMixin, View):
-    async def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+class TemplateView(TemplateResponseMixin):
+    title: str | None = None
+    components: Sequence[ComponentService] = ()
+
+    async def get(self, request: Request, **kwargs: Any) -> Response:
+        from obox.components.ui import render_components
+        from obox.web.i18n import translate
+
+        if self.title:
+            kwargs["title"] = translate(request, self.title)
+        if self.components:
+            kwargs.update(
+                await render_components(
+                    request.app.state.obox, self.components, request, request.state.obox_context
+                )
+            )
         return self.render_to_response(await invoke(self.get_context_data, **kwargs))

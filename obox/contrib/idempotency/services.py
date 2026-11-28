@@ -11,9 +11,9 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from obox.components.query import invalid
 from obox.contrib.idempotency.models import Receipt
 from obox.core.exceptions import ImproperlyConfigured, NotAuthenticated, ResourceConflict
+from obox.web.query import invalid
 
 if TYPE_CHECKING:
     from obox.runtime.context import Context

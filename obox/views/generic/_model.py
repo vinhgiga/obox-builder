@@ -1,8 +1,7 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Generic, TypedDict
 
 import sqlalchemy as sa
-from fastapi import Request
 from typing_extensions import TypeVar
 
 from obox.core.async_utils import invoke
@@ -11,7 +10,7 @@ from obox.core.principal import has_permission
 from obox.db.identity import model_label
 from obox.db.query import field_kind, filter_operators
 from obox.resources import ModelResource, WriteAction
-from obox.views.generic.base import ContextMixin, TemplateResponseMixin
+from obox.views.generic.base import TemplateResponseMixin, View
 
 ModelT = TypeVar("ModelT", default=Any)
 
@@ -53,26 +52,26 @@ def model_permission(model: type[Any], operation: str) -> str:
     return f"{label}.{operation}_{name}"
 
 
-class ModelContextMixin(ContextMixin, Generic[ModelT]):
+class ModelContextMixin(View, Generic[ModelT]):
     resource: type[ModelResource[ModelT]] | ModelResource[ModelT]
+    fields: Sequence[str] | None = None
     route_names: ClassVar[Mapping[str, str]] = {}
-    request: Request
-
-    session: Any
-    reverse: Any
 
     def check(self) -> None:
         super().check()
-        if isinstance(getattr(self, "resource", None), type):
-            self.resource.check()
-        elif not isinstance(getattr(self, "resource", None), ModelResource):
+        if isinstance(self.fields, str):
+            raise ImproperlyConfigured("View fields must be a sequence of names.")
+        resource = getattr(self, "resource", None)
+        if isinstance(resource, type) and issubclass(resource, ModelResource):
+            resource()
+        elif not isinstance(resource, ModelResource):
             raise ImproperlyConfigured("Define a ModelResource.")
 
     def bound_resource(self) -> ModelResource[ModelT]:
         if isinstance(self.resource, type):
             self.resource = self.resource()
-        if getattr(self, "session", None) is not None:
-            self.resource = self.resource.bind(self.session, self.request.user)
+        if self.resource.session is not self.session:
+            self.resource = self.resource.bind(self.session, self.principal)
         return self.resource
 
     def has_model_permission(self, model: type[Any], operation: str) -> bool:
@@ -98,13 +97,7 @@ class ModelContextMixin(ContextMixin, Generic[ModelT]):
 
 
 class ModelTemplateMixin(TemplateResponseMixin):
-    template_prefix = ""
-    template_name_suffix = ""
-
-    def model_template_names(
-        self, model: type[Any], fallback: str, *, suffix: str | None = None
-    ) -> list[str]:
-        table = model.__tablename__
-        suffix = self.template_name_suffix if suffix is None else suffix
-        derived = f"{self.template_prefix}{table}{suffix}.html"
-        return [derived, f"obox/generic/{fallback}.html"]
+    def model_template_names(self, model: type[Any], template: str) -> list[str]:
+        if self.template_name:
+            return [self.template_name]
+        return [f"{model.__tablename__}_{template}.html", f"obox/generic/{template}.html"]

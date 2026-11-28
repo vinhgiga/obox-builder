@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -20,7 +21,6 @@ from obox.components.declarations import (
     fixed_filters,
     validate_component,
 )
-from obox.components.query import CONTROLS, parse_terms
 from obox.contrib.analytics.filters import filter_tree
 from obox.contrib.analytics.source import DataSource
 from obox.core.async_utils import invoke
@@ -32,7 +32,7 @@ from obox.core.exceptions import (
     PermissionDenied,
 )
 from obox.core.principal import has_permission
-from obox.db.filters import FilterGroup, FilterTerm
+from obox.db.filters import parse_filter
 from obox.runtime.context import Context
 
 
@@ -52,48 +52,37 @@ class ComponentService:
         declaration: type[Component] | Component,
         *,
         app_label: str,
-        name: str | None = None,
-        title: str | None = None,
-        filters: Any = None,
     ) -> ComponentService:
 
         if isinstance(declaration, type) and issubclass(declaration, Component):
             declaration = declaration()
         if not isinstance(declaration, Component):
             raise ImproperlyConfigured("Declare a Component class or instance.")
-        if not callable(app.settings.principal_dependency):
-            raise ImproperlyConfigured("Components require an identity resolver.")
         component = declaration.snapshot()
-        name = name or component.name
-        component_name(name)
-        component.name = cast(str, name)
-        if title is not None:
-            component.title = title
-        component.title = component.title or re.sub(r"(?<!^)(?=[A-Z])", " ", component.name).title()
+        name = component_name(component.name)
+        component.title = component.title or re.sub(r"(?<!^)(?=[A-Z])", " ", name).title()
         validate_component(component)
         if component.plugin and app.feature(component.plugin) is None:
             raise ImproperlyConfigured(f"Install {component.plugin} for this component.")
         predicate = fixed_filters(component.filters)
-        if filters is not None:
-            predicate = FilterGroup(children=(predicate, fixed_filters(filters)))
         component.filters = predicate
         dataset = None
         if component.source is not None:
             dataset = DataSource(component, app, predicate)
             try:
-                filter_tree(dataset.dataset, set(dataset.dataset.fields), predicate, "sqlite")
+                filter_tree(dataset.dataset, set(dataset.dataset.fields), predicate)
             except BuilderValidationError as exc:
                 raise ImproperlyConfigured("Invalid fixed component filter.") from exc
         elif component.plugin == "analytics" or predicate.children:
             raise ImproperlyConfigured("Data filters require a source model.")
-        spec = component.build(dataset.dataset if dataset else None, component.name)
+        spec = component.build(dataset.dataset if dataset else None, name)
         if (
             component.query_model is not None
             and type(component).execute is Component.execute
             and type(component).get_data is Component.get_data
         ):
             raise ImproperlyConfigured("ApiOptions components require get_data.")
-        return cls(app, app_label, component.name, component, dataset, spec)
+        return cls(app, app_label, name, component, dataset, spec)
 
     @property
     def identity(self) -> str:
@@ -102,6 +91,10 @@ class ComponentService:
     @property
     def definition(self) -> Component:
         return deepcopy(self._prototype)
+
+    @property
+    def template(self) -> str | None:
+        return self._prototype.template
 
     @property
     def query_model(self) -> Any:
@@ -115,7 +108,6 @@ class ComponentService:
         if (
             ctx._owner is not self.app
             or not ctx._active
-            or ctx._failed
             or ctx.session.sync_session.get_transaction() is not ctx._transaction
         ):
             raise ImproperlyConfigured("Use an active unit of work from this application.")
@@ -155,29 +147,10 @@ class ComponentService:
         return True
 
     def options(self, query: ComponentQuery) -> dict[str, Any]:
-        if query._options is not None:
-            return query._options
-        if self.dataset is None:
-            return {}
-        for key, _ in query.query:
-            if key in CONTROLS - {"search"}:
-                raise BuilderValidationError(
-                    {key: ["Component shape and ordering are defined on the server."]}
-                )
-        params, predicate = parse_terms(query.query)
-        from pydantic.alias_generators import to_camel
-
-        fields = self.dataset.dataset.fields if self.dataset else self._prototype.fields
-        names = {to_camel(name): name for name in fields}
-
-        def resolve(node: FilterTerm | FilterGroup) -> FilterTerm | FilterGroup:
-            if isinstance(node, FilterTerm):
-                if node.field not in names:
-                    raise BuilderValidationError({node.field: ["Unknown ApiOptions field."]})
-                return replace(node, field=names[node.field])
-            return replace(node, children=tuple(resolve(child) for child in node.children))
-
-        return {"filter_group": resolve(predicate), "search": params.get("search")}
+        predicate = parse_filter(json.dumps(query.filter)) if query.filter is not None else None
+        if self.dataset is None and (predicate is not None or query.search):
+            raise BuilderValidationError({"filter": ["This component has no source."]})
+        return {"filter_group": predicate, "search": query.search}
 
     def _input(self, data: Any) -> Any:
         if self.query_model is None:

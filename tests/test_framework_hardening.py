@@ -4,13 +4,13 @@ import asyncio
 from typing import Any, ClassVar, cast
 
 import pytest
-from obox.api import PUBLIC, ModelApi
+from obox.api import ModelApi
 from obox.core.exceptions import ImproperlyConfigured, NotFound
 from obox.core.principal import Principal
 from obox.forms import Field as Control
 from obox.forms import Form
 from obox.resources import ModelResource
-from obox.views.generic.edit import FormMixin
+from obox.web.dependencies import PUBLIC
 from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -46,7 +46,6 @@ class Examples(ModelApi[Example]):
         ("permissions", {"list": ("tests.view_example", "tests.view_example")}, "permission"),
         ("permissions", {"list": ["tests.view_example"]}, "permission"),
         ("permissions", {"patch": PUBLIC}, "PUBLIC.*GET and HEAD"),
-        ("error_status", {ValueError: 500}, "domain errors"),
         ("actions", ("list", []), "supported"),
         ("default_limit", True, "page limits"),
         ("max_limit", 100.5, "page limits"),
@@ -55,17 +54,6 @@ class Examples(ModelApi[Example]):
 def test_api_rejects_invalid_declarations(attribute: str, value: Any, message: str) -> None:
     with pytest.raises(ImproperlyConfigured, match=message):
         type("InvalidApi", (Examples,), {attribute: value})
-
-
-def test_view_initial_values_are_isolated() -> None:
-    class ExampleFormMixin(FormMixin):
-        initial: ClassVar[dict[str, Any]] = {"config": {"tags": ["first"]}}
-
-    view = ExampleFormMixin()
-    first = view.get_initial()
-    first["config"]["tags"].append("second")
-    assert view.get_initial() == {"config": {"tags": ["first"]}}
-    assert ExampleFormMixin.initial == {"config": {"tags": ["first"]}}
 
 
 def test_schema_forms_run_explicit_field_validators_once() -> None:
@@ -128,7 +116,7 @@ def test_schema_forms_preserve_strict_numeric_validation() -> None:
 
 
 def test_base_resource_binding_reuses_compiled_metadata_without_shared_identity() -> None:
-    source = ModelResource(model=Example)
+    source = resource_for(Example)()
     first = Principal(id=1)
     second = Principal(id=2)
     first_session, second_session = object(), object()
@@ -146,7 +134,7 @@ def test_base_resource_binding_reuses_compiled_metadata_without_shared_identity(
     assert bound_second.input_schema is source.input_schema
 
 
-def test_subclass_resource_bind_keeps_custom_initialization() -> None:
+def test_subclass_resource_bind_reuses_compiled_metadata() -> None:
     class Custom(ModelResource[Example]):
         model = Example
         calls = 0
@@ -158,17 +146,7 @@ def test_subclass_resource_bind_keeps_custom_initialization() -> None:
     source = Custom()
     bound = source.bind(cast(Any, object()), Principal())
     assert isinstance(bound, Custom)
-    assert Custom.calls == 2
-
-
-@pytest.mark.parametrize("invalid", [-1, True, 2.5, "2"])
-def test_pagination_rejects_invalid_values(invalid: Any) -> None:
-    from obox.core.pagination import ListResult, Page
-
-    with pytest.raises(ValueError, match="Invalid result window"):
-        ListResult([], offset=invalid)
-    with pytest.raises(ValueError, match="Invalid page number"):
-        Page([], number=1, page_size=invalid, total=0)
+    assert Custom.calls == 1
 
 
 def test_callable_form_initial_is_evaluated_once_per_instance() -> None:
@@ -205,7 +183,7 @@ def test_json_form_fields_preserve_empty_containers() -> None:
 
 @pytest.mark.parametrize("invalid", [True, -1, 1.5, "5"])
 def test_resource_rejects_invalid_list_windows(invalid: Any) -> None:
-    resource = ModelResource(model=Example)
+    resource = resource_for(Example)()
     with pytest.raises(ValueError, match="positive limit"):
         asyncio.run(resource.list(offset=invalid))
     with pytest.raises(ValueError, match="positive limit"):
@@ -214,13 +192,13 @@ def test_resource_rejects_invalid_list_windows(invalid: Any) -> None:
 
 @pytest.mark.parametrize("invalid", [True, -1, 0, 1.5, "2"])
 def test_resource_rejects_invalid_page_numbers(invalid: Any) -> None:
-    resource = ModelResource(model=Example)
+    resource = resource_for(Example)()
     with pytest.raises(NotFound):
         asyncio.run(resource.paginate(number=invalid))
 
 
 @pytest.mark.parametrize("invalid", [True, -1, 0, 1.5, "2"])
 def test_resource_rejects_invalid_page_sizes(invalid: Any) -> None:
-    resource = ModelResource(model=Example)
+    resource = resource_for(Example)()
     with pytest.raises(ImproperlyConfigured):
         asyncio.run(resource.paginate(page_size=invalid))

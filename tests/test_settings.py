@@ -65,43 +65,22 @@ def test_registry_populates_config_models_ready_in_order(
     registry = Apps()
     with pytest.raises(AppRegistryNotReady):
         registry.get_app_configs()
-    registry.populate(["v01_app"])
+    registry.populate(["v01_app.apps.Config"])
     import v01_app
 
     assert v01_app.events == ["config", "models", "ready"]
-    assert registry.get_app_config("v01_app").name == "v01_app"
+    assert registry.get_app_configs()[0].name == "v01_app"
     assert registry.get_model("v01_app.Item").__name__ == "Item"
-    registry.populate(["v01_app"])
+    registry.populate(["v01_app.apps.Config"])
     assert v01_app.events == ["config", "models", "ready"]
-    assert registry.is_installed("v01_app")
     explicit = AppConfig.create("v01_app.apps.Config")
     assert explicit.label == "v01_app"
     with pytest.raises(ImproperlyConfigured, match="unique"):
-        Apps().populate(["v01_app", "v01_app"])
+        Apps().populate(["v01_app.apps.Config", "v01_app.apps.Config"])
     for name in ("v01_app.apps", "v01_app.models", "v01_app"):
         monkeypatch.delitem(sys.modules, name)
 
 
-def test_app_config_selects_the_single_explicit_default(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    package = tmp_path / "v01_defaults"
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    (package / "apps.py").write_text(
-        "from obox.apps import AppConfig\n"
-        "class First(AppConfig):\n    name='v01_defaults'\n"
-        "class Chosen(AppConfig):\n    name='v01_defaults'\n    default=True\n"
-        "class Disabled(AppConfig):\n    default=False\n"
-    )
-    monkeypatch.syspath_prepend(str(tmp_path))
-    config = AppConfig.create("v01_defaults")
-    assert type(config).__name__ == "Chosen"
-    assert config.verbose_name == "V01 Defaults"
-    from v01_defaults.apps import First
-
-    monkeypatch.setattr(First, "default", True, raising=False)
-    with pytest.raises(RuntimeError, match="More than one default"):
-        AppConfig.create("v01_defaults")
-    for name in ("v01_defaults.apps", "v01_defaults"):
-        monkeypatch.delitem(sys.modules, name)
+def test_installed_app_requires_an_explicit_config_class() -> None:
+    with pytest.raises(ImproperlyConfigured, match="AppConfig class"):
+        AppConfig.create("obox.contrib.auth")

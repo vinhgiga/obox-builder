@@ -2,7 +2,6 @@ import asyncio
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from importlib import import_module
 from typing import Any
 
 import httpx
@@ -82,7 +81,7 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
     async with engine.begin() as connection:
         await connection.run_sync(AuthBase.metadata.create_all)
         await connection.run_sync(Base.metadata.create_all)
-    config = AppConfig("tests", import_module("tests"))
+    config = AppConfig("tests")
     config.label = "admin"
     config.routes = (Route("/widgets", "obox/index.html", title="Widgets"),)
     app = build_runtime(
@@ -98,7 +97,9 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
                 },
             ),
         ),
-        app_configs=(config, AppConfig.create("obox.contrib.auth")) if not admin else (config,),
+        app_configs=(config, AppConfig.create("obox.contrib.auth.apps.AuthConfig"))
+        if not admin
+        else (config,),
         features=(Auth(backend=StubBackend(principal), secure=False, admin=admin),),
     )
     from fastapi import APIRouter, Depends
@@ -209,7 +210,7 @@ def test_admin_routes_static_and_superuser_access() -> None:
                 assert roles.status_code == 200
                 assert "New role" in roles.text
                 assert "auth-admin.js" in roles.text
-                asset = await client.get("/admin/_static/auth-admin.js")
+                asset = await client.get("/_static/auth-admin.js")
                 assert asset.status_code == 200
                 assert "data-tree-node" in asset.text
                 assert "data-role-select" in asset.text
@@ -235,7 +236,7 @@ def test_admin_routes_static_and_superuser_access() -> None:
         try:
             response = await get(disabled, "/auth/users")
             assert response.status_code == 404
-            builder = await get(disabled, "/admin/admin/widgets")
+            builder = await get(disabled, "/admin/widgets")
             assert builder.status_code == 200
             assert "/auth/users" not in builder.text
             assert "/auth/roles" not in builder.text
@@ -300,13 +301,13 @@ def test_user_list_navigation_and_non_superuser_navigation() -> None:
             assert "inactive" in page.text
             assert "Edit" in page.text
             assert "Delete" in page.text
-            builder = await get(app, "/admin/admin/widgets")
+            builder = await get(app, "/admin/widgets")
             assert builder.status_code == 200
         finally:
             await engine.dispose()
         staff, engine = await make_app(STAFF)
         try:
-            page = await get(staff, "/admin/admin/widgets")
+            page = await get(staff, "/admin/widgets")
             assert page.status_code == 200
             assert "/auth/users" not in page.text
             assert "/auth/roles" not in page.text

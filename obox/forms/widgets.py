@@ -26,9 +26,7 @@ class Widget:
     def __init__(self, attrs: dict[str, Any] | None = None) -> None:
         self.attrs = dict(attrs or {})
 
-    def render(
-        self, name: str, value: Any, attrs: dict[str, Any] | None = None, renderer: Any = None
-    ) -> Markup:
+    def render(self, name: str, value: Any, attrs: dict[str, Any] | None = None) -> Markup:
         attributes = {"type": self.input_type, "name": name, **self.attrs, **(attrs or {})}
         if value not in (None, ""):
             attributes["value"] = value
@@ -50,12 +48,8 @@ class HiddenInput(Widget):
 class PasswordInput(Widget):
     input_type = "password"
 
-    def __init__(self, attrs: Any = None, render_value: bool = False) -> None:
-        super().__init__(attrs)
-        self.render_value = render_value
-
-    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> Markup:
-        return super().render(name, value if self.render_value else None, attrs, renderer)
+    def render(self, name: str, value: Any, attrs: Any = None) -> Markup:
+        return super().render(name, None, attrs)
 
 
 class FileInput(Widget):
@@ -68,25 +62,25 @@ class FileInput(Widget):
             raise ValueError("max_size must be a nonnegative integer or None.")
         self.max_size = max_size
 
-    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> Markup:
-        return super().render(name, None, attrs, renderer)
+    def render(self, name: str, value: Any, attrs: Any = None) -> Markup:
+        return super().render(name, None, attrs)
 
 
 class CheckboxInput(Widget):
     input_type = "checkbox"
 
-    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> Markup:
+    def render(self, name: str, value: Any, attrs: Any = None) -> Markup:
         options = dict(attrs or {})
         if value not in (None, False, "", "false", "False", "0"):
             options["checked"] = True
-        return super().render(name, None, options, renderer)
+        return super().render(name, None, options)
 
 
 class Textarea(Widget):
     def __init__(self, attrs: Any = None) -> None:
         super().__init__({"cols": 40, "rows": 10, **(attrs or {})})
 
-    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> Markup:
+    def render(self, name: str, value: Any, attrs: Any = None) -> Markup:
         attributes = _attrs({"name": name, **self.attrs, **(attrs or {})})
         return Markup(  # noqa: S704 - values and attributes are escaped above.
             f"<textarea {attributes}>"
@@ -100,7 +94,7 @@ class Select(Widget):
         super().__init__(attrs)
         self.choices = list(choices)
 
-    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> Markup:
+    def render(self, name: str, value: Any, attrs: Any = None) -> Markup:
         options = []
         values = (
             value if self.allow_multiple_selected and isinstance(value, (list, tuple)) else [value]

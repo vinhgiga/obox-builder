@@ -22,6 +22,10 @@ class FilterRow(Base):
     name: Mapped[str] = mapped_column(sa.String(40))
 
 
+class FilterResource(ModelResource[FilterRow]):
+    model = FilterRow
+
+
 def test_db_filters_prune_empty_terms_and_compile_active_conditions() -> None:
     data: dict[str, Any] = {
         "conjunction": "and",
@@ -30,7 +34,7 @@ def test_db_filters_prune_empty_terms_and_compile_active_conditions() -> None:
             {"field": "name", "op": "contains", "value": "Ada"},
         ],
     }
-    resource = ModelResource(model=FilterRow)
+    resource = FilterResource()
     state = resource.collection({"filter": json.dumps(data)})
     assert state.filter["children"] == [{"field": "name", "op": "contains", "value": "Ada"}]
     assert state.predicate is not None
@@ -39,7 +43,7 @@ def test_db_filters_prune_empty_terms_and_compile_active_conditions() -> None:
 
 
 def test_db_filters_reject_depth_four_and_more_than_fifty_nodes() -> None:
-    resource = ModelResource(model=FilterRow)
+    resource = FilterResource()
     child: dict[str, Any] = {"field": "name", "op": "is", "value": "Ada"}
     for _ in range(4):
         child = {"conjunction": "and", "children": [child]}

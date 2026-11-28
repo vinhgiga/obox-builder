@@ -11,9 +11,9 @@ from starlette._utils import get_route_path
 from obox.core.exceptions import NotAuthenticated, NotFound
 from obox.core.principal import has_permission
 from obox.runtime.context import Context
-from obox.web.i18n import context as translation_context
 from obox.web.i18n import localize, translate
 from obox.web.routes import OboxRoute
+from obox.web.ui import template_context
 
 if TYPE_CHECKING:
     from obox.runtime.runtime import _Runtime
@@ -59,7 +59,7 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
                 {
                     "label": config.label,
                     "title": translate(request, config.verbose_name),
-                    "url": localize(request, config.ui_path(obox.settings)),
+                    "url": localize(request, config.ui_path()),
                     "tab_bar_color": config.tab_bar_color,
                     "entries": entries,
                 }
@@ -79,7 +79,7 @@ async def navigation(obox: _Runtime, request: Request, ctx: Context) -> list[dic
         None,
     )
     request.state.obox_catalog = {
-        "home_url": localize(request, obox.settings.ui_prefix or "/"),
+        "home_url": localize(request, "/"),
         "apps": applications,
         "current": current,
     }
@@ -107,7 +107,7 @@ def build_catalog(obox: _Runtime) -> APIRouter:
             ctx.principal, "is_active", False
         ):
             raise NotAuthenticated("Authentication is required.")
-        links = await navigation(obox, request, ctx)
+        context = await template_context(obox, request, ctx)
         catalog = request.state.obox_catalog
         current = next((item for item in catalog["apps"] if item["label"] == app_label), None)
         if app_label is not None and current is None:
@@ -118,22 +118,16 @@ def build_catalog(obox: _Runtime) -> APIRouter:
                 request=request,
                 name="obox/app_index.html" if current else "obox/index.html",
                 context={
-                    **translation_context(request),
+                    **context,
                     "title": current["title"] if current else translate(request, "Applications"),
-                    "site_title": obox.app.title,
-                    "base_template": obox.settings.base_template,
-                    "navigation": links,
                     "applications": catalog["apps"],
                     "application": current,
-                    "principal": ctx.principal,
-                    "auth": obox.auth,
-                    "csrf": obox.csrf.token(request, ctx.principal),
                 },
                 headers={"Cache-Control": "private, no-store"},
             ),
         )
 
-    @router.get(obox.settings.ui_prefix or "/", name="obox_index")
+    @router.get("/", name="obox_index")
     async def index(request: Request, ctx: Context = dependency) -> HTMLResponse:
         return await render(request, ctx)
 
@@ -145,7 +139,7 @@ def build_catalog(obox: _Runtime) -> APIRouter:
 
     for config in obox.apps.values():
         router.add_api_route(
-            config.ui_path(obox.settings),
+            config.ui_path(),
             app_home(config.label),
             name=f"obox_app_{config.label}",
             response_class=HTMLResponse,

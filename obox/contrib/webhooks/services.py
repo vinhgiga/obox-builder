@@ -11,7 +11,6 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from obox.components.query import invalid
 from obox.contrib.webhooks.models import Delivery, Event, Subscription, now
 from obox.contrib.webhooks.schemas import ChangeNotification
 from obox.contrib.webhooks.transport import destination
@@ -24,6 +23,7 @@ from obox.core.exceptions import (
     ResourceConflict,
 )
 from obox.runtime.context import Context
+from obox.web.query import invalid
 
 
 def aware(value: datetime) -> datetime:

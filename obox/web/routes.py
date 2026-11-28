@@ -20,7 +20,6 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Match, NoMatchFound
 from starlette.types import Message, Receive, Scope, Send
 
-from obox.components.query import invalid
 from obox.core.exceptions import (
     BuilderValidationError,
     DomainError,
@@ -34,6 +33,7 @@ from obox.core.exceptions import (
     RuleViolation,
 )
 from obox.web.i18n import negotiate, request_target, translate
+from obox.web.query import invalid
 from obox.web.schemas import FieldError, Problem
 
 
@@ -96,10 +96,9 @@ class MethodRoute(APIRoute):
 
 class OboxRoute(MethodRoute):
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
-        obox = scope["app"].state.obox
         middleware = ExceptionMiddleware(
             super().handle,
-            handlers={DomainError: obox.problem, RequestValidationError: obox.validation_problem},
+            handlers={DomainError: api_problem, RequestValidationError: api_problem},
         )
 
         async def respond(message: Message) -> None:
@@ -108,18 +107,6 @@ class OboxRoute(MethodRoute):
             await send(message)
 
         await middleware(dict(scope), receive, respond)
-
-
-class UIRoute(OboxRoute):
-    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
-        async def respond(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                headers = MutableHeaders(scope=message)
-                headers["Cache-Control"] = "private, no-store"
-                headers.add_vary_header("Cookie, Authorization, Accept-Language")
-            await send(message)
-
-        await super().handle(scope, receive, respond)
 
 
 def authentication_challenge(request: Request, auth: object | None) -> str:
@@ -200,14 +187,18 @@ def accepts_json(value: str, media_type: str = "application/json") -> bool:
     return bool(matches) and max(matches)[1] > 0
 
 
+def _pointer(location: list[str]) -> str:
+    return "#" + "".join("/" + part.replace("~", "~0").replace("/", "~1") for part in location)
+
+
 async def api_problem(request: Request, exc: Exception) -> Response:
     query_body = getattr(request.state, "query_body", False)
     record_write = getattr(request.state, "record_write", False)
     trace_id = getattr(request.state, "trace_id", uuid4().hex)
     overrides = getattr(request.state, "error_status_overrides", {})
-    status = next((overrides[cls] for cls in type(exc).__mro__ if cls in overrides), None)
-    if status is None:
-        status = error_status(exc)
+    status = next(
+        (overrides[cls] for cls in type(exc).__mro__ if cls in overrides), error_status(exc)
+    )
     if isinstance(exc, RequestValidationError) and any(
         error["type"] == "json_invalid" for error in exc.errors()
     ):
@@ -227,23 +218,10 @@ async def api_problem(request: Request, exc: Exception) -> Response:
     errors: list[FieldError] = []
     if isinstance(exc, BuilderValidationError):
         for name, messages in exc.errors.items():
-            location = [name]
-            names = getattr(request.state, "api_names", {})
-            if record_write:
-                location = name.split(".") if name != "__all__" else []
-                fields = getattr(request.state, "record_fields", None)
-                if location:
-                    field = fields.get(location[0]) if fields is not None else None
-                    location[0] = (
-                        field.alias
-                        if field and field.alias
-                        else names.get(location[0], to_camel(location[0]))
-                    )
-            elif location:
-                location[0] = names.get(location[0], location[0])
-            pointer = "#" + "".join(
-                "/" + part.replace("~", "~0").replace("/", "~1") for part in location
-            )
+            location = name.split(".") if name != "__all__" else []
+            if record_write and location:
+                location[0] = to_camel(location[0])
+            pointer = _pointer(location)
             errors.extend(
                 FieldError(
                     field=".".join(location) if location else "__all__",
@@ -251,8 +229,6 @@ async def api_problem(request: Request, exc: Exception) -> Response:
                     if query_body
                     else "#"
                     if request.method == "DELETE"
-                    else "#"
-                    if request.query_params and request.method not in {"POST", "PATCH", "DELETE"}
                     else pointer,
                     code=(exc.field_code or code) if record_write else code,
                     detail=translate(request, message),
@@ -266,10 +242,7 @@ async def api_problem(request: Request, exc: Exception) -> Response:
             errors.append(
                 FieldError(
                     field=".".join(location) if location else "__all__",
-                    pointer="#"
-                    + "".join(
-                        "/" + part.replace("~", "~0").replace("/", "~1") for part in location
-                    ),
+                    pointer=_pointer(location),
                     code={"missing": "required", "extra_forbidden": "unknown_field"}.get(
                         error["type"], "invalid_type"
                     ),
@@ -302,7 +275,14 @@ async def api_problem(request: Request, exc: Exception) -> Response:
         media_type="application/problem+json",
         headers=exc.headers if isinstance(exc, HTTPException) else None,
     )
-    return authentication_response(request, exc, response)
+    runtime = request.app.state.obox
+    path = request.scope.get("obox_path", "")
+    ui = bool(getattr(request.state, "obox_html_permission", False)) or any(
+        path == prefix or path.startswith(prefix + "/") for prefix in runtime.ui_prefixes
+    )
+    return authentication_response(
+        request, exc, response, ui=ui and not isinstance(request.scope.get("route"), ApiRoute)
+    )
 
 
 class ApiRoute(MethodRoute):

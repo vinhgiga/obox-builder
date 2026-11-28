@@ -1,3 +1,4 @@
+from obox.views.generic._query import ViewConfig
 from obox.views.generic.base import TemplateView, View
 from obox.views.generic.detail import DetailView
 from obox.views.generic.edit import CreateView, DeleteView, FormView, UpdateView
@@ -16,4 +17,3 @@ __all__ = [
     "View",
     "ViewConfig",
 ]
-from obox.views.generic._query import ViewConfig

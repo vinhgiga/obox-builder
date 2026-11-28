@@ -1,7 +1,6 @@
 import asyncio
 import json
 import re
-from importlib import import_module
 from typing import Any, ClassVar
 
 import httpx
@@ -14,13 +13,13 @@ from obox.conf import settings
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import ANONYMOUS, Principal
 from obox.db.session import session_scope
-from obox.runtime.registration import Registration
 from obox.views.generic import (
     CreateView,
     DeleteView,
     GridView,
     ModelViewSet,
     UpdateView,
+    ViewConfig,
 )
 
 from tests.runtime import resource_for
@@ -40,7 +39,7 @@ def install_views(viewset: type[ModelViewSet[Any]]) -> None:
     class TestConfig(AppConfig):
         views: ClassVar[list[Any]] = [viewset]
 
-    settings.INSTALLED_APPS = [TestConfig("tests", import_module("tests"))]
+    settings.INSTALLED_APPS = [TestConfig("tests")]
 
 
 def test_registration_uses_generic_views_and_preserves_route_names() -> None:
@@ -49,30 +48,29 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
             app = FastAPI(openapi_url=None)
             obox = Obox(app)
             for options, error in (
-                ({"api": False, "views": False}, "at least one"),
+                ({"api": None, "views": None}, "at least one"),
                 ({"api": GridView}, "ModelApi subclass"),
             ):
                 kwargs: dict[str, Any] = options
                 with pytest.raises(ImproperlyConfigured, match=error):
-                    obox.register(Item, **kwargs)
+                    obox.register(ItemResource, **kwargs)
+            with pytest.raises(ImproperlyConfigured, match="ModelResource subclass"):
+                obox.register(Item)  # type: ignore[arg-type]
+            with pytest.raises(ImproperlyConfigured, match="ModelViewSet subclass"):
+                obox.register(ItemResource, views=GridView)  # type: ignore[arg-type]
+            with pytest.raises(ImproperlyConfigured, match="resource slug"):
+                obox.register(ItemResource, slug="../unsafe")
             with pytest.raises(TypeError):
-                obox.register(Item, list_view=GridView)  # type: ignore[call-arg]
-            with pytest.raises(TypeError):
-                AppConfig("tests", import_module("tests")).register(
-                    Item,
-                    list_view=GridView,  # type: ignore[call-arg]
-                )
-            with pytest.raises(TypeError):
-                Registration(Item, None, False, True, list_view=GridView)  # type: ignore[call-arg]
+                obox.register(ItemResource, list_view=GridView)  # type: ignore[call-arg]
 
             class MissingResource(GridView[Item]):
                 pass
 
             with pytest.raises(ImproperlyConfigured, match="ModelResource"):
                 MissingResource.as_view()
-            obox.register(Item)
+            obox.register(ItemResource)
             with pytest.raises(ImproperlyConfigured, match="already registered"):
-                obox.register(Item, api=False)
+                obox.register(ItemResource, api=None)
             assert str(app.url_path_for("obox:views:/item:changelist")) == "/item"
 
     asyncio.run(scenario())
@@ -177,7 +175,7 @@ def test_view_only_actor_sees_readonly_values_and_cannot_change() -> None:
                     permissions=frozenset({"tests.view_item"}),
                 ),
             )
-            Obox(app).register(Item, api=False)
+            Obox(app).register(ItemResource, api=None)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -249,7 +247,6 @@ def test_registered_grid_links_and_pagination() -> None:
 
 def test_grid_shares_filters_search_and_scope_with_rest() -> None:
     from obox.db.filters import FilterGroup, FilterTerm
-    from obox.views.generic import ViewConfig
 
     class VisibleItems(ModelResource[Item]):
         model = Item
@@ -262,7 +259,11 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
     class Items(GridView[Item]):
         fields = ("name",)
         page_size = 2
-        view = ViewConfig(filter=FilterGroup(children=(FilterTerm("quantity", "is", 1),)))
+        view = ViewConfig(
+            filter=FilterGroup(children=(FilterTerm("quantity", "is", 1),)),
+            sort=("-name",),
+            group=("quantity",),
+        )
 
     class ItemViews(ModelViewSet[Item]):
         resource = VisibleItems
@@ -287,8 +288,22 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
             ):
                 path = "/inventory"
                 first = await client.get(path)
-                assert "alpha" in first.text
+                assert first.status_code == 200
+                assert first.text.index(">beta<") < first.text.index(">alpha<")
                 assert "alpine" not in first.text
+                assert 'class="group-count">2 records' in first.text
+                ungrouped = await client.get(
+                    path, params={"filter": "", "ordering": "name", "group": ""}
+                )
+                assert ungrouped.status_code == 200
+                assert ungrouped.text.index(">alpha<") < ungrouped.text.index(">alpine<")
+                assert 'class="group-count"' not in ungrouped.text
+                response = await client.get("/v0/inventory")
+                assert [row["name"] for row in response.json()["items"]] == [
+                    "alpha",
+                    "alpine",
+                    "beta",
+                ]
                 filter_json = json.dumps(
                     FilterGroup(children=(FilterTerm("quantity", "in", [2]),)).to_dict()
                 )

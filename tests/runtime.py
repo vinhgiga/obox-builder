@@ -22,15 +22,13 @@ def build_runtime(
     features: Sequence[Any] = (),
     enforce_permissions: bool = False,
 ) -> _Runtime:
-    runtime = _Runtime(app, settings=settings, defer=True, enforce_permissions=enforce_permissions)
-    for config in app_configs:
-        runtime.add_app(config)
-    for feature in features:
-        runtime.activate(feature)
-    runtime._loading_apps = False
-    runtime.finish_apps()
-    runtime.bind_templates()
-    return runtime
+    return _Runtime(
+        app,
+        settings=settings,
+        app_configs=app_configs,
+        features=features,
+        enforce_permissions=enforce_permissions,
+    )
 
 
 def resource_for(

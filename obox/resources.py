@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import copy
 from datetime import UTC, datetime
-from functools import cached_property
 from typing import Any, Generic, Literal, ParamSpec, TypeVar, cast
 from uuid import UUID
 
@@ -31,7 +30,6 @@ from obox.db.fields import inspect_fields, model_value, normalize, schema
 from obox.db.filters import FilterGroup
 from obox.db.query import CollectionQuery, collection_fields, group_query, scope_query
 from obox.db.transaction import on_commit, savepoint_scope
-from obox.services import BaseService
 
 ModelT = TypeVar("ModelT")
 P = ParamSpec("P")
@@ -49,7 +47,6 @@ class ModelResource(Generic[ModelT]):
     fields: Sequence[str] | None = None
     readonly_fields: Sequence[str] = ()
     ordering: Sequence[str | ColumnElement[Any] | InstrumentedAttribute[Any]] = ()
-    service_class: type[BaseService] | None = None
     search_fields: Sequence[str] | None = None
     ordering_fields: Sequence[str] | None = None
     filter_fields: Sequence[str] | None = None
@@ -59,18 +56,12 @@ class ModelResource(Generic[ModelT]):
         self,
         session: AsyncSession | None = None,
         principal: Identity = ANONYMOUS,
-        *,
-        model: type[ModelT] | None = None,
     ) -> None:
         self.session, self.principal = session, principal
-        if model is not None:
-            self.model = model
         if not isinstance(getattr(self, "model", None), type):
             raise ImproperlyConfigured("Define a mapped model on the ModelResource.")
         self.specs = inspect_fields(self.model)
         mapper = cast("Mapper[ModelT]", sa.inspect(self.model))
-        if len(mapper.primary_key) != 1:
-            raise ImproperlyConfigured("Resources require one primary key.")
         self.pk = mapper.primary_key[0]
         self.pk_name = mapper.get_property_by_column(self.pk).key
         if self.pk_name not in self.specs or self.specs[
@@ -128,51 +119,26 @@ class ModelResource(Generic[ModelT]):
             self.model,
             exposed,
         )
-        if self.service_class is not None and (
-            not isinstance(self.service_class, type)
-            or not issubclass(self.service_class, BaseService)
-        ):
-            raise ImproperlyConfigured("ModelResource.service_class must extend BaseService.")
-        sa.select(self.model).options(*self.load_options)
-
-    @classmethod
-    def check(cls) -> None:
-        cls()
 
     def bind(self, session: AsyncSession, principal: Identity) -> ModelResource[ModelT]:
-        if self.session is session and self.principal is principal:
-            return self
-        if type(self).__init__ is ModelResource.__init__:
-            bound = copy(self)
-            bound.session, bound.principal = session, principal
-            bound.__dict__.pop("service", None)
-            return bound
-        return type(self)(session, principal, model=self.model)
+        bound = copy(self)
+        bound.session, bound.principal = session, principal
+        return bound
 
     def _session(self) -> AsyncSession:
         if self.session is None:
             raise ImproperlyConfigured("Bind the ModelResource to an active session.")
         return self.session
 
-    @cached_property
-    def service(self) -> BaseService:
-        if self.service_class is None:
-            raise ImproperlyConfigured("Define a service_class on the ModelResource.")
-        return self.service_class(self._session(), self.principal)
-
     def get_queryset(self) -> sa.Select[tuple[ModelT]]:
-        return sa.select(self.model).options(*self.load_options)
+        return sa.select(self.model)
 
     @property
     def lookup_name(self) -> str:
         return self.lookup_field or self.pk_name
 
-    def _query(self, query: Any = None) -> Any:
-        base = scope_query(self.get_queryset(), self.model)
-        if query is None:
-            return base
-        query = scope_query(query, self.model)
-        return query.where(self.pk.in_(base.with_only_columns(self.pk, maintain_column_froms=True)))
+    def _query(self) -> Any:
+        return scope_query(self.get_queryset(), self.model)
 
     async def check_permission(self, action: str, obj: ModelT | None = None) -> None:
         if action in {"create", "update", "delete"}:
@@ -183,11 +149,10 @@ class ModelResource(Generic[ModelT]):
         lookup: Any,
         *,
         action: str | None = "retrieve",
-        queryset: Any = None,
         for_update: bool = False,
         lookup_field: str | None = None,
     ) -> ModelT:
-        query = self._query(queryset)
+        query = self._query()
         field = lookup_field or self.lookup_name
         if field not in self.specs:
             raise ImproperlyConfigured("Choose a mapped lookup field.")
@@ -246,8 +211,6 @@ class ModelResource(Generic[ModelT]):
         params: Mapping[str, str],
         *,
         default_filter: FilterGroup | None = None,
-        default_sort: Sequence[str] = (),
-        default_group: Sequence[str] = (),
     ) -> CollectionQuery:
         return CollectionQuery.parse(
             self.model,
@@ -255,14 +218,11 @@ class ModelResource(Generic[ModelT]):
             allowed=self.query_fields,
             specs=self.specs,
             default_filter=default_filter,
-            default_sort=default_sort,
-            default_group=default_group,
         )
 
     async def list(
         self,
         *,
-        queryset: Any = None,
         collection: CollectionQuery | None = None,
         limit: int | None = None,
         offset: int = 0,
@@ -274,7 +234,7 @@ class ModelResource(Generic[ModelT]):
             or (limit is not None and (type(limit) is not int or limit < 1))
         ):
             raise ValueError("Use a positive limit and nonnegative offset.")
-        query = await self._list_query(queryset, collection)
+        query = await self._list_query(collection)
         session = self._session()
         total = await Paginator.count(session, query, key=self.pk) if include_total else None
         rows = await Paginator.rows(
@@ -289,20 +249,22 @@ class ModelResource(Generic[ModelT]):
         number: int = 1,
         *,
         page_size: int | None = None,
-        queryset: Any = None,
         collection: CollectionQuery | None = None,
     ) -> Page[ModelT]:
-        paginator = Paginator(page_size if page_size is not None else self.page_size)
-        paginator.validate_number(number)
-        return await paginator.paginate(
-            self._session(), await self._list_query(queryset, collection), number, key=self.pk
+        if type(number) is not int or number < 1:
+            raise NotFound("Invalid page.")
+        size = self.page_size if page_size is None else page_size
+        if size is not None and (type(size) is not int or size < 1):
+            raise ImproperlyConfigured("Choose a positive page size.")
+        return await Paginator.paginate(
+            self._session(), await self._list_query(collection), number, key=self.pk, page_size=size
         )
 
     async def _list_query(
-        self, queryset: Any = None, collection: CollectionQuery | None = None
+        self, collection: CollectionQuery | None = None
     ) -> sa.Select[tuple[ModelT]]:
         await self.check_permission("list")
-        query = self._query(queryset)
+        query = self._query()
         if not query._order_by_clauses:
             query = query.order_by(*self.get_ordering())
         if collection is not None:
@@ -332,7 +294,7 @@ class ModelResource(Generic[ModelT]):
             terms = collection.group[:depth]
             names = [term["field"] for term in terms]
             columns = [getattr(self.model, name) for name in names]
-            keys = {tuple(getattr(obj, name) for name in names) for obj in page}
+            keys = {tuple(getattr(obj, name) for name in names) for obj in page.items}
             stmt = group_query(query, self.pk, self.model, terms).where(
                 sa.or_(
                     *(
@@ -432,7 +394,12 @@ class ModelResource(Generic[ModelT]):
             ordering.append(term)
         return ordering
 
-    def check_create(self, writable: Sequence[str]) -> None:
+    def check_create(self) -> None:
+        if (
+            type(self).prepare_write is not ModelResource.prepare_write
+            or type(self).perform_create is not ModelResource.perform_create
+        ):
+            return
         mapper = cast("Mapper[ModelT]", sa.inspect(self.model))
         for prop in mapper.column_attrs:
             column = prop.columns[0]
@@ -442,9 +409,7 @@ class ModelResource(Generic[ModelT]):
                 and column.default is None
                 and column.server_default is None
                 and column is not column.table.autoincrement_column
-                and prop.key not in writable
-                and type(self).prepare_write is ModelResource.prepare_write
-                and type(self).perform_create is ModelResource.perform_create
+                and prop.key not in self.writable
             ):
                 raise ImproperlyConfigured(
                     f"{self.model.__name__}.{prop.key} requires a value for resource creation."
@@ -572,11 +537,3 @@ class ModelResource(Generic[ModelT]):
         session.add(obj)
         await session.flush()
         return obj
-
-
-def resolve_resource(target: type[ModelT] | type[ModelResource[ModelT]]) -> ModelResource[ModelT]:
-    if not isinstance(target, type):
-        raise ImproperlyConfigured("Register a SQLAlchemy model or ModelResource class.")
-    if issubclass(target, ModelResource):
-        return target()
-    return ModelResource(model=target)

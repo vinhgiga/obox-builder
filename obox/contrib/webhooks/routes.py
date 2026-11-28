@@ -6,7 +6,6 @@ from uuid import UUID
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Request, Response
 
-from obox.components.query import integer, invalid, parameters
 from obox.contrib.webhooks.models import Delivery, Event, Subscription, now
 from obox.contrib.webhooks.schemas import (
     Deliveries,
@@ -18,6 +17,7 @@ from obox.contrib.webhooks.schemas import (
 )
 from obox.contrib.webhooks.services import actor, create, owned
 from obox.runtime.context import Context
+from obox.web.query import integer, invalid, parameters
 from obox.web.routes import ApiRoute
 from obox.web.schemas import FieldError, Problem
 

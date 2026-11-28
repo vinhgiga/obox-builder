@@ -25,8 +25,8 @@ from obox.db.fields import inspect_fields, schema
 from obox.forms import Form
 from obox.web.http import read_form
 from obox.web.i18n import N_, context, translate
+from obox.web.navigation import navigation
 from obox.web.routes import OboxRoute
-from obox.web.ui import build_navigation
 
 if TYPE_CHECKING:
     from obox.contrib.auth.apps import Auth
@@ -204,8 +204,7 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
                     **page_context,
                     "title": title,
                     "site_title": app.app.title,
-                    "base_template": app.settings.base_template,
-                    "navigation": await build_navigation(app, request, ctx),
+                    "navigation": await navigation(app, request, ctx),
                     "principal": ctx.principal,
                     "auth": auth,
                     "csrf": app.csrf.token(request, ctx.principal),

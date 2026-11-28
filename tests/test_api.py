@@ -13,11 +13,14 @@ import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request
 from obox import ModelResource
-from obox.api import ApiRequest, ApiResponse, Context, ModelApi, api_context
+from obox.api import ModelApi
 from obox.core.exceptions import ImproperlyConfigured, PermissionDenied
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
+from obox.runtime.context import Context
 from obox.runtime.runtime import _Runtime
+from obox.web.dependencies import api_context
+from obox.web.schemas import ApiRequest, ApiResponse
 from pydantic import Field, StringConstraints
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -161,7 +164,7 @@ async def application(
 
 def test_crud_permissions_visibility_and_wire_contract(tmp_path: Path) -> None:
     async def scenario() -> None:
-        async with application(tmp_path, Posts().build_router()) as (runtime, client):
+        async with application(tmp_path, Posts.as_router()) as (runtime, client):
             for headers, expected in [
                 ({}, 401),
                 ({"x-test-user": "inactive"}, 401),
@@ -274,7 +277,7 @@ def test_album_api_response_uses_columns_with_or_without_relationship(tmp_path: 
                         session_factory=sessions, principal_dependency=principal
                     ),
                 )
-                app.include_router(api().build_router("/v0/album"))
+                app.include_router(api.as_router("/v0/album"))
                 async with (
                     app.router.lifespan_context(app),
                     httpx.AsyncClient(
@@ -292,7 +295,7 @@ def test_album_api_response_uses_columns_with_or_without_relationship(tmp_path: 
 
 def test_list_scope_search_sort_and_pagination(tmp_path: Path) -> None:
     async def scenario() -> None:
-        async with application(tmp_path, Posts().build_router()) as (_, client):
+        async with application(tmp_path, Posts.as_router()) as (_, client):
             for name, headers in [("A%", EDITOR), ("B%", EDITOR), ("C", EDITOR), ("D%", OTHER)]:
                 result = await client.post(POSTS, headers=headers, json={"titleText": name})
                 assert result.status_code == 201, result.text
@@ -366,8 +369,8 @@ def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
 
     async def scenario() -> None:
         router = APIRouter()
-        router.include_router(ScopedPosts().build_router())
-        router.include_router(JoinedPosts().build_router())
+        router.include_router(ScopedPosts.as_router())
+        router.include_router(JoinedPosts.as_router())
         async with application(tmp_path, router) as (runtime, client):
             async with runtime.session_factory.begin() as session:
                 session.add_all(
@@ -449,7 +452,7 @@ def test_overrides_keep_scoped_lookup_and_rollback(tmp_path: Path) -> None:
         resource = FailingResource
 
     async def scenario() -> None:
-        async with application(tmp_path, FailingPosts().build_router()) as (_, client):
+        async with application(tmp_path, FailingPosts.as_router()) as (_, client):
             for name, expected in [
                 ("handler failure", 500),
                 ("commit failure", 409),
@@ -500,7 +503,7 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
         ) -> dict[str, bool]:
             return {"allowed": True}
 
-        router.include_router(Records().build_router())
+        router.include_router(Records.as_router())
         return router
 
     async def scenario() -> None:
@@ -537,7 +540,7 @@ def test_rejects_bad_schema_and_duplicate_routes() -> None:
     runtime = _Runtime(
         app, settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
     )
-    app.include_router(Posts().build_router(), prefix="/api")
+    app.include_router(Posts.as_router(), prefix="/api")
     app.add_api_route(POSTS + "/{other_id}", lambda: None, methods=["GET"])
     with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
         runtime.check()
@@ -546,7 +549,7 @@ def test_rejects_bad_schema_and_duplicate_routes() -> None:
     group_runtime = _Runtime(
         grouped, settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
     )
-    grouped.include_router(Posts().build_router(), prefix="/api")
+    grouped.include_router(Posts.as_router(), prefix="/api")
     grouped.add_api_route(POSTS + ":groups", lambda: None, methods=["GET"])
     with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
         group_runtime.check()

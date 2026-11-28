@@ -1,5 +1,4 @@
 import asyncio
-from importlib import import_module
 from typing import Any, ClassVar
 
 import httpx
@@ -27,7 +26,7 @@ INVENTORY_API = "/v0/inventory/v01_form_items"
 class InventoryConfig(AppConfig):
     name = "tests"
     label = "inventory"
-    views: ClassVar[list[str]] = ["tests.test_resources.Items"]
+    views: ClassVar[list[type[Items]]] = [Items]
     apis: ClassVar[list[type[Items]]] = [Items]
 
 
@@ -88,7 +87,7 @@ def test_app_declarations_enable_each_surface_independently(html: bool) -> None:
 
     async def scenario() -> None:
         async with configured():
-            settings.INSTALLED_APPS = [Inventory("tests", import_module("tests"))]
+            settings.INSTALLED_APPS = [Inventory("tests")]
             app = authenticated_app()
             Obox(app)
             async with (
@@ -129,7 +128,7 @@ def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None
 
     async def scenario() -> None:
         async with configured():
-            settings.INSTALLED_APPS = [Inventory("tests", import_module("tests"))]
+            settings.INSTALLED_APPS = [Inventory("tests")]
             app = authenticated_app()
             Obox(app)
             schema = app.openapi()["paths"]
@@ -184,8 +183,8 @@ def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
     async def scenario() -> None:
         async with configured():
             settings.INSTALLED_APPS = [
-                "obox.contrib.auth",
-                Inventory("tests", import_module("tests")),
+                "obox.contrib.auth.apps.AuthConfig",
+                Inventory("tests"),
             ]
             settings.AUTH = {"api_tokens": True, "secure": False}
             app = FastAPI(openapi_url=None)
@@ -226,18 +225,13 @@ class ModelOnlyApi(ModelApi[Item]):
     resource = resource_for(Item)
 
 
-class ConflictingApi(ItemApi):
-    slug = "different-items"
-
-
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
         ({"views": [Items, ItemViews]}, "declared twice"),
         ({"views": [GridView]}, "ModelResource or ModelViewSet"),
-        ({"apis": "tests.test_resources.Items"}, "must be a list or tuple"),
-        ({"views": ["tests.test_resources.Unknown"]}, "Cannot load"),
-        ({"views": [ItemViews], "apis": [ConflictingApi]}, "same slug"),
+        ({"apis": "tests.test_resources.Items"}, "declarations must be classes"),
+        ({"views": ["tests.test_resources.Unknown"]}, "declarations must be classes"),
         ({"ui_prefix": "manage"}, "ui_prefix must be an absolute URL path"),
         ({"api_prefix": "/{app}"}, "api_prefix must be an absolute URL path"),
     ],
@@ -248,7 +242,7 @@ def test_invalid_declarative_app_configuration_fails_at_startup(
     async def scenario() -> None:
         async with configured():
             config = type("Inventory", (AppConfig,), fields)
-            settings.INSTALLED_APPS = [config("tests", import_module("tests"))]
+            settings.INSTALLED_APPS = [config("tests")]
             with pytest.raises(ImproperlyConfigured, match=message):
                 Obox(authenticated_app())
 

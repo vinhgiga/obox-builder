@@ -1,11 +1,13 @@
 """Shared templates and navigation for optional applications."""
 
 from collections.abc import Sequence
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 import sqlalchemy as sa
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
+from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader
 
 from obox.apps import AppConfig
 from obox.db.query import field_kind, filter_operators
@@ -13,29 +15,35 @@ from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
 
 
-async def build_navigation(app: Any, request: Request, ctx: Context) -> Any:
+async def template_context(app: Any, request: Request, ctx: Context) -> dict[str, Any]:
+    from obox.web.i18n import context as translation_context
     from obox.web.navigation import navigation
 
-    return await navigation(app, request, ctx)
+    return {
+        **translation_context(request),
+        "site_title": app.app.title,
+        "navigation": await navigation(app, request, ctx),
+        "principal": ctx.principal,
+        "auth": app.auth,
+        "csrf": app.csrf.token(request, ctx.principal),
+    }
 
 
 def create_templates(settings: RuntimeConfig, apps: Sequence[AppConfig] = ()) -> Jinja2Templates:
-    from importlib import import_module
-    from pathlib import Path
-
-    from obox.conf import settings as project_settings
-
-    definition: dict[str, Any] = (
-        dict(project_settings.TEMPLATES[0])
-        if project_settings.configured and project_settings.TEMPLATES
-        else {"BACKEND": "obox.template.backends.jinja2.Jinja2", "APP_DIRS": True}
+    directories = [*settings.template_dirs, *(Path(app.path) / "templates" for app in apps)]
+    loader = ChoiceLoader(
+        [
+            FileSystemLoader(directories),
+            PackageLoader("obox"),
+            PackageLoader("obox.contrib.auth"),
+            PackageLoader("obox.contrib.files"),
+            PackageLoader("obox.contrib.analytics"),
+        ]
     )
-    directories = list(settings.template_dirs)
-    if definition.get("APP_DIRS", False):
-        directories.extend(str(Path(app.path) / "templates") for app in apps)
-    definition["DIRS"] = directories
-    module, _, name = definition["BACKEND"].rpartition(".")
-    return Jinja2Templates(env=getattr(import_module(module), name)(definition).env)
+    env = Environment(loader=loader, autoescape=True, extensions=["jinja2.ext.i18n"])
+    cast(Any, env).install_null_translations()
+    env.globals["base_template"] = "obox/base.html"
+    return Jinja2Templates(env=env)
 
 
 def filter_columns(builder: Any, ctx: Context, requested: Sequence[str]) -> list[dict[str, Any]]:

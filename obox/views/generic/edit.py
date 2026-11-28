@@ -21,56 +21,49 @@ from obox.core.exceptions import (
 from obox.forms import Form, JSONField
 from obox.resources import WriteAction
 from obox.views.generic._model import ModelT
-from obox.views.generic.base import ContextMixin, TemplateResponseMixin, View
+from obox.views.generic.base import TemplateResponseMixin
 from obox.views.generic.detail import SingleObjectTemplateResponseMixin
-from obox.web.http import form_input
+from obox.web.http import form_media_type
 
 
-class FormMixin(ContextMixin):
+class FormView(TemplateResponseMixin):
     initial: ClassVar[dict[str, Any]] = {}
-    form_class: type[Form[Any]] | None = None
-    schema: type[BaseModel] | None = None
-    invalid_status_code = 422
+    form_class: type[Form[Any]] = Form
     success_url: str | None = None
     prefix: str | None = None
-    request: Request
-    render_to_response: Any
-    reverse: Any
 
     def check(self) -> None:
         super().check()
-        if self.schema is not None and (
-            not isinstance(self.schema, type) or not issubclass(self.schema, BaseModel)
-        ):
-            raise ImproperlyConfigured("Define a Pydantic form schema.")
-        if self.form_class is None and self.schema is None:
-            raise ImproperlyConfigured("Define form_class or schema.")
+        if type(self).get_form is FormView.get_form:
+            self.form_class()
         if (
             not self.success_url
-            and not getattr(self, "route_names", {}).get("list")
-            and type(self).get_success_url is FormMixin.get_success_url
-            and type(self).form_valid is FormMixin.form_valid
+            and type(self).get_success_url is FormView.get_success_url
+            and type(self).form_valid is FormView.form_valid
         ):
-            raise ImproperlyConfigured("No URL to redirect to. Provide a success_url.")
-
-    def get_initial(self) -> dict[str, Any]:
-        return deepcopy(self.initial)
-
-    async def get_form_kwargs(self) -> dict[str, Any]:
-        kwargs: dict[str, Any] = {
-            "initial": self.get_initial(),
-            "prefix": self.prefix,
-        }
-        if self.request.method in {"POST", "PUT", "PATCH"}:
-            kwargs.update(await form_input(self.request))
-        if self.schema is not None:
-            kwargs["schema"] = self.schema
-        return kwargs
+            raise ImproperlyConfigured("Provide a success_url.")
 
     async def get_form(self) -> Form[Any]:
-        form = (self.form_class or Form)(**await invoke(self.get_form_kwargs))
-        await form.prepare()
-        return form
+        return await self._form()
+
+    async def _form(
+        self, *, schema: type[BaseModel] | None = None, initial: dict[str, Any] | None = None
+    ) -> Form[Any]:
+        if self.request.method == "POST":
+            if form_media_type(self.request) not in {
+                "application/x-www-form-urlencoded",
+                "multipart/form-data",
+            }:
+                raise BuilderValidationError({"__all__": ["Use form data."]})
+            data = await self.request.form()
+        else:
+            data = None
+        return self.form_class(
+            data,
+            schema=schema,
+            initial={**(initial or {}), **deepcopy(self.initial)},
+            prefix=self.prefix,
+        )
 
     def get_success_url(self) -> str:
         if not self.success_url:
@@ -83,11 +76,8 @@ class FormMixin(ContextMixin):
         return RedirectResponse(await invoke(self.get_success_url), status_code=303)
 
     async def form_invalid(self, form: Form[Any]) -> Response:
-        return cast(
-            Response,
-            self.render_to_response(
-                await invoke(self.get_context_data, form=form), status_code=self.invalid_status_code
-            ),
+        return self.render_to_response(
+            await invoke(self.get_context_data, form=form), status_code=422
         )
 
     async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -95,8 +85,6 @@ class FormMixin(ContextMixin):
             kwargs["form"] = await self.get_form()
         return cast(dict[str, Any], await invoke(super().get_context_data, **kwargs))
 
-
-class FormView(TemplateResponseMixin, FormMixin, View):
     async def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         return self.render_to_response(await invoke(self.get_context_data))
 
@@ -110,9 +98,8 @@ class FormView(TemplateResponseMixin, FormMixin, View):
 
 class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
     action: WriteAction
-    form_class: type[Form[Any]] | None = Form
     fieldsets: Sequence[tuple[str | None, dict[str, Any]]] = ()
-    template_name_suffix = "_form"
+    template_name_suffix = "form"
 
     def check(self) -> None:
         super().check()
@@ -133,10 +120,8 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
         self.object = obj = None if self.action == "create" else await self.get_object()
         if obj is None:
             await resource.check_permission("create")
-        kwargs = await self.get_form_kwargs()
         if self.action == "delete":
-            kwargs["schema"] = _DeleteInput
-            return Form(**kwargs)
+            return await self._form(schema=_DeleteInput)
         initial = {}
         for name in resource.input_schema.model_fields:
             spec = resource.specs[name]
@@ -145,8 +130,7 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
                 initial[name] = spec.serialize(getattr(obj, name))
             elif default is not None and default.is_scalar:
                 initial[name] = default.arg
-        kwargs.update(schema=resource.input_schema, initial={**initial, **kwargs["initial"]})
-        form = (self.form_class or Form)(**kwargs)
+        form = await self._form(schema=resource.input_schema, initial=initial)
         allowed = await resource.writable_fields(self.action, obj)
         relationships = cast("Mapper[ModelT]", sa.inspect(resource.model)).relationships
         for name, field in form.fields.items():
@@ -165,9 +149,8 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
         permitted = {
             form.add_prefix(name) for name, field in form.fields.items() if not field.disabled
         }
-        if (set(form.data) | set(form.files)) - permitted - {"csrf_token", "csrfmiddlewaretoken"}:
+        if form.data.keys() - permitted - {"csrfmiddlewaretoken"}:
             raise PermissionDenied("These fields cannot be written.")
-        await form.prepare()
         return form
 
     async def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
@@ -186,7 +169,8 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
             else:
                 self.object = await resource.update(self.object, data)
         except (BuilderValidationError, RuleViolation, ResourceConflict) as exc:
-            await self.restore_object()
+            if self.object is not None:
+                self.object = await resource.reload(self.object)
             errors = (
                 exc.errors if isinstance(exc, BuilderValidationError) else {"__all__": [str(exc)]}
             )
@@ -243,12 +227,4 @@ class _DeleteInput(BaseModel):
 
 class DeleteView(_RecordFormView[ModelT]):
     action = "delete"
-    template_name_suffix = "_confirm_delete"
-
-    def check(self) -> None:
-        super().check()
-        if self.success_url and any(char in self.success_url for char in "{}"):
-            raise ImproperlyConfigured("DeleteView.success_url must be static.")
-
-    async def delete(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        return await self.post(request, *args, **kwargs)
+    template_name_suffix = "confirm_delete"

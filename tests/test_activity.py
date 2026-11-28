@@ -14,6 +14,7 @@ from obox.contrib.activity.models import Event
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
+from obox.web.identity import get_principal
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from tests.runtime import build_runtime
@@ -136,8 +137,7 @@ def test_history_is_scoped_redacted_paginated_and_signed(tmp_path: Path) -> None
             assert (await client.get(path, params={"cursor": cursor + "x"})).status_code == 422
             assert (await client.get("/v0/activity/tests.entry/2/activity")).status_code == 404
             assert (await client.get(path, params={"limit": 1000})).status_code == 422
-            resolver = app.settings.principal_dependency
-            app.app.dependency_overrides[resolver] = lambda: Principal()
+            app.app.dependency_overrides[get_principal] = lambda: Principal()
             assert (await client.get(path)).status_code == 401
 
     asyncio.run(scenario())

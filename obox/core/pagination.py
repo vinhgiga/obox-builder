@@ -1,6 +1,6 @@
 """Materialized result windows independent of HTTP and templates."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
@@ -8,7 +8,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
 
-from obox.core.exceptions import ImproperlyConfigured, NotFound
+from obox.core.exceptions import NotFound
 
 T = TypeVar("T")
 
@@ -21,15 +21,6 @@ class ListResult(Generic[T]):
     has_more: bool = False
     total: int | None = None
 
-    def __post_init__(self) -> None:
-        if (
-            type(self.offset) is not int
-            or self.offset < 0
-            or (self.limit is not None and (type(self.limit) is not int or self.limit < 1))
-            or (self.total is not None and (type(self.total) is not int or self.total < 0))
-        ):
-            raise ValueError("Invalid result window or total.")
-
 
 @dataclass(frozen=True)
 class Page(Generic[T]):
@@ -37,17 +28,6 @@ class Page(Generic[T]):
     number: int
     page_size: int
     total: int
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.number) is not int
-            or self.number < 1
-            or type(self.page_size) is not int
-            or self.page_size < 1
-            or type(self.total) is not int
-            or self.total < 0
-        ):
-            raise ValueError("Invalid page number, page size or total.")
 
     @property
     def num_pages(self) -> int:
@@ -62,63 +42,35 @@ class Page(Generic[T]):
         return self.number > 1
 
     @property
-    def next_number(self) -> int | None:
-        return self.number + 1 if self.has_next else None
-
-    @property
-    def previous_number(self) -> int | None:
-        return self.number - 1 if self.has_previous else None
-
-    @property
     def start_index(self) -> int:
         return (self.number - 1) * self.page_size + 1 if self.items else 0
-
-    @property
-    def end_index(self) -> int:
-        return self.start_index + len(self.items) - 1 if self.items else 0
 
     @property
     def is_paginated(self) -> bool:
         return self.num_pages > 1
 
-    def __iter__(self) -> Iterator[T]:
-        return iter(self.items)
-
-    def __len__(self) -> int:
-        return len(self.items)
-
 
 class Paginator:
-    def __init__(self, page_size: int | None) -> None:
-        if page_size is not None and (type(page_size) is not int or page_size < 1):
-            raise ImproperlyConfigured("Choose a positive page size.")
-        self.page_size = page_size
-
     @staticmethod
-    def validate_number(number: int) -> None:
-        if type(number) is not int or number < 1:
-            raise NotFound("Invalid page.")
-
     async def paginate(
-        self,
         session: AsyncSession,
         stmt: Select[tuple[T]],
         number: int = 1,
         *,
-        key: ColumnElement[object] | None = None,
+        key: ColumnElement[object],
+        page_size: int | None,
     ) -> Page[T]:
-        self.validate_number(number)
-        if self.page_size is None:
+        if page_size is None:
             if number != 1:
                 raise NotFound("Invalid page.")
-            items = await self.rows(session, stmt)
+            items = await Paginator.rows(session, stmt, key=key)
             return Page(items, number, max(1, len(items)), len(items))
-        total = await self.count(session, stmt, key=key)
-        offset = (number - 1) * self.page_size
+        total = await Paginator.count(session, stmt, key=key)
+        offset = (number - 1) * page_size
         if number != 1 and offset >= total:
             raise NotFound("Invalid page.")
-        items = await self.rows(session, stmt, key=key, offset=offset, limit=self.page_size)
-        return Page(items, number, self.page_size, total)
+        items = await Paginator.rows(session, stmt, key=key, offset=offset, limit=page_size)
+        return Page(items, number, page_size, total)
 
     @staticmethod
     async def count(

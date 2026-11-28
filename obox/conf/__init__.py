@@ -28,16 +28,15 @@ class LazySettings:
             )
         module = import_module(name)
         self.configure(**{key: getattr(module, key) for key in dir(module) if key.isupper()})
-        self._wrapped.SETTINGS_MODULE = name
 
-    def configure(self, default_settings: Any = global_settings, **options: Any) -> None:
+    def configure(self, **options: Any) -> None:
         if self.configured:
             raise RuntimeError("Settings already configured.")
         invalid = next((key for key in options if not key.isupper()), None)
         if invalid is not None:
             raise TypeError(f"Setting {invalid!r} must be uppercase.")
         values = {
-            key: getattr(default_settings, key) for key in dir(default_settings) if key.isupper()
+            key: getattr(global_settings, key) for key in dir(global_settings) if key.isupper()
         }
         object.__setattr__(self, "_wrapped", SimpleNamespace(**{**values, **options}))
 

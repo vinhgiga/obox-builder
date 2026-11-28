@@ -201,27 +201,19 @@ def schema(
     fields: Iterable[str],
     *,
     partial: bool = False,
-    conditional: bool = False,
     base: type[BaseModel] = BaseModel,
-    aliases: Mapping[str, str] | None = None,
-    string_fields: Iterable[str] = (),
 ) -> type[BaseModel]:
     definitions: dict[str, Any] = {}
     for key in fields:
         spec = specs[key]
-        default = None if partial or conditional or not spec.required else ...
+        default = None if partial or not spec.required else ...
         annotation = (
             (datetime | None if spec.column.nullable else datetime)
-            if getattr(base, "model_config", {}).get("from_attributes")
+            if base.model_config.get("from_attributes")
             and isinstance(spec.column.type, sa.DateTime)
             else spec.annotation
         )
-        if key in string_fields:
-            annotation = str | None if spec.column.nullable else str
-        definitions[key] = (
-            annotation,
-            Field(default=default, alias=aliases[key]) if aliases and key in aliases else default,
-        )
+        definitions[key] = annotation, default
     return create_model(name, __base__=base, __config__=ConfigDict(extra="forbid"), **definitions)
 
 

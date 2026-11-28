@@ -46,6 +46,22 @@ async def api_context_dependency() -> Context:
     raise ImproperlyConfigured("Install Obox before using an API context dependency.")
 
 
+def request_context(
+    source: str, resolver: Callable[..., Any] = identify
+) -> Callable[..., AsyncIterator[Context]]:
+    async def dependency(
+        request: Request, principal: Identity = Depends(resolver)
+    ) -> AsyncIterator[Context]:
+        runtime = getattr(request.app.state, "obox", None)
+        if runtime is None:
+            raise ImproperlyConfigured("Install Obox before using an API context dependency.")
+        request.scope["user"] = principal
+        async with runtime.uow(principal=principal, source=source, request=request) as ctx:
+            yield ctx
+
+    return dependency
+
+
 @dataclass(frozen=True)
 class _APIContext:
     permissions: tuple[str, ...]
@@ -71,33 +87,14 @@ class _APIContext:
             request.app.state.obox.csrf.validate(request, principal)
         return ctx
 
-    def with_context(self, context: Callable[..., Any]) -> Callable[..., Any]:
+    def with_context(self, dependency: Callable[..., AsyncIterator[Context]]) -> Callable[..., Any]:
         async def authorized(
-            request: Request, ctx: Context = Depends(context, scope="function")
+            request: Request, ctx: Context = Depends(dependency, scope="function")
         ) -> Context:
             return await self(request, ctx)
 
         authorized.__dict__["obox_api_policy"] = self
         return authorized
-
-
-def api_principal_context(resolver: Callable[..., Any]) -> Callable[..., Any]:
-    async def context(
-        request: Request, principal: Identity = Depends(resolver)
-    ) -> AsyncIterator[Context]:
-        runtime = getattr(request.app.state, "obox", None)
-        if runtime is None:
-            raise ImproperlyConfigured("Install Obox before using an API context dependency.")
-        request.scope["user"] = principal
-        async with runtime.uow(
-            principal=principal,
-            source="api",
-            request=request,
-            trace_id=getattr(request.state, "trace_id", None),
-        ) as ctx:
-            yield ctx
-
-    return context
 
 
 def api_context(*, permission: PermissionPolicy | None = None, csrf: bool = False) -> _APIContext:
@@ -144,7 +141,7 @@ class _RoutePermission:
             if self.html:
                 from obox.middleware.csrf import check_csrf
 
-                await check_csrf(request, multipart=True)
+                await check_csrf(request)
                 request.state._obox_html_csrf = True
             else:
                 request.app.state.obox.csrf.validate(request, actor)

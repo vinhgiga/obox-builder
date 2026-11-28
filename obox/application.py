@@ -4,45 +4,33 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import Any, TypeVar
 
 from fastapi import FastAPI
 
-from obox.apps import apps, validate_app_prefix
+from obox.api import ModelApi
+from obox.apps import apps
 from obox.conf import settings
+from obox.resources import ModelResource
+from obox.views.generic import ModelViewSet
 
-if TYPE_CHECKING:
-    from obox.api import ModelApi
-    from obox.views.generic import ModelViewSet
+T = TypeVar("T")
 
 
 class Obox:
     def __init__(self, app: FastAPI) -> None:
         from obox.db.engine import close_engines
         from obox.runtime.config import RuntimeConfig
-        from obox.runtime.registration import app_registrations
         from obox.runtime.runtime import _Runtime
 
-        config = RuntimeConfig.from_settings()
-        self.app = app
-        self._runtime = runtime = _Runtime(
-            app, settings=config, defer=True, enforce_permissions=True
-        )
-        app.state._obox_adapter = self
         apps.populate(settings.INSTALLED_APPS)
-        entries = list(apps.get_app_configs())
-        for entry in entries:
-            ui_prefix = entry.ui_prefix
-            validate_app_prefix(ui_prefix, "ui_prefix")
-            runtime.add_app(entry)
-        for entry in entries:
-            factory = getattr(entry, "_service_factory", None)
-            feature = factory() if factory is not None else None
-            if feature is not None:
-                runtime.activate(feature)
-        runtime._loading_apps = False
-        runtime.finish_apps()
-        runtime.bind_templates()
+        self.app = app
+        self._runtime = _Runtime(
+            app,
+            settings=RuntimeConfig.from_settings(),
+            app_configs=apps.get_app_configs(),
+            enforce_permissions=True,
+        )
         lifespan = app.router.lifespan_context
 
         @asynccontextmanager
@@ -54,21 +42,15 @@ class Obox:
                 await close_engines()
 
         app.router.lifespan_context = managed
-        for entry in entries:
-            ui_prefix = entry.ui_prefix
-            for registration in [*app_registrations(entry), *entry._registrations]:
-                registration.mount(
-                    runtime, entry.label, view_prefix=ui_prefix, api_prefix=entry.api_prefix
-                )
 
     def register(
         self,
-        target: type[Any],
+        target: type[ModelResource[T]],
         *,
         slug: str | None = None,
-        api: bool | type[ModelApi[Any]] = True,
-        views: bool | type[ModelViewSet[Any]] = True,
+        api: type[ModelApi[T]] | None = ModelApi,
+        views: type[ModelViewSet[T]] | None = ModelViewSet,
     ) -> None:
-        from obox.runtime.registration import Registration
+        from obox.runtime.registration import mount_resource
 
-        Registration(target, slug, api, views).mount(self._runtime)
+        mount_resource(self._runtime, target, slug=slug, api=api, views=views)

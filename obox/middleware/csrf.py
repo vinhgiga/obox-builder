@@ -12,7 +12,7 @@ from fastapi.responses import Response
 
 from obox.conf import settings
 from obox.core.exceptions import PermissionDenied
-from obox.web.http import form_media_type, read_form
+from obox.web.http import form_media_type
 
 _CHARS = string.ascii_letters + string.digits
 
@@ -44,7 +44,7 @@ def get_token(request: Request) -> str:
     return mask + cipher
 
 
-async def check_csrf(request: Request, *, multipart: bool = False) -> None:
+async def check_csrf(request: Request) -> None:
     if request.method in ("GET", "HEAD", "OPTIONS", "TRACE"):
         return
     origin = request.headers.get("origin")
@@ -62,15 +62,11 @@ async def check_csrf(request: Request, *, multipart: bool = False) -> None:
     if expected is None:
         raise PermissionDenied("CSRF verification failed.")
     provided = request.headers.get("x-csrftoken", "")
-    if request.method == "POST":
-        media_type = form_media_type(request)
-        if media_type == "application/x-www-form-urlencoded":
-            data = await read_form(request)
-        elif multipart and media_type == "multipart/form-data":
-            data = await request.form()
-        else:
-            data = None
-        token = data.get("csrfmiddlewaretoken") if data is not None else None
+    if request.method == "POST" and form_media_type(request) in {
+        "application/x-www-form-urlencoded",
+        "multipart/form-data",
+    }:
+        token = (await request.form()).get("csrfmiddlewaretoken")
         if isinstance(token, str) and token:
             provided = token
     actual = _secret(provided)
@@ -91,7 +87,4 @@ def set_csrf_cookie(request: Request, response: Response) -> None:
             samesite=settings.CSRF_COOKIE_SAMESITE,
             secure=settings.CSRF_COOKIE_SECURE,
         )
-        vary = response.headers.get("Vary", "")
-        response.headers["Vary"] = ", ".join(
-            dict.fromkeys([part.strip() for part in vary.split(",") if part.strip()] + ["Cookie"])
-        )
+        response.headers.add_vary_header("Cookie")

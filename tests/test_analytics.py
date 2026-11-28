@@ -3,14 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal, localcontext
-from importlib import import_module
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 from uuid import uuid4
 
@@ -43,6 +40,7 @@ from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
 from obox.runtime.runtime import _Runtime
+from obox.web.identity import get_principal
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -186,7 +184,6 @@ async def application(
         async with engine.begin() as conn:
             await conn.execute(sa.schema.CreateSchema(namespace))
         engine = engine.execution_options(schema_translate_map={None: namespace})
-    widget_module_name = f"analytics_widgets_{uuid4().hex}"
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -224,24 +221,26 @@ async def application(
             value.filter_fields = ("distributor", "region", "amount", "occurred_on", "active")
             bound.append(value)
         widgets = tuple(bound)
-        widget_module = ModuleType(widget_module_name)
-        for widget in widgets:
-            setattr(widget_module, widget.name, widget)
-        sys.modules[widget_module_name] = widget_module
         templates = path / "templates" / "admin"
         templates.mkdir(parents=True, exist_ok=True)
         source = (
             "{% extends base_template %}{% block content %}"
-            + "".join(
-                f"{{{{ component('{widget_module_name}.{widget.name}') }}}}" for widget in widgets
-            )
+            + "".join(f"{{{{ components.{widget.name} }}}}" for widget in widgets)
             + "{% endblock %}"
         )
         (templates / "report.html").write_text(source)
-        config = AppConfig("obox", import_module("obox"))
+        config = AppConfig("obox")
         config.label = "admin"
+        config.ui_prefix = "/admin/admin"
         config.components = widgets
-        config.routes = (Route("/report", "admin/report.html", title="Sales <report>"),)
+        config.routes = (
+            Route(
+                "/report",
+                "admin/report.html",
+                title="Sales <report>",
+                components=tuple(str(widget.name) for widget in widgets),
+            ),
+        )
         settings = RuntimeConfig(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: STAFF,
@@ -286,7 +285,6 @@ async def application(
             ) as client:
                 yield (app, client, policy)
     finally:
-        sys.modules.pop(widget_module_name, None)
         if namespace:
             async with engine.begin() as conn:
                 await conn.execute(sa.schema.DropSchema(namespace, cascade=True))
@@ -446,7 +444,7 @@ def test_http_page_data_records_and_permissions(tmp_path: Path) -> None:
             assert localized_data.status_code == 200, localized_data.text
             assert localized_data.headers["content-language"] == "vi"
             for file in ("analytics.js", "analytics.css", "chart.umd.js", "http.js"):
-                assert (await client.get("/admin/_components/static/" + file)).status_code == 200
+                assert (await client.get("/_components/static/" + file)).status_code == 200
             response = await client.get("/admin/admin/_components/pivot/data")
             assert response.status_code == 200, response.text
             assert response.headers["cache-control"] == "private, no-store"
@@ -483,9 +481,7 @@ def test_http_page_data_records_and_permissions(tmp_path: Path) -> None:
             policy.granted, policy.hidden = (True, True)
             assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 403
             policy.hidden = False
-            dependency = app.settings.principal_dependency
-            assert dependency is not None
-            app.app.dependency_overrides[dependency] = lambda: Principal()
+            app.app.dependency_overrides[get_principal] = lambda: Principal()
             assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 401
 
     asyncio.run(scenario())
@@ -664,16 +660,14 @@ def test_datetime_keys_account_and_api_field_scope(tmp_path: Path) -> None:
             )
             assert records.status_code == 200, records.text
             assert "SECRET" not in records.text
-            dependency = app.settings.principal_dependency
-            assert dependency is not None
-            app.app.dependency_overrides[dependency] = lambda: Principal(
+            app.app.dependency_overrides[get_principal] = lambda: Principal(
                 id=2, is_authenticated=True, is_superuser=True
             )
             assert (await client.get("/admin/admin/_components/pivot/data")).json()["total"] == [
                 "999.00"
             ]
             policy.hidden = True
-            app.app.dependency_overrides[dependency] = lambda: ScopedIdentity(
+            app.app.dependency_overrides[get_principal] = lambda: ScopedIdentity(
                 STAFF, frozenset({"admin.sales.list"})
             )
             assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 403

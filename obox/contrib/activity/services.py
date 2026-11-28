@@ -13,13 +13,13 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
-from obox.components.query import invalid
 from obox.contrib.activity.models import Comment, Event
 from obox.contrib.activity.schemas import CommentRead
 from obox.core.async_utils import invoke
 from obox.core.exceptions import NotFound, PermissionDenied
 from obox.runtime.context import Context
 from obox.web.conditional import check_match
+from obox.web.query import invalid
 
 if TYPE_CHECKING:
     from obox.contrib.activity.apps import Activity

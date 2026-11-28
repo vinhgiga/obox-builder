@@ -86,9 +86,7 @@ async def execute(
     masks = []
     for index, series in enumerate(chart.series):
         if series.where and series.where.children:
-            condition = filter_tree(
-                builder, readable, series.where, ctx.session.get_bind().dialect.name
-            )
+            condition = filter_tree(builder, readable, series.where)
             if condition is None:
                 condition = sa.true()
             masks.append(sa.case((condition, 1)).label(f"_series_{index}"))
@@ -389,9 +387,7 @@ async def records(
     if series is None:
         raise BuilderValidationError({"selector": ["Unknown chart series."]})
     if series.where is not None:
-        condition = filter_tree(
-            builder, readable, series.where, ctx.session.get_bind().dialect.name
-        )
+        condition = filter_tree(builder, readable, series.where)
         if condition is not None:
             selected = selected.where(condition)
     fields = {"record": builder.pk_name} if chart.raw else {"x": chart.dimension.field}

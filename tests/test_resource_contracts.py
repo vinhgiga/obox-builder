@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any, cast
 
 import httpx
@@ -22,12 +21,12 @@ from obox.core.exceptions import (
     ResourceConflict,
     RuleViolation,
 )
-from obox.core.principal import Principal
+from obox.core.principal import Identity, Principal
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.runtime import _Runtime
-from obox.services import BaseService
 from obox.views.generic import CreateView, DetailView, GridView, View
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
     DeclarativeBase,
     InstrumentedAttribute,
@@ -75,7 +74,10 @@ class EntryInput(BaseModel):
         return self
 
 
-class EntryService(BaseService):
+class EntryService:
+    def __init__(self, session: AsyncSession, principal: Identity) -> None:
+        self.session, self.principal = session, principal
+
     async def create(self, data: dict[str, Any]) -> Entry:
         entry = Entry(**data, owner_id=self.principal.id)
         self.session.add(entry)
@@ -99,13 +101,12 @@ class Entries(ModelResource[Entry]):
     fields = ("id", "name", "amount", "owner_id", "payload")
     ordering: Sequence[str | ColumnElement[Any] | InstrumentedAttribute[Any]] = ("name",)
     load_options = (selectinload(Entry.children),)
-    service_class = EntryService
 
     def get_queryset(self) -> sa.Select[tuple[Entry]]:
         return super().get_queryset().where(Entry.owner_id == self.principal.id)
 
     async def perform_create(self, data: dict[str, Any]) -> Entry:
-        return await cast(EntryService, self.service).create(data)
+        return await EntryService(self._session(), self.principal).create(data)
 
 
 def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None:
@@ -134,10 +135,6 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
         actions = ("list", "retrieve")
         default_limit = 1
         max_limit = 2
-        tags = ("entries",)
-        name_prefix = "entries"
-        principal_dependency = staticmethod(principal)
-        error_status = MappingProxyType({PermissionDenied: 404})
 
     async def scenario() -> None:
         template = tmp_path / "listing" / "resource_entries_grid.html"
@@ -201,11 +198,14 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
                     await client.get("/entries/missing")
                 ).text
                 denied = await client.get("/api/entries/restricted")
-                assert denied.status_code == 404
+                assert denied.status_code == 403
                 assert denied.json()["code"] == "permission_denied"
                 assert (await client.post("/api/entries", json={"name": "new"})).status_code == 405
                 assert (await client.delete("/api/entries/alpha")).status_code == 405
-                assert str(app.url_path_for("entries-retrieve", id="alpha")) == "/api/entries/alpha"
+                assert (
+                    str(app.url_path_for("obox:api:/api/entries:retrieve", id="alpha"))
+                    == "/api/entries/alpha"
+                )
                 paths = app.openapi()["paths"]
                 assert set(paths["/api/entries"]) == {"get"}
                 listing = paths["/api/entries"]["get"]
@@ -241,27 +241,33 @@ def test_resource_scope_unique_pagination_and_eager_loading(tmp_path: Path, page
             async with sessions.begin() as session:
                 resource = Entries(session, Principal(id=1))
                 assert isinstance(resource, ModelResource)
-                assert resource.service is resource.service
-                assert resource.bind(session, Principal(id=2)).service.principal.id == 2
-                query = sa.select(Entry).join(Child).order_by(Entry.name)
-                page = await resource.paginate(1, page_size=page_size, queryset=query)
-                assert page.total == 2
-                assert len(page) == page_size
-                assert (page.start_index, page.end_index) == (1, page_size)
-                assert page.next_number == (2 if page_size == 1 else None)
-                assert page.previous_number is None
-                assert page.is_paginated == (page_size == 1)
-                assert len({entry.id for entry in page}) == page_size
-                window = await resource.list(
-                    queryset=sa.select(Entry), limit=1, offset=1, include_total=True
+                assert resource.bind(session, Principal(id=2)).principal.id == 2
+
+                class JoinedEntries(Entries):
+                    def get_queryset(self) -> Any:
+                        return super().get_queryset().join(Child).order_by(Entry.name)
+
+                page = await JoinedEntries(session, Principal(id=1)).paginate(
+                    1, page_size=page_size
                 )
+                assert page.total == 2
+                assert len(page.items) == page_size
+                assert page.start_index == 1
+                assert page.has_next == (page_size == 1)
+                assert not page.has_previous
+                assert page.is_paginated == (page_size == 1)
+                assert len({entry.id for entry in page.items}) == page_size
+                window = await resource.list(limit=1, offset=1, include_total=True)
                 assert window.total == 2
                 assert [entry.name for entry in window.items] == ["b"]
                 assert not window.has_more
+
+                class EmptyEntries(Entries):
+                    def get_queryset(self) -> Any:
+                        return super().get_queryset().where(Entry.name == "absent")
+
                 assert (
-                    await resource.paginate(
-                        1, page_size=1, queryset=sa.select(Entry).where(Entry.name == "absent")
-                    )
+                    await EmptyEntries(session, Principal(id=1)).paginate(page_size=1)
                 ).total == 0
                 with pytest.raises(NotFound):
                     await resource.paginate(3, page_size=1)
@@ -450,13 +456,13 @@ def test_write_schema_defaults_and_invalid_configuration(tmp_path: Path) -> None
             assert entry.amount == 4
             with pytest.raises(PermissionDenied, match="Fields cannot be written"):
                 await resource.update(entry, {"name": "denied"})
-        for options in ({"ordering": "name"}, {"page_size": 0}, {"service_class": object}):
+        for options in ({"ordering": "name"}, {"page_size": 0}):
             broken = cast(
                 type[ModelResource[Entry]],
                 type("Broken", (ModelResource,), {"model": Entry, **options}),
             )
             with pytest.raises(ImproperlyConfigured):
-                broken.check()
+                broken()
 
     asyncio.run(scenario())
 

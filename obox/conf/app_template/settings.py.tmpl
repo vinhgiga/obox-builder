@@ -11,20 +11,14 @@ SECRET_KEY = os.getenv(
     "OBOX_SECRET_KEY",
     "__SECRET_KEY__",
 )
-INSTALLED_APPS = ["obox.contrib.auth"]
+INSTALLED_APPS = ["obox.contrib.auth.apps.AuthConfig"]
 DATABASES = {
     "default": {
         "ENGINE": "obox.db.backends.sqlite3",
         "NAME": os.getenv("OBOX_DATABASE_NAME", str(BASE_DIR / "db.sqlite3")),
     }
 }
-TEMPLATES = [
-    {
-        "BACKEND": "obox.template.backends.jinja2.Jinja2",
-        "DIRS": [BASE_DIR / "templates"],
-        "APP_DIRS": True,
-    }
-]
+TEMPLATE_DIRS = [BASE_DIR / "templates"]
 TIME_ZONE = "UTC"
 USE_TZ = True
 AUTH_PASSWORD_VALIDATORS = [
