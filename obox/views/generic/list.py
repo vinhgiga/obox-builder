@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from csv import QUOTE_ALL, writer
-from datetime import UTC
+from datetime import UTC, date, datetime, time
 from io import StringIO
 from typing import Any, Literal
 from unicodedata import normalize
@@ -29,7 +29,8 @@ from obox.views.generic._model import (
     field_options,
 )
 from obox.views.generic._query import ViewConfig
-from obox.web.i18n import language_url
+from obox.web.dates import format_temporal_value
+from obox.web.i18n import language_url, resolve_language
 from obox.web.query import parameters
 
 
@@ -96,6 +97,9 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     ) -> list[dict[str, Any]]:
         rows = []
         previous: tuple[Any, ...] = ()
+        zone = ZoneInfo(settings.TIME_ZONE) if settings.configured else UTC
+        use_tz = settings.USE_TZ if settings.configured else True
+        language = resolve_language(self.request)
         for obj in page.items:
             url = None
             if "detail" in self.route_names and self.has_model_permission(resource.model, "view"):
@@ -116,19 +120,30 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             for index, name in enumerate(groups, 1):
                 prefix = keys[:index]
                 if prefix != previous[:index]:
+                    value = keys[index - 1]
+                    if isinstance(value, (date, datetime, time)):
+                        value = format_temporal_value(value, language, zone, use_tz=use_tz)
+                    else:
+                        value = resource.specs[name].serialize(value)
                     headers.append(
                         {
                             "depth": index,
                             "count": counts.get(prefix, 1),
                             "label": name.replace("_", " ").capitalize(),
-                            "value": resource.specs[name].serialize(keys[index - 1]),
+                            "value": value,
                         }
                     )
             previous = keys
+            values = []
+            for name in columns:
+                value = self.display_value(obj, name)
+                if isinstance(value, (date, datetime, time)):
+                    value = format_temporal_value(value, language, zone, use_tz=use_tz)
+                values.append(value)
             rows.append(
                 {
                     "pk": getattr(obj, resource.pk_name),
-                    "values": [self.display_value(obj, name) for name in columns],
+                    "values": values,
                     "url": url,
                     "groups": headers,
                 }
@@ -142,7 +157,10 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         return field_options(resource)
 
     def display_value(self, obj: ModelT, name: str) -> Any:
-        return self.bound_resource().specs[name].serialize(getattr(obj, name))
+        value = getattr(obj, name)
+        if isinstance(value, (date, datetime, time)):
+            return value
+        return self.bound_resource().specs[name].serialize(value)
 
     async def _csv(
         self, resource: ModelResource[ModelT], state: CollectionQuery, columns: Sequence[Column]

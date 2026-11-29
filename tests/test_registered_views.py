@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from datetime import UTC, date, datetime, time
 from typing import Any, ClassVar
 
 import httpx
@@ -21,9 +22,10 @@ from obox.views.generic import (
     UpdateView,
     ViewConfig,
 )
+from sqlalchemy.orm import Mapped, mapped_column
 
 from tests.runtime import resource_for
-from tests.test_forms_integration import Item, ItemForm, ItemResource, configured
+from tests.test_forms_integration import Base, Item, ItemForm, ItemResource, configured
 
 
 class Actors:
@@ -499,5 +501,57 @@ def test_grid_displays_default_queryset_order() -> None:
                 assert re.search(r'<option value="price"\s+selected>', ordering[0])
                 assert re.search(r'<option value="-"\s+selected>Descending', ordering[0])
                 assert 'value="name" selected' not in ordering[0]
+
+    asyncio.run(scenario())
+
+
+def test_grid_formats_date_and_datetime_columns() -> None:
+    class DatedRecord(Base):
+        __tablename__ = "v01_registered_view_dated_records"
+
+        id: Mapped[int] = mapped_column(primary_key=True)
+        day: Mapped[date] = mapped_column(sa.Date())
+        updated: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+        starts_at: Mapped[time] = mapped_column(sa.Time())
+
+    class DatedResource(ModelResource[DatedRecord]):
+        model = DatedRecord
+
+    class DatedGrid(GridView[DatedRecord]):
+        fields = ["day", "updated", "starts_at"]
+
+    class DatedViews(ModelViewSet[DatedRecord]):
+        resource = DatedResource
+        list_view = DatedGrid
+
+    async def scenario() -> None:
+        async with configured():
+            settings.TIME_ZONE = "UTC"
+            async with session_scope() as session:
+                session.add(
+                    DatedRecord(
+                        day=date(2022, 3, 16),
+                        updated=datetime(2022, 3, 16, 22, 26, 52, 370895, tzinfo=UTC),
+                        starts_at=time(13, 5, 59),
+                    )
+                )
+            app = FastAPI(openapi_url=None)
+            app.add_middleware(
+                Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
+            )
+            Obox(app).register(DatedResource, slug="dated-records", views=DatedViews)
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                page = await client.get("/admin/dated-records")
+                assert page.status_code == 200
+                assert "Mar 16, 2022" in page.text
+                assert "Mar 16, 2022 22:26" in page.text
+                assert "13:05" in page.text
+                assert ".370895" not in page.text
+                assert "+00:00" not in page.text
 
     asyncio.run(scenario())
