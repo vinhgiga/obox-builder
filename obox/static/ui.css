@@ -1111,6 +1111,11 @@ button.filter-add:disabled {
   text-transform: none;
   background: var(--tblr-bg-surface);
 }
+.table.record-grid th.numeric-cell,
+.table.record-grid td.numeric-cell {
+  font-family: monospace;
+  text-align: right;
+}
 .table.record-grid th:nth-child(2),
 .table.record-grid td:nth-child(2) {
   width: 6rem;

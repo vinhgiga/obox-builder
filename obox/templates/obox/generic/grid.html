@@ -190,6 +190,7 @@
                 <th scope="col" class="row-number"><span aria-hidden="true">#</span></th>
                 {% for field in columns %}
                   <th scope="col"
+                      {% if field.kind == "number" %} class="numeric-cell"{% endif %}
                       {% if sorted_column and sorted_column.field == field.name %} aria-sort="{{ 'descending' if sorted_column.descending else 'ascending' }}" {% endif %}>
                     <span class="field-type-icon" aria-hidden="true">{{ {"number": "#", "choice": "⊙", "boolean": "⊙", "date": "▦", "datetime": "▦", "time": "▦"}.get(field.kind, "≡") }}</span>
                     {{ field.label }}
@@ -224,7 +225,7 @@
                   <td class="row-number"><span class="row-index">{{ number }}</span></td>
                   {% for field in columns %}
                     {% set value = row["values"][loop.index0] %}
-                    <td>
+                    <td{% if field.kind == "number" %} class="numeric-cell"{% endif %}>
                       <div class="cell-value">
                         {% if field.kind == "choice" and value is not none %}
                           <span class="badge bg-azure-lt">{{ value.value|default(value) }}</span>

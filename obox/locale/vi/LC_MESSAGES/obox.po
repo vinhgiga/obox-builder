@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 11:48+0700\n"
+"POT-Creation-Date: 2026-11-29 18:55+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -502,7 +502,7 @@ msgstr "Chưa có ảnh"
 msgid "No records."
 msgstr "Không có bản ghi."
 
-#: obox/templates/obox/generic/grid.html:262
+#: obox/templates/obox/generic/grid.html:263
 msgid "Download CSV"
 msgstr "Tải CSV"
 

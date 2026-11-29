@@ -189,7 +189,9 @@ def test_view_only_actor_sees_readonly_values_and_cannot_change() -> None:
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
-                assert (await client.get("/admin/item")).status_code == 200
+                listing = await client.get("/admin/item")
+                assert listing.status_code == 200
+                assert listing.text.count('class="numeric-cell"') == 6
                 assert (await client.get("/admin/item/1")).status_code == 403
                 denied = await client.post(
                     "/admin/item/1/edit",
