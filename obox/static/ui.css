@@ -1075,6 +1075,7 @@ button.filter-add:disabled {
   flex: 1 1 0%;
   min-height: 0;
   overflow: auto;
+  padding-bottom: 4rem;
 }
 .record-grid {
   width: max-content;
@@ -1149,21 +1150,26 @@ button.filter-add:disabled {
 }
 .record-grid .row-number {
   position: relative;
-  width: 3rem;
+  width: max-content;
   min-width: 3rem;
+  font-size: 0.625rem;
   color: var(--tblr-secondary);
   text-align: center;
   vertical-align: middle;
 }
 .table.record-grid th.row-number,
 .table.record-grid td.row-number {
-  width: 3rem;
+  width: max-content;
   min-width: 3rem;
-  max-width: 3rem;
+  max-width: none;
+}
+.table.record-grid td.row-number {
+  overflow: visible;
+  text-overflow: clip;
 }
 .grid-add {
   position: absolute;
-  bottom: 0;
+  bottom: calc(100% + 0.75rem);
   left: 0.75rem;
   z-index: 20;
   display: inline-flex;
@@ -1197,6 +1203,7 @@ button.filter-add:disabled {
   height: 1rem;
 }
 .grid-footer {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   align-items: center;

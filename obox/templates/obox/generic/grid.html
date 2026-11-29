@@ -251,13 +251,13 @@
           </table>
         </div>
       {% endif %}
-      {% if add_url %}
-        <a class="grid-add" href="{{ add_url }}">
-          <span class="grid-add-icon" aria-hidden="true">＋</span>
-          <span>{% block add_label %}Add {{ title }}{% endblock %}</span>
-        </a>
-      {% endif %}
       <footer class="grid-footer">
+        {% if add_url %}
+          <a class="grid-add" href="{{ add_url }}">
+            <span class="grid-add-icon" aria-hidden="true">＋</span>
+            <span>{% block add_label %}Add {{ title }}{% endblock %}</span>
+          </a>
+        {% endif %}
         <span>{{ total }} {{ "record" if total == 1 else "records" }}</span>
         {% if export_url %}<a href="{{ export_url }}">{% trans %}Download CSV{% endtrans %}</a>{% endif %}
         <div class="grid-pagination">
