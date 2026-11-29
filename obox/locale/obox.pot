@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 19:43+0700\n"
+"POT-Creation-Date: 2026-11-29 20:27+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -540,32 +540,32 @@ msgstr ""
 msgid "Maximum"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:20
+#: obox/templates/obox/generic/grid.html:21
 msgid "Toggle views"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:35
+#: obox/templates/obox/generic/grid.html:36
 msgid "Download CSV"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:37
+#: obox/templates/obox/generic/grid.html:38
 msgid "No actions configured."
 msgstr ""
 
 #: obox/templates/obox/generic/grid.html:185
-#: obox/templates/obox/generic/grid.html:187
+#: obox/templates/obox/generic/grid.html:186
 msgid "Views"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:203
+#: obox/templates/obox/generic/grid.html:202
 msgid "No image"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:216
+#: obox/templates/obox/generic/grid.html:215
 msgid "No records."
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:342
+#: obox/templates/obox/generic/grid.html:341
 msgid "Scroll records horizontally"
 msgstr ""
 

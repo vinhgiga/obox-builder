@@ -344,6 +344,19 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 assert (await client.get("/admin/inventory/1/history")).status_code == 404
                 first = await client.get(path)
                 assert first.status_code == 200
+                assert 'aria-expanded="true"' in first.text
+                assert re.search(
+                    r'<div class="grid-toolbar">\s*<div class="grid-toolbar-start">'
+                    r"\s*<button[^>]*data-view-sidebar-toggle.*?</button>"
+                    r'\s*<details class="grid-view-menu">',
+                    first.text,
+                    re.DOTALL,
+                )
+                assert first.text.count("data-view-sidebar-toggle") == 1
+                sidebar = re.search(r'<aside class="grid-view-sidebar"[^>]*>', first.text)
+                assert sidebar is not None
+                assert " hidden" not in sidebar[0]
+                assert 'class="grid-view-sidebar-item"' in first.text
                 assert first.text.index(">beta<") < first.text.index(">alpha<")
                 assert "alpine" not in first.text
                 assert 'class="group-count">2 records' in first.text

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 19:07+0700\n"
+"POT-Creation-Date: 2026-11-29 20:27+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -541,33 +541,33 @@ msgstr "Nhỏ nhất"
 msgid "Maximum"
 msgstr "Lớn nhất"
 
-#: obox/templates/obox/generic/grid.html:20
+#: obox/templates/obox/generic/grid.html:21
 msgid "Toggle views"
 msgstr "Ẩn/hiện danh sách chế độ xem"
 
-#: obox/templates/obox/generic/grid.html:35
+#: obox/templates/obox/generic/grid.html:36
 msgid "Download CSV"
 msgstr "Tải CSV"
 
-#: obox/templates/obox/generic/grid.html:37
+#: obox/templates/obox/generic/grid.html:38
 msgid "No actions configured."
 msgstr "Chưa có thao tác nào được cấu hình."
 
 #: obox/templates/obox/generic/grid.html:185
-#: obox/templates/obox/generic/grid.html:187
+#: obox/templates/obox/generic/grid.html:186
 msgid "Views"
 msgstr "Chế độ xem"
 
-#: obox/templates/obox/generic/grid.html:203
+#: obox/templates/obox/generic/grid.html:202
 msgid "No image"
 msgstr "Chưa có ảnh"
 
-#: obox/templates/obox/generic/grid.html:216
+#: obox/templates/obox/generic/grid.html:215
 #, fuzzy
 msgid "No records."
 msgstr "Không có bản ghi."
 
-#: obox/templates/obox/generic/grid.html:342
+#: obox/templates/obox/generic/grid.html:341
 msgid "Scroll records horizontally"
 msgstr ""
 
