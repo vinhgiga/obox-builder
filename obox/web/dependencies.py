@@ -121,18 +121,25 @@ def iter_api_contexts(
 @dataclass(frozen=True)
 class _RoutePermission:
     public: ClassVar[bool] = False
-    permission: str
+    permission: str | None
     html: bool
     csrf: bool = True
 
     @property
+    def authenticated(self) -> bool:
+        return self.permission is None
+
+    @property
     def permissions(self) -> tuple[str, ...]:
-        return (self.permission,)
+        return () if self.permission is None else (self.permission,)
 
     async def __call__(self, request: Request, actor: Any = Depends(identify)) -> Identity:
         if self.html:
             request.state.obox_html_permission = True
-        _require_permission(actor, self.permissions)
+        if self.authenticated:
+            _require_authenticated(actor)
+        else:
+            _require_permission(actor, self.permissions)
         if (
             self.csrf
             and request.method not in {"GET", "HEAD", "OPTIONS", "TRACE"}
@@ -155,11 +162,20 @@ def permission_required(permission: str, *, html: bool = False) -> _RoutePermiss
     return _RoutePermission(permission, html)
 
 
-def _require_permission(actor: Any, permissions: tuple[str, ...]) -> None:
+def login_required(*, html: bool = False) -> _RoutePermission:
+    """Require an active authenticated identity on a native FastAPI route."""
+    return _RoutePermission(None, html)
+
+
+def _require_authenticated(actor: Any) -> None:
     if (
         getattr(actor, "is_authenticated", False) is not True
         or getattr(actor, "is_active", False) is not True
     ):
         raise NotAuthenticated("Authentication is required.")
+
+
+def _require_permission(actor: Any, permissions: tuple[str, ...]) -> None:
+    _require_authenticated(actor)
     if not all(has_permission(actor, permission) for permission in permissions):
         raise PermissionDenied("This operation is not permitted.")

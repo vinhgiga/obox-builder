@@ -1,15 +1,24 @@
 import os
 
 from fastapi import Depends, FastAPI
-from fastapi.responses import RedirectResponse
-from obox import Obox, permission_required
+from obox import Obox, login_required
 from obox.conf import settings
+from obox.views import HomeView
 
 os.environ.setdefault("OBOX_SETTINGS_MODULE", "settings")
 app = FastAPI(title=settings.PROJECT_NAME, debug=settings.DEBUG, openapi_url=None)
+
+
+frontend = settings.BASE_DIR / "dist"
+if frontend.is_dir():
+    app.frontend("/", directory=frontend)
+else:
+    app.add_api_route(
+        "/",
+        HomeView.as_view(),
+        methods=["GET"],
+        dependencies=[Depends(login_required(html=True))],
+        include_in_schema=False,
+    )
+
 obox = Obox(app)
-
-
-@app.get("/", include_in_schema=False, dependencies=[Depends(permission_required("site.view_home", html=True))])
-def index() -> RedirectResponse:
-    return RedirectResponse("/auth/profile", status_code=303)

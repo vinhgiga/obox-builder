@@ -79,7 +79,9 @@ async def run():
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            assert (await client.get("/")).status_code == 303
+            home = await client.get("/")
+            assert home.status_code == 303
+            assert home.headers["location"].startswith("/auth/login")
             assert (await client.get("/admin/")).status_code == 404
             assert (await client.get("/auth/login", follow_redirects=True)).status_code == 200
             assert (await client.get("/openapi.json")).status_code == 404
@@ -93,6 +95,38 @@ asyncio.run(run())
             "OBOX_SETTINGS_MODULE": "settings",
             "OBOX_SUPERUSER_PASSWORD": "generated-test-account-value",
         },
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_generated_project_serves_frontend_when_dist_exists(tmp_path: Path) -> None:
+    project = startproject("example", tmp_path)
+    frontend = project / "dist"
+    frontend.mkdir()
+    (frontend / "index.html").write_text("<main>Frontend</main>")
+    (frontend / "asset.txt").write_text("asset")
+    script = """
+import asyncio
+import httpx
+from main import app
+async def run():
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            page = await client.get("/")
+            assert page.status_code == 200
+            assert "Frontend" in page.text
+            asset = await client.get("/asset.txt")
+            assert asset.status_code == 200
+            assert asset.text == "asset"
+asyncio.run(run())
+"""
+    subprocess.run(  # noqa: S603 - generated project in isolated test directory
+        [sys.executable, "-c", script],
+        cwd=project,
+        env={**os.environ, "OBOX_SETTINGS_MODULE": "settings"},
         check=True,
         capture_output=True,
         text=True,

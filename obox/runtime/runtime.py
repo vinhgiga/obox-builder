@@ -418,7 +418,10 @@ class _Runtime:
             policies = tuple(iter_api_contexts((route,)))
             if any(policy.public for policy in policies) and methods - READ_METHODS:
                 raise ImproperlyConfigured("PUBLIC is only supported on GET and HEAD routes.")
-            if not methods or not any(policy.public or policy.permissions for policy in policies):
+            if not methods or not any(
+                policy.public or policy.permissions or getattr(policy, "authenticated", False)
+                for policy in policies
+            ):
                 raise ImproperlyConfigured(
                     f"Missing route permission: {', '.join(sorted(methods))} {route.path}."
                 )

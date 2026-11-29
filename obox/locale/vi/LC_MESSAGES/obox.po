@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-28 18:43+0700\n"
+"POT-Creation-Date: 2026-11-29 09:35+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -480,6 +480,10 @@ msgstr "Tìm tab"
 #: obox/templates/obox/base.html:120
 msgid "No tabs match your search."
 msgstr "Không tìm thấy tab phù hợp."
+
+#: obox/templates/obox/home.html:3
+msgid "Welcome to your workspace."
+msgstr "Chào mừng bạn đến với không gian làm việc."
 
 #: obox/templates/obox/index.html:11
 msgid "No applications available."

@@ -6,14 +6,16 @@ import httpx
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request, UploadFile
 from fastapi.responses import HTMLResponse
-from obox import Obox, forms, permission_required
+from obox import Obox, forms, login_required, permission_required
 from obox.core.principal import Principal
 from obox.runtime.runtime import _Runtime
+from obox.views import HomeView
 from obox.views.generic import (
     CreateView,
     DeleteView,
     FormView,
     GridView,
+    IndexView,
     UpdateView,
     View,
 )
@@ -22,6 +24,48 @@ from pydantic import BaseModel, Field, field_validator
 from tests.runtime import resource_for
 from tests.test_forms_integration import Item, ItemForm, configured
 from tests.test_registered_views import Actors
+
+
+def test_home_view_is_distinct_from_index_view() -> None:
+    async def scenario() -> None:
+        async with configured():
+            app = FastAPI(openapi_url=None)
+            app.add_middleware(
+                Actors,
+                actor=Principal(id=1, is_authenticated=True, is_active=True),
+            )
+            app.add_api_route(
+                "/",
+                HomeView.as_view(),
+                methods=["GET"],
+                dependencies=[Depends(login_required(html=True))],
+                include_in_schema=False,
+            )
+            app.add_api_route(
+                "/index",
+                IndexView.as_view(),
+                methods=["GET"],
+                dependencies=[Depends(login_required(html=True))],
+                include_in_schema=False,
+            )
+            Obox(app)
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                response = await client.get("/")
+                assert response.status_code == 200
+                assert "<title>Home" in response.text
+                assert "Welcome to your workspace." in response.text
+
+                index = await client.get("/index")
+                assert index.status_code == 200
+                assert "<title>Applications" in index.text
+                assert "No applications available." in index.text
+
+    asyncio.run(scenario())
 
 
 def test_typed_form_view_renders_errors_and_reads_validated_attributes() -> None:

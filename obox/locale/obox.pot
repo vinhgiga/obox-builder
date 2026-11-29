@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-28 18:43+0700\n"
+"POT-Creation-Date: 2026-11-29 09:35+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -478,6 +478,10 @@ msgstr ""
 
 #: obox/templates/obox/base.html:120
 msgid "No tabs match your search."
+msgstr ""
+
+#: obox/templates/obox/home.html:3
+msgid "Welcome to your workspace."
 msgstr ""
 
 #: obox/templates/obox/index.html:11
