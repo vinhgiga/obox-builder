@@ -343,6 +343,26 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 assert first.text.index(">beta<") < first.text.index(">alpha<")
                 assert "alpine" not in first.text
                 assert 'class="group-count">2 records' in first.text
+                sort_form = re.search(
+                    r'<form[^>]*data-order-query="ordering".*?</form>', first.text, re.DOTALL
+                )
+                assert sort_form is not None
+                assert re.search(r'<option value="name"\s+selected>', sort_form[0])
+                assert re.search(r'<option value="-"\s+selected>Descending', sort_form[0])
+                group_form = re.search(
+                    r'<form[^>]*data-order-query="group".*?</form>', first.text, re.DOTALL
+                )
+                assert group_form is not None
+                assert re.search(r'<option value="quantity"\s+selected>', group_form[0])
+                config = re.search(
+                    r'<script type="application/json"\s+data-list-config>(.*?)</script>',
+                    first.text,
+                    re.DOTALL,
+                )
+                assert config is not None
+                assert json.loads(config[1])["filter"]["children"] == [
+                    {"field": "quantity", "op": "is", "value": 1}
+                ]
                 ungrouped = await client.get(
                     path, params={"filter": "", "ordering": "name", "group": ""}
                 )
@@ -382,5 +402,102 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                     await client.get(path, params={"filter": "", "q": "private"})
                 ).status_code == 200
                 assert "private" not in (await client.get(path, params={"filter": ""})).text
+
+    asyncio.run(scenario())
+
+
+def test_grid_displays_default_resource_order() -> None:
+    class OrderedItems(ModelResource[Item]):
+        model = Item
+        ordering_fields = ["name"]
+        ordering = [Item.name.desc()]
+
+    class ItemList(GridView[Item]):
+        fields = ["name"]
+
+    class ItemViews(ModelViewSet[Item]):
+        resource = OrderedItems
+        list_view = ItemList
+
+    async def scenario() -> None:
+        async with configured():
+            async with session_scope() as session:
+                resource = ItemResource(session, ANONYMOUS)
+                await resource.create({"name": "alpha", "price": "3"})
+                await resource.create({"name": "beta", "price": "1"})
+            app = FastAPI(openapi_url=None)
+            app.add_middleware(
+                Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
+            )
+            Obox(app).register(OrderedItems, slug="ordered-items", views=ItemViews)
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                page = await client.get("/admin/ordered-items")
+                assert page.status_code == 200
+                assert page.text.index(">beta<") < page.text.index(">alpha<")
+                ordering = re.search(
+                    r'<form[^>]*data-order-query="ordering".*?</form>', page.text, re.DOTALL
+                )
+                assert ordering is not None
+                assert re.search(r'<option value="name"\s+selected>Name</option>', ordering[0])
+                assert re.search(r'<option value="-"\s+selected>Descending</option>', ordering[0])
+                cleared = await client.get("/admin/ordered-items", params={"ordering": ""})
+                ordering = re.search(
+                    r'<form[^>]*data-order-query="ordering".*?</form>', cleared.text, re.DOTALL
+                )
+                assert ordering is not None
+                assert 'value="name" selected' not in ordering[0]
+
+    asyncio.run(scenario())
+
+
+def test_grid_displays_default_queryset_order() -> None:
+    class OrderedItems(ModelResource[Item]):
+        model = Item
+        fields = ["name", "price"]
+        ordering_fields = ["name", "price"]
+        ordering = ["name"]
+
+        def get_queryset(self) -> sa.Select[tuple[Item]]:
+            return super().get_queryset().order_by(Item.price.desc())
+
+    class ItemList(GridView[Item]):
+        fields = ["name"]
+
+    class ItemViews(ModelViewSet[Item]):
+        resource = OrderedItems
+        list_view = ItemList
+
+    async def scenario() -> None:
+        async with configured():
+            async with session_scope() as session:
+                resource = ItemResource(session, ANONYMOUS)
+                await resource.create({"name": "alpha", "price": "3"})
+                await resource.create({"name": "beta", "price": "1"})
+            app = FastAPI(openapi_url=None)
+            app.add_middleware(
+                Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
+            )
+            Obox(app).register(OrderedItems, slug="ordered-items", views=ItemViews)
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                page = await client.get("/admin/ordered-items")
+                assert page.status_code == 200
+                assert page.text.index(">alpha<") < page.text.index(">beta<")
+                ordering = re.search(
+                    r'<form[^>]*data-order-query="ordering".*?</form>', page.text, re.DOTALL
+                )
+                assert ordering is not None
+                assert re.search(r'<option value="price"\s+selected>', ordering[0])
+                assert re.search(r'<option value="-"\s+selected>Descending', ordering[0])
+                assert 'value="name" selected' not in ordering[0]
 
     asyncio.run(scenario())

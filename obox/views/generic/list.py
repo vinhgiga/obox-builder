@@ -10,13 +10,16 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Request
 from fastapi.responses import Response
+from sqlalchemy.orm.attributes import InstrumentedAttribute
+from sqlalchemy.sql import operators
+from sqlalchemy.sql.elements import UnaryExpression
 from starlette.datastructures import URL
 
 from obox.conf import settings
 from obox.core.async_utils import invoke
 from obox.core.exceptions import ImproperlyConfigured, NotFound, PermissionDenied
 from obox.core.pagination import Page
-from obox.db.query import CollectionQuery
+from obox.db.query import CollectionQuery, OrderTerm
 from obox.resources import ModelResource
 from obox.views.generic._model import (
     Column,
@@ -28,6 +31,38 @@ from obox.views.generic._model import (
 from obox.views.generic._query import ViewConfig
 from obox.web.i18n import language_url
 from obox.web.query import parameters
+
+
+def _sort_term(resource: ModelResource[Any], term: Any) -> OrderTerm | None:
+    descending = False
+    if isinstance(term, str):
+        field = term.removeprefix("-")
+        descending = term.startswith("-")
+    else:
+        if isinstance(term, UnaryExpression):
+            if term.modifier not in {operators.asc_op, operators.desc_op}:
+                return None
+            descending = term.modifier is operators.desc_op
+            term = term.element
+        if isinstance(term, InstrumentedAttribute):
+            key: Any = term.key
+            field = (
+                key if isinstance(key, str) and getattr(resource.model, key, None) is term else ""
+            )
+        else:
+            key = getattr(term, "key", None)
+            table = getattr(term, "table", None)
+            field = next(
+                (
+                    name
+                    for name, spec in resource.specs.items()
+                    if spec.column.key == key and spec.column.table is table
+                ),
+                "",
+            )
+    if field not in resource.query_fields["ordering"]:
+        return None
+    return {"field": field, "descending": descending}
 
 
 class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
@@ -149,6 +184,14 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             default_filter=self.view.filter,
             zone=ZoneInfo(settings.TIME_ZONE) if settings.configured else UTC,
         )
+        sort = state.sort
+        if "ordering" not in params:
+            ordering = resource.get_queryset()._order_by_clauses or resource.ordering
+            sort = [
+                display_term
+                for term in ordering
+                if (display_term := _sort_term(resource, term)) is not None
+            ]
         fields = await invoke(self.get_columns, resource)
         selected = resource.readable if self.fields is None else self.fields
         columns = tuple(name for name in dict.fromkeys(selected) if name in fields)
@@ -176,7 +219,7 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             ],
             "query": {
                 "filter": state.filter,
-                "sort": state.sort,
+                "sort": sort,
                 "group": state.group,
                 "search": state.search,
                 "searchable": bool(resource.query_fields["search"]),
