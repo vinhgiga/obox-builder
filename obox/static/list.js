@@ -3,7 +3,7 @@
   const config = document.querySelector("[data-list-config]");
   if (!config) return;
 
-  const menus = [...document.querySelectorAll(".grid-toolbar details.field-menu")];
+  const menus = [...document.querySelectorAll(".grid-toolbar details.field-menu, .grid-view-menu")];
   const closeMenus = () =>
     menus.forEach((menu) => {
       menu.open = false;
@@ -19,7 +19,10 @@
   document.addEventListener("click", (event) => {
     const insideToolMenu = event
       .composedPath()
-      .some((node) => node instanceof Element && node.matches(".grid-toolbar .field-menu"));
+      .some(
+        (node) =>
+          node instanceof Element && node.matches(".grid-toolbar .field-menu, .grid-view-menu"),
+      );
     if (!insideToolMenu) closeMenus();
   });
   document.addEventListener("keydown", (event) => {
@@ -30,6 +33,46 @@
   const { fields, filter } = JSON.parse(config.textContent);
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const filterSpecs = new Map(fields.map((field) => [field.name, field]));
+  const sidebarToggle = document.querySelector("[data-view-sidebar-toggle]");
+  const viewSidebar = document.querySelector("[data-view-sidebar]");
+  sidebarToggle?.addEventListener("click", () => {
+    const expanded = sidebarToggle.getAttribute("aria-expanded") === "true";
+    sidebarToggle.setAttribute("aria-expanded", String(!expanded));
+    if (viewSidebar) viewSidebar.hidden = expanded;
+  });
+
+  const gridScroll = table?.closest(".grid-scroll");
+  const footer = document.querySelector("[data-grid-footer]");
+  const horizontalScroll = document.querySelector("[data-horizontal-scroll]");
+  const horizontalContent = horizontalScroll?.firstElementChild;
+  if (table && gridScroll && footer && horizontalScroll && horizontalContent) {
+    const syncFooterWidths = () => {
+      const widths = [...table.tHead.rows[0].cells].map(
+        (cell) => cell.getBoundingClientRect().width,
+      );
+      [...footer.querySelectorAll("[data-grid-footer-cell]")].forEach((cell, index) => {
+        const width = widths[index];
+        if (width) {
+          cell.style.width = `${width}px`;
+          cell.style.flexBasis = `${width}px`;
+        }
+      });
+      const contentWidth = Math.max(table.scrollWidth, footer.scrollWidth, gridScroll.clientWidth);
+      horizontalContent.style.width = `${contentWidth}px`;
+      horizontalScroll.hidden = contentWidth <= gridScroll.clientWidth + 1;
+    };
+    const syncScrollPosition = (source) => {
+      for (const target of [gridScroll, footer, horizontalScroll]) {
+        if (target !== source && Math.abs(target.scrollLeft - source.scrollLeft) > 1)
+          target.scrollLeft = source.scrollLeft;
+      }
+    };
+    syncFooterWidths();
+    window.addEventListener("resize", syncFooterWidths, { passive: true });
+    for (const target of [gridScroll, footer, horizontalScroll])
+      target.addEventListener("scroll", () => syncScrollPosition(target), { passive: true });
+    new ResizeObserver(syncFooterWidths).observe(table);
+  }
   const setQueryParams = (updates) => {
     const url = new URL(window.location.href);
     url.searchParams.delete("page");

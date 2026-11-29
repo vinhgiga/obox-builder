@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from csv import QUOTE_ALL, writer
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from io import StringIO
 from typing import Any, Literal
 from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
+import sqlalchemy as sa
 from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.orm.attributes import InstrumentedAttribute
@@ -19,7 +21,7 @@ from obox.conf import settings
 from obox.core.async_utils import invoke
 from obox.core.exceptions import ImproperlyConfigured, NotFound, PermissionDenied
 from obox.core.pagination import Page
-from obox.db.query import CollectionQuery, OrderTerm
+from obox.db.query import CollectionQuery, OrderTerm, field_kind
 from obox.resources import ModelResource
 from obox.views.generic._model import (
     Column,
@@ -32,6 +34,34 @@ from obox.views.generic._query import ViewConfig
 from obox.web.dates import format_temporal_value
 from obox.web.i18n import language_url, resolve_language
 from obox.web.query import parameters
+
+SummaryMetric = Literal[
+    "empty",
+    "filled",
+    "unique",
+    "percent-empty",
+    "percent-filled",
+    "percent-unique",
+    "sum",
+    "average",
+    "minimum",
+    "maximum",
+]
+_SUMMARY_METRICS = frozenset(
+    {
+        "empty",
+        "filled",
+        "unique",
+        "percent-empty",
+        "percent-filled",
+        "percent-unique",
+        "sum",
+        "average",
+        "minimum",
+        "maximum",
+    }
+)
+_NUMERIC_SUMMARIES = frozenset({"sum", "average", "minimum", "maximum"})
 
 
 def _sort_term(resource: ModelResource[Any], term: Any) -> OrderTerm | None:
@@ -70,7 +100,9 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     page_size: int | None = None
     view = ViewConfig()
     layout: Literal["grid", "gallery", "list"] = "grid"
+    view_name: str | None = None
     export_csv = False
+    summaries: Mapping[str, SummaryMetric] = {}
     object_list: Sequence[ModelT]
 
     def check(self) -> None:
@@ -81,6 +113,26 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             type(self.page_size) is not int or not 1 <= self.page_size <= 100
         ):
             raise ImproperlyConfigured("Choose a page size between 1 and 100.")
+        if not isinstance(self.summaries, Mapping):
+            raise ImproperlyConfigured("Summaries must map field names to summary metrics.")
+        if self.summaries and self.layout != "grid":
+            raise ImproperlyConfigured("Summaries are only available for the grid layout.")
+        configured_resource = self.resource
+        if isinstance(configured_resource, type):
+            configured_resource = configured_resource()
+        visible_fields = set(configured_resource.readable if self.fields is None else self.fields)
+        for name, metric in self.summaries.items():
+            if name not in configured_resource.specs or name not in visible_fields:
+                raise ImproperlyConfigured(f"Summary field {name!r} must be visible in the grid.")
+            if not isinstance(metric, str) or metric not in _SUMMARY_METRICS:
+                raise ImproperlyConfigured(f"Unsupported summary metric {metric!r}.")
+            field = configured_resource.specs[name].column
+            if "obox_files" in field.info or isinstance(field.type, sa.JSON):
+                raise ImproperlyConfigured(f"Summary field {name!r} has an unsupported type.")
+            if metric in _NUMERIC_SUMMARIES and field_kind(field) != "number":
+                raise ImproperlyConfigured(
+                    f"Summary metric {metric!r} requires a numeric field: {name!r}."
+                )
 
     def _collection_url(self, url: URL | None = None, **updates: int) -> str:
         params = {**self.request.query_params, **updates}
@@ -156,6 +208,77 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     async def get_columns(self, resource: ModelResource[ModelT]) -> dict[str, Column]:
         return field_options(resource)
 
+    async def _summary_values(
+        self,
+        resource: ModelResource[ModelT],
+        collection: CollectionQuery,
+        columns: Sequence[str],
+        total: int,
+    ) -> dict[str, dict[str, str]]:
+        summaries = {name: metric for name, metric in self.summaries.items() if name in columns}
+        if len(summaries) != len(self.summaries):
+            raise ImproperlyConfigured(
+                "Summary fields must be included in the visible grid fields."
+            )
+        if not summaries:
+            return {}
+
+        query = await resource._list_query(collection)
+        base = (
+            query.order_by(None)
+            .with_only_columns(
+                resource.pk.label("_summary_pk"),
+                *(
+                    getattr(resource.model, name).label(f"_summary_{index}")
+                    for index, name in enumerate(summaries)
+                ),
+                maintain_column_froms=True,
+            )
+            .distinct()
+            .subquery()
+        )
+        expressions: list[Any] = []
+        for index, (name, metric) in enumerate(summaries.items()):
+            value = base.c[f"_summary_{index}"]
+            spec = resource.specs[name]
+            empty: sa.ColumnElement[bool] = value.is_(None)
+            if isinstance(spec.column.type, sa.String) and not isinstance(
+                spec.column.type, sa.Enum
+            ):
+                empty = sa.or_(empty, value == "")
+            expression: Any
+            if metric in {"empty", "percent-empty"}:
+                expression = sa.func.coalesce(sa.func.sum(sa.case((empty, 1), else_=0)), 0)
+            elif metric in {"filled", "percent-filled"}:
+                expression = sa.func.coalesce(sa.func.sum(sa.case((sa.not_(empty), 1), else_=0)), 0)
+            elif metric in {"unique", "percent-unique"}:
+                expression = sa.func.count(sa.distinct(value))
+            elif metric == "sum":
+                expression = sa.func.sum(value)
+            elif metric == "average":
+                expression = sa.func.avg(value)
+            elif metric == "minimum":
+                expression = sa.func.min(value)
+            else:
+                expression = sa.func.max(value)
+            expressions.append(expression)
+
+        row = (await resource._session().execute(sa.select(*expressions).select_from(base))).one()
+        values: dict[str, dict[str, str]] = {}
+        for (name, metric), value in zip(summaries.items(), row, strict=True):
+            if metric.startswith("percent-"):
+                formatted = f"{value / total:.1%}" if total else "0%"
+            elif isinstance(value, int):
+                formatted = f"{value:,}"
+            elif isinstance(value, float | Decimal):
+                formatted = f"{value:,.2f}".rstrip("0").rstrip(".")
+            elif value is None:
+                formatted = ""
+            else:
+                formatted = str(value)
+            values[name] = {"metric": metric, "value": formatted}
+        return values
+
     def display_value(self, obj: ModelT, name: str) -> Any:
         value = getattr(obj, name)
         if isinstance(value, (date, datetime, time)):
@@ -227,6 +350,11 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         groups = tuple(term["field"] for term in state.group)
         counts = await resource.group_counts(state, page)
         rows = await self._rows(resource, page, columns, groups, counts)
+        summary_values = (
+            await self._summary_values(resource, state, columns, page.total)
+            if self.layout == "grid"
+            else {}
+        )
         context = {
             **kwargs,
             "title": resource.model.__name__,
@@ -249,6 +377,8 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             },
             "rows": rows,
             "layout": self.layout,
+            "view_name": self.view_name,
+            "summary_values": summary_values,
             "export_url": str(request.url.include_query_params(format="csv"))
             if self.export_csv
             else None,

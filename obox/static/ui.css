@@ -625,6 +625,37 @@
   min-height: 0;
   padding: 0;
 }
+.grid-view-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 1.25rem;
+  background: var(--tblr-bg-surface);
+  border-bottom: 1px solid var(--tblr-border-color);
+}
+.grid-view-sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--tblr-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 0.25rem;
+}
+.grid-view-sidebar-toggle:hover,
+.grid-view-sidebar-toggle[aria-expanded="true"] {
+  color: var(--tblr-body-color);
+  background: var(--tblr-bg-surface-secondary);
+}
+.grid-view-sidebar-toggle svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
 .grid-toolbar {
   position: relative;
   display: flex;
@@ -696,6 +727,10 @@
     flex-wrap: wrap;
   }
 }
+.grid-view-menu {
+  position: relative;
+  margin: 0;
+}
 .field-menu {
   position: relative;
   margin: 0;
@@ -737,6 +772,34 @@
   color: var(--tblr-body-color);
   background: var(--tblr-bg-surface-secondary);
 }
+.grid-layout .grid-page-container .grid-view-header .grid-view-menu > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--tblr-body-color);
+  list-style: none;
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+.grid-layout
+  .grid-page-container
+  .grid-view-header
+  .grid-view-menu
+  > summary::-webkit-details-marker {
+  display: none;
+}
+.grid-layout .grid-page-container .grid-view-header .grid-view-menu > summary:hover,
+.grid-layout .grid-page-container .grid-view-header .grid-view-menu[open] > summary {
+  background: var(--tblr-bg-surface-secondary);
+}
+.grid-view-chevron {
+  color: var(--tblr-secondary);
+  font-size: 1rem;
+  line-height: 1;
+}
 .field-menu-icon {
   flex-shrink: 0;
   width: 1rem;
@@ -760,6 +823,27 @@
   width: 100%;
   padding: 0.25rem 0.5rem;
   font-size: 0.875rem;
+}
+.grid-view-menu-panel {
+  left: 0;
+  right: auto;
+  width: 14rem;
+}
+.grid-view-menu-panel a {
+  display: block;
+  padding: 0.5rem;
+  color: var(--tblr-body-color);
+  border-radius: 0.25rem;
+}
+.grid-view-menu-panel a:hover {
+  color: var(--tblr-body-color);
+  text-decoration: none;
+  background: var(--tblr-bg-surface-secondary);
+}
+.grid-view-menu-panel > span {
+  display: block;
+  padding: 0.5rem;
+  font-size: 0.8125rem;
 }
 .filter-menu-panel {
   width: 44rem;
@@ -1077,6 +1161,10 @@ button.filter-add:disabled {
   overflow: auto;
   padding-bottom: 4rem;
 }
+.grid-record-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 .record-grid {
   width: max-content;
   margin-bottom: 0;
@@ -1136,6 +1224,40 @@ button.filter-add:disabled {
   flex: 1;
   min-height: 0;
 }
+.grid-view-sidebar {
+  flex: 0 0 15rem;
+  min-width: 0;
+  padding: 1rem 0.75rem;
+  overflow-y: auto;
+  background: var(--tblr-bg-surface);
+  border-right: 1px solid var(--tblr-border-color);
+}
+.grid-view-sidebar[hidden] {
+  display: none;
+}
+.grid-view-sidebar-title {
+  padding: 0 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--tblr-secondary);
+  text-transform: uppercase;
+}
+.grid-view-sidebar-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  color: var(--tblr-body-color);
+  text-align: left;
+  background: var(--tblr-bg-surface-secondary);
+  border: 0;
+  border-radius: 0.25rem;
+}
+.grid-view-sidebar-icon {
+  color: var(--tblr-primary);
+}
 .collection-body > .grid-body {
   flex: 1;
   min-width: 0;
@@ -1168,6 +1290,16 @@ button.filter-add:disabled {
   min-width: 3rem;
   max-width: none;
 }
+.table.record-grid th.row-number {
+  left: 0;
+  z-index: 11;
+}
+.table.record-grid td.row-number {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--tblr-bg-surface);
+}
 .table.record-grid td.row-number {
   overflow: visible;
   text-overflow: clip;
@@ -1188,6 +1320,11 @@ button.filter-add:disabled {
   border: 1px solid var(--tblr-border-dark-color);
   border-radius: 9999px;
   box-shadow: var(--tblr-shadow);
+}
+.grid-layout .grid-add {
+  position: fixed;
+  bottom: calc(2.75rem + 1.5rem);
+  left: 0.75rem;
 }
 .grid-add:hover {
   background: var(--tblr-bg-surface-secondary);
@@ -1218,6 +1355,94 @@ button.filter-add:disabled {
   font-size: 0.75rem;
   background: var(--tblr-bg-surface);
   border-top: 1px solid var(--tblr-border-color);
+}
+.grid-status {
+  position: relative;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.grid-footer-grid {
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.grid-footer-cell {
+  flex: 0 0 auto;
+  min-height: 2.75rem;
+  border-right: 1px solid var(--tblr-border-color);
+}
+.grid-footer-count {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0.25rem 0.125rem;
+  font-size: 0.5rem;
+  line-height: 0.625rem;
+  text-align: center;
+  background: var(--tblr-bg-surface);
+}
+.grid-footer-count-number {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+}
+.grid-footer-count-label {
+  color: var(--tblr-secondary);
+}
+.grid-footer-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  overflow: hidden;
+}
+.grid-footer-summary-label {
+  flex-shrink: 0;
+  overflow: hidden;
+  font-size: 0.625rem;
+  color: var(--tblr-secondary);
+  text-overflow: ellipsis;
+}
+.grid-footer-summary-value {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+.grid-footer-grid .grid-pagination {
+  flex: 0 0 auto;
+  align-self: stretch;
+  padding-inline: 0.75rem;
+  margin-inline-start: auto;
+  border-left: 1px solid var(--tblr-border-color);
+}
+.grid-horizontal-scroll {
+  flex: 0 0 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  background: var(--tblr-bg-surface);
+  border-top: 1px solid var(--tblr-border-color);
+}
+.grid-horizontal-scroll[hidden] {
+  display: none;
+}
+.grid-horizontal-scroll > div {
+  height: 1px;
+}
+.grid-horizontal-scroll::-webkit-scrollbar {
+  height: 0.75rem;
 }
 /* Tabler has no pre-wrap utility; keep multiline comments readable. */
 .text-pre-wrap {

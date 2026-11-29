@@ -7,8 +7,38 @@
 {% block content %}
   {% set sorted_column = (query.group or query.sort)|first|default(none) %}
   {% set row_indexes = page.is_paginated and not query.group %}
+  {% set current_view_name = view_name or {"grid": _("Grid view"), "gallery": _("Gallery view"), "list": _("List view")}[layout] %}
+  {% set summary_labels = {"empty": _("Empty"), "filled": _("Filled"), "unique": _("Unique"), "percent-empty": _("Percent Empty"), "percent-filled": _("Percent Filled"), "percent-unique": _("Percent Unique"), "sum": _("Sum"), "average": _("Average"), "minimum": _("Minimum"), "maximum": _("Maximum")} %}
   <script type="application/json"
           data-list-config>{{ {"fields": query.fields, "filter": query.filter}|tojson }}</script>
+  <header class="grid-view-header">
+    <button class="grid-view-sidebar-toggle"
+            type="button"
+            data-view-sidebar-toggle
+            aria-controls="grid-view-sidebar"
+            aria-expanded="false"
+            aria-label="{{ _('Toggle views') }}">
+      <svg viewBox="0 0 24 24"
+           fill="none"
+           stroke="currentColor"
+           stroke-width="1.75"
+           aria-hidden="true">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+    <details class="grid-view-menu">
+      <summary aria-label="{{ current_view_name }} menu">
+        {{ current_view_name }}<span class="grid-view-chevron" aria-hidden="true">⌄</span>
+      </summary>
+      <div class="field-menu-panel grid-view-menu-panel" role="menu">
+        {% if export_url %}
+          <a role="menuitem" href="{{ export_url }}">{% trans %}Download CSV{% endtrans %}</a>
+        {% else %}
+          <span class="text-secondary">{% trans %}No actions configured.{% endtrans %}</span>
+        {% endif %}
+      </div>
+    </details>
+  </header>
   <div class="grid-toolbar">
     <div class="grid-tools" role="toolbar" aria-label="Grid view tools">
       {% if query.fields %}
@@ -149,6 +179,16 @@
     </div>
   </div>
   <div class="collection-body">
+    <aside class="grid-view-sidebar"
+           id="grid-view-sidebar"
+           data-view-sidebar
+           aria-label="{{ _('Views') }}"
+           hidden>
+      <p class="grid-view-sidebar-title">{% trans %}Views{% endtrans %}</p>
+      <button class="grid-view-sidebar-item" type="button" aria-current="page">
+        <span class="grid-view-sidebar-icon" aria-hidden="true">▦</span>{{ current_view_name }}
+      </button>
+    </aside>
     <div class="grid-body">
       {% if layout in ("gallery", "list") %}
         <div class="grid-scroll px-3 pt-3">
@@ -178,7 +218,7 @@
           </ul>
         </div>
       {% else %}
-        <div class="grid-scroll"
+        <div class="grid-scroll grid-record-scroll"
              role="region"
              aria-label="{{ title }} records"
              tabindex="0">
@@ -252,21 +292,58 @@
           </table>
         </div>
       {% endif %}
-      <footer class="grid-footer">
+      <div class="grid-status">
         {% if add_url %}
           <a class="grid-add" href="{{ add_url }}">
             <span class="grid-add-icon" aria-hidden="true">＋</span>
             <span>{% block add_label %}Add {{ title }}{% endblock %}</span>
           </a>
         {% endif %}
-        <span>{{ total }} {{ "record" if total == 1 else "records" }}</span>
-        {% if export_url %}<a href="{{ export_url }}">{% trans %}Download CSV{% endtrans %}</a>{% endif %}
-        <div class="grid-pagination">
-          {% if previous_url %}<a href="{{ previous_url }}"
+        <footer class="grid-footer {{ 'grid-footer-grid' if layout == 'grid' else '' }}"
+                {% if layout == "grid" %}data-grid-footer{% endif %}>
+          {% if layout == "grid" %}
+            <div class="grid-footer-count grid-footer-cell"
+                 data-grid-footer-cell
+                 aria-label="{{ total }} {{ 'record' if total == 1 else 'records' }}">
+              <span class="grid-footer-count-number">{{ total }}</span>
+              <span class="grid-footer-count-label">{{ "record" if total == 1 else "records" }}</span>
+            </div>
+            {% for field in columns %}
+              {% set summary = summary_values.get(field.name) %}
+              <div class="grid-footer-summary grid-footer-cell"
+                   data-grid-footer-cell
+                   data-grid-footer-field="{{ field.name }}">
+                {% if summary %}
+                  <span class="grid-footer-summary-label">{{ summary_labels[summary.metric] }}</span>
+                  <output class="grid-footer-summary-value">{{ summary.value or "—" }}</output>
+                {% endif %}
+              </div>
+            {% endfor %}
+            {% if not columns %}<div class="grid-footer-cell" data-grid-footer-cell></div>{% endif %}
+            <div class="grid-pagination">
+              {% if previous_url %}<a href="{{ previous_url }}"
    aria-label="Previous page">‹</a>{% endif %}
-          {% if next_url %}<a href="{{ next_url }}" aria-label="Next page">›</a>{% endif %}
+              {% if next_url %}<a href="{{ next_url }}" aria-label="Next page">›</a>{% endif %}
+            </div>
+          {% else %}
+            <span>{{ total }} {{ "record" if total == 1 else "records" }}</span>
+            <div class="grid-pagination">
+              {% if previous_url %}<a href="{{ previous_url }}"
+   aria-label="Previous page">‹</a>{% endif %}
+              {% if next_url %}<a href="{{ next_url }}" aria-label="Next page">›</a>{% endif %}
+            </div>
+          {% endif %}
+        </footer>
+      </div>
+      {% if layout == "grid" %}
+        <div class="grid-horizontal-scroll"
+             data-horizontal-scroll
+             role="region"
+             aria-label="{{ _('Scroll records horizontally') }}"
+             tabindex="0">
+          <div data-horizontal-scroll-content></div>
         </div>
-      </footer>
+      {% endif %}
     </div>
   </div>
 {% endblock %}

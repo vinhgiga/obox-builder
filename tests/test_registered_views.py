@@ -459,6 +459,85 @@ def test_grid_displays_default_resource_order() -> None:
     asyncio.run(scenario())
 
 
+def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> None:
+    class SummaryItems(ModelResource[Item]):
+        model = Item
+        fields = ["name", "price", "quantity"]
+        search_fields = ["name"]
+
+    class SummaryGrid(GridView[Item]):
+        fields = ["name", "price", "quantity"]
+        page_size = 1
+        export_csv = True
+        summaries = {"price": "sum", "name": "unique", "quantity": "percent-filled"}
+
+    class ItemViews(ModelViewSet[Item]):
+        resource = SummaryItems
+        list_view = SummaryGrid
+
+    async def scenario() -> None:
+        async with configured():
+            async with session_scope() as session:
+                resource = ItemResource(session, ANONYMOUS)
+                await resource.create({"name": "alpha", "price": "1.25", "quantity": 1})
+                await resource.create({"name": "beta", "price": "2.75", "quantity": 1})
+                await resource.create({"name": "gamma", "price": "8.00", "quantity": 2})
+            app = FastAPI(openapi_url=None)
+            app.add_middleware(
+                Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
+            )
+            Obox(app).register(SummaryItems, slug="summary", views=ItemViews)
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                response = await client.get("/admin/summary")
+                assert response.status_code == 200
+                assert 'aria-label="Grid view menu"' in response.text
+                assert (
+                    'role="menuitem" href="http://test/admin/summary?format=csv"' in response.text
+                )
+                footer = response.text.split('<footer class="grid-footer grid-footer-grid"', 1)[
+                    1
+                ].split("</footer>", 1)[0]
+                assert 'data-grid-footer-field="price"' in footer
+                assert re.search(
+                    r'grid-footer-summary-label">Sum</span>\s*<output[^>]*>12</output>',
+                    footer,
+                )
+                assert re.search(
+                    r'grid-footer-summary-label">Unique</span>\s*<output[^>]*>3</output>',
+                    footer,
+                )
+                assert re.search(
+                    r'grid-footer-summary-label">Percent Filled</span>'
+                    r"\s*<output[^>]*>100\.0%</output>",
+                    footer,
+                )
+                assert "data-summary-select" not in response.text
+                assert "Download CSV" not in footer
+                footer_start = response.text.index('<footer class="grid-footer grid-footer-grid"')
+                footer_end = response.text.index("</footer>", footer_start)
+                assert footer_end < response.text.index("data-horizontal-scroll")
+
+                filtered = await client.get("/admin/summary", params={"q": "beta"})
+                filtered_footer = filtered.text.split(
+                    '<footer class="grid-footer grid-footer-grid"', 1
+                )[1].split("</footer>", 1)[0]
+                assert re.search(
+                    r'grid-footer-summary-label">Sum</span>\s*<output[^>]*>2\.75</output>',
+                    filtered_footer,
+                )
+                assert re.search(
+                    r'grid-footer-summary-label">Unique</span>\s*<output[^>]*>1</output>',
+                    filtered_footer,
+                )
+
+    asyncio.run(scenario())
+
+
 def test_grid_displays_default_queryset_order() -> None:
     class OrderedItems(ModelResource[Item]):
         model = Item

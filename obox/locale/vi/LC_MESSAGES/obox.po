@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 18:55+0700\n"
+"POT-Creation-Date: 2026-11-29 19:07+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: obox/components/ui.py:200
+#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:11
 msgid "Empty"
 msgstr "Trống"
 
@@ -493,18 +493,83 @@ msgstr "Bạn chưa có ứng dụng nào được cấp quyền."
 msgid "Show password"
 msgstr "Hiện mật khẩu"
 
-#: obox/templates/obox/generic/grid.html:163
+#: obox/templates/obox/generic/grid.html:10
+msgid "Grid view"
+msgstr "Dạng lưới"
+
+#: obox/templates/obox/generic/grid.html:10
+msgid "Gallery view"
+msgstr "Dạng thư viện"
+
+#: obox/templates/obox/generic/grid.html:10
+msgid "List view"
+msgstr "Dạng danh sách"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Filled"
+msgstr "Có dữ liệu"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Unique"
+msgstr "Duy nhất"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Percent Empty"
+msgstr "% trống"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Percent Filled"
+msgstr "% có dữ liệu"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Percent Unique"
+msgstr "% duy nhất"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Sum"
+msgstr "Tổng"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Average"
+msgstr "Trung bình"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Minimum"
+msgstr "Nhỏ nhất"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Maximum"
+msgstr "Lớn nhất"
+
+#: obox/templates/obox/generic/grid.html:20
+msgid "Toggle views"
+msgstr "Ẩn/hiện danh sách chế độ xem"
+
+#: obox/templates/obox/generic/grid.html:35
+msgid "Download CSV"
+msgstr "Tải CSV"
+
+#: obox/templates/obox/generic/grid.html:37
+msgid "No actions configured."
+msgstr "Chưa có thao tác nào được cấu hình."
+
+#: obox/templates/obox/generic/grid.html:185
+#: obox/templates/obox/generic/grid.html:187
+msgid "Views"
+msgstr "Chế độ xem"
+
+#: obox/templates/obox/generic/grid.html:203
 msgid "No image"
 msgstr "Chưa có ảnh"
 
-#: obox/templates/obox/generic/grid.html:176
+#: obox/templates/obox/generic/grid.html:216
 #, fuzzy
 msgid "No records."
 msgstr "Không có bản ghi."
 
-#: obox/templates/obox/generic/grid.html:263
-msgid "Download CSV"
-msgstr "Tải CSV"
+#: obox/templates/obox/generic/grid.html:342
+msgid "Scroll records horizontally"
+msgstr ""
 
 #: obox/web/navigation.py:90
 msgid "Home"
@@ -835,3 +900,12 @@ msgstr "Dữ liệu nhập không hợp lệ."
 
 #~ msgid "No resources are available for your account."
 #~ msgstr "Không có tài nguyên nào cho tài khoản của bạn."
+
+#~ msgid "Column summaries"
+#~ msgstr "Tóm tắt cột"
+
+#~ msgid "Summary for %(field)s"
+#~ msgstr "Tóm tắt cho %(field)s"
+
+#~ msgid "None"
+#~ msgstr "Không"
