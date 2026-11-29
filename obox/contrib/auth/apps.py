@@ -179,7 +179,7 @@ class Auth:
     def login_url(self, request: Request, *, next_url: str | None = None) -> str:
         url = self._url(request, self.login_route)
         if next_url is not None:
-            return f"{url}?{urlencode({self.redirect_field_name: next_url})}"
+            return f"{url}?{urlencode({self.redirect_field_name: next_url}, safe='/')}"
         return url
 
     def get_login_redirect_url(self, request: Request) -> str:

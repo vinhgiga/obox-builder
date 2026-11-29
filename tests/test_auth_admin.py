@@ -223,7 +223,9 @@ def test_admin_routes_static_and_superuser_access() -> None:
         try:
             response = await get(anonymous, "/auth/users")
             assert response.status_code == 303
-            assert response.headers["location"] == "/auth/login?next=%2Fauth%2Fusers"
+            assert response.headers["location"] == "/auth/login?next=/auth/users"
+            response = await get(anonymous, "/auth/users?filter=recent")
+            assert response.headers["location"] == "/auth/login?next=/auth/users%3Ffilter%3Drecent"
         finally:
             await engine.dispose()
         staff, engine = await make_app(STAFF)
