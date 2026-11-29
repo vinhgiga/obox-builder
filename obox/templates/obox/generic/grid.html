@@ -114,51 +114,114 @@
           </template>
         </details>
       {% endif %}
-      {% for parameter, label, terms, options, limit in (("group", "Group", query.group, query.group_fields, 3), ("ordering", "Sort", query.sort, query.ordering_fields, 5)) %}
-        {% if options %}
-          <details class="field-menu">
-            <summary>{{ label }}{% if terms %}<span class="filter-count">{{ terms|length }}</span>{% endif %}</summary>
-            <form class="field-menu-panel d-grid gap-2"
-                  data-order-query="{{ parameter }}">
-              {% for index in range([limit, options|length]|min) %}
-                {% set term = terms[index] if index < terms|length else none %}
+      {% if query.group_fields %}
+        <details class="field-menu" data-group-menu>
+          <summary>Group{% if query.group %}<span class="filter-count">{{ query.group|length }}</span>{% endif %}</summary>
+          <div class="field-menu-panel grid-group-menu-panel">
+            <div class="grid-group-menu-header">
+              <strong>Group by</strong>
+              {% if query.group %}
                 <div class="d-flex gap-2">
-                  <select class="form-select form-select-sm"
-                          aria-label="{{ label }} field {{ index + 1 }}"
-                          data-order-field>
-                    <option value="">No field</option>
-                    {% for field in options %}
-                      <option value="{{ field.name }}"
-                              {% if term and term.field == field.name %} selected{% endif %}>{{ field.label }}</option>
-                    {% endfor %}
-                  </select>
-                  <select class="form-select form-select-sm"
-                          aria-label="{{ label }} direction {{ index + 1 }}"
-                          data-order-direction>
-                    <option value="">Ascending</option>
-                    <option value="-"
-                            {% if term and term.descending %} selected{% endif %}>Descending</option>
-                  </select>
-                </div>
-              {% endfor %}
-              <div class="d-flex flex-wrap gap-2">
-                <button class="btn btn-primary btn-sm" type="submit">Apply</button>
-                <button class="btn btn-outline-secondary btn-sm"
-                        type="button"
-                        data-order-clear>Clear</button>
-                {% if parameter == "group" and terms %}
-                  <button class="btn btn-outline-secondary btn-sm"
+                  <button class="btn btn-link btn-sm"
                           type="button"
                           data-group-collapse-all>Collapse all</button>
-                  <button class="btn btn-outline-secondary btn-sm"
+                  <button class="btn btn-link btn-sm"
                           type="button"
                           data-group-expand-all>Expand all</button>
-                {% endif %}
+                </div>
+              {% endif %}
+            </div>
+            <form class="d-grid gap-2" data-order-query="group" data-group-form>
+              <div class="grid-group-fields" data-group-fields>
+                {% for term in query.group %}
+                  <div class="grid-group-field-row" data-group-row>
+                    <select class="form-select form-select-sm"
+                            aria-label="Group field {{ loop.index }}"
+                            data-order-field>
+                      <option value="">Select a field</option>
+                      {% for field in query.group_fields %}
+                        <option value="{{ field.name }}"
+                                {% if term.field == field.name %} selected{% endif %}>{{ field.label }}</option>
+                      {% endfor %}
+                    </select>
+                    <select class="form-select form-select-sm"
+                            aria-label="Group direction {{ loop.index }}"
+                            data-order-direction>
+                      <option value="">First → Last</option>
+                      <option value="-"
+                              {% if term.descending %}selected{% endif %}>Last → First</option>
+                    </select>
+                    <button class="grid-group-remove"
+                            type="button"
+                            data-group-remove
+                            aria-label="Remove group {{ loop.index }}"
+                            title="Remove group">×</button>
+                  </div>
+                {% endfor %}
               </div>
+              <button class="grid-group-add" type="button" data-group-add>
+                <span aria-hidden="true">＋</span>
+                <span data-group-add-label>{{ "Add subgroup" if query.group else "Add group" }}</span>
+              </button>
+              <template data-group-row-template>
+                <div class="grid-group-field-row" data-group-row>
+                  <select class="form-select form-select-sm"
+                          aria-label="Group field"
+                          data-order-field>
+                    <option value="">Select a field</option>
+                    {% for field in query.group_fields %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}
+                  </select>
+                  <select class="form-select form-select-sm"
+                          aria-label="Group direction"
+                          data-order-direction>
+                    <option value="">First → Last</option>
+                    <option value="-">Last → First</option>
+                  </select>
+                  <button class="grid-group-remove"
+                          type="button"
+                          data-group-remove
+                          aria-label="Remove group"
+                          title="Remove group">×</button>
+                </div>
+              </template>
             </form>
-          </details>
-        {% endif %}
-      {% endfor %}
+          </div>
+        </details>
+      {% endif %}
+      {% if query.ordering_fields %}
+        <details class="field-menu">
+          <summary>Sort{% if query.sort %}<span class="filter-count">{{ query.sort|length }}</span>{% endif %}</summary>
+          <form class="field-menu-panel d-grid gap-2" data-order-query="ordering">
+            {% for index in range([5, query.ordering_fields|length]|min) %}
+              {% set term = query.sort[index] if index < query.sort|length else none %}
+              <div class="d-flex gap-2">
+                <select class="form-select form-select-sm"
+                        aria-label="Sort field {{ index + 1 }}"
+                        data-order-field>
+                  <option value="">No field</option>
+                  {% for field in query.ordering_fields %}
+                    <option value="{{ field.name }}"
+                            {% if term and term.field == field.name %} selected{% endif %}>{{ field.label }}</option>
+                  {% endfor %}
+                </select>
+                <select class="form-select form-select-sm"
+                        aria-label="Sort direction {{ index + 1 }}"
+                        data-order-direction>
+                  <option value="">Ascending</option>
+                  <option value="-"
+                          {% if term and term.descending %}selected{% endif %}>Descending</option>
+                </select>
+              </div>
+            {% endfor %}
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-primary btn-sm" type="submit">Apply</button>
+              <button class="btn btn-outline-secondary btn-sm"
+                      type="button"
+                      data-order-clear>Clear</button>
+            </div>
+          </form>
+        </details>
+      {% endif %}
       {% if query.searchable %}
         <form method="get"
               class="d-flex gap-2"

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 20:27+0700\n"
+"POT-Creation-Date: 2026-11-29 20:53+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -552,20 +552,20 @@ msgstr ""
 msgid "No actions configured."
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:185
-#: obox/templates/obox/generic/grid.html:186
+#: obox/templates/obox/generic/grid.html:248
+#: obox/templates/obox/generic/grid.html:249
 msgid "Views"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:202
+#: obox/templates/obox/generic/grid.html:265
 msgid "No image"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:215
+#: obox/templates/obox/generic/grid.html:278
 msgid "No records."
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:341
+#: obox/templates/obox/generic/grid.html:404
 msgid "Scroll records horizontally"
 msgstr ""
 

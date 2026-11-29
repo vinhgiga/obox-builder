@@ -371,6 +371,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 )
                 assert group_form is not None
                 assert re.search(r'<option value="quantity"\s+selected>', group_form[0])
+                assert "Add subgroup" in group_form[0]
                 config = re.search(
                     r'<script type="application/json"\s+data-list-config>(.*?)</script>',
                     first.text,
@@ -386,6 +387,12 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 assert ungrouped.status_code == 200
                 assert ungrouped.text.index(">alpha<") < ungrouped.text.index(">alpine<")
                 assert 'class="group-count"' not in ungrouped.text
+                group_form = re.search(
+                    r'<form[^>]*data-order-query="group".*?</form>', ungrouped.text, re.DOTALL
+                )
+                assert group_form is not None
+                assert "Add group" in group_form[0]
+                assert "No field" not in group_form[0]
                 response = await client.get("/v0/admin/inventory")
                 assert [row["name"] for row in response.json()["items"]] == [
                     "alpha",

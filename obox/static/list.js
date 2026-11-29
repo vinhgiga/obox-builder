@@ -16,6 +16,12 @@
         });
     });
   });
+  try {
+    if (sessionStorage.getItem("obox-grid-open-group") === "1") {
+      sessionStorage.removeItem("obox-grid-open-group");
+      document.querySelector("[data-group-menu]")?.setAttribute("open", "");
+    }
+  } catch {}
   document.addEventListener("click", (event) => {
     const insideToolMenu = event
       .composedPath()
@@ -82,7 +88,19 @@
 
   for (const form of document.querySelectorAll("[data-order-query]")) {
     const fields = [...form.querySelectorAll("[data-order-field]")];
-    const directions = [...form.querySelectorAll("[data-order-direction]")];
+    const applyOrder = (reopenGroup = false) => {
+      const currentFields = [...form.querySelectorAll("[data-order-field]")];
+      const currentDirections = [...form.querySelectorAll("[data-order-direction]")];
+      const terms = currentFields.flatMap((field, index) =>
+        field.value ? [currentDirections[index].value + field.value] : [],
+      );
+      if (reopenGroup && form.dataset.orderQuery === "group") {
+        try {
+          sessionStorage.setItem("obox-grid-open-group", "1");
+        } catch {}
+      }
+      setQueryParams({ [form.dataset.orderQuery]: terms.join(",") });
+    };
     const updateOptions = () => {
       const selected = new Set(fields.map((field) => field.value));
       for (const field of fields) {
@@ -93,15 +111,69 @@
         }
       }
     };
+    if (form.dataset.orderQuery === "group") {
+      const groupFields = form.querySelector("[data-group-fields]");
+      const groupTemplate = form.querySelector("[data-group-row-template]");
+      const addGroup = form.querySelector("[data-group-add]");
+      const addGroupLabel = addGroup?.querySelector("[data-group-add-label]");
+      const updateGroupOptions = () => {
+        const currentFields = [...form.querySelectorAll("[data-order-field]")];
+        const selected = new Set(currentFields.map((field) => field.value).filter(Boolean));
+        currentFields.forEach((field, index) => {
+          field.setAttribute("aria-label", `Group field ${index + 1}`);
+          for (const option of field.options) {
+            option.disabled = Boolean(
+              option.value && option.value !== field.value && selected.has(option.value),
+            );
+          }
+        });
+        const optionCount =
+          groupTemplate?.content.querySelector("[data-order-field]")?.options.length ??
+          currentFields[0]?.options.length ??
+          1;
+        const maximum = Math.min(3, Math.max(0, optionCount - 1));
+        if (addGroup) {
+          if (addGroupLabel)
+            addGroupLabel.textContent = currentFields.length ? "Add subgroup" : "Add group";
+          addGroup.hidden =
+            currentFields.length >= maximum || currentFields.some((field) => !field.value);
+        }
+        form.querySelectorAll("[data-group-remove]").forEach((button, index) => {
+          button.setAttribute("aria-label", `Remove group ${index + 1}`);
+          button.title = `Remove group ${index + 1}`;
+        });
+      };
+      addGroup?.addEventListener("click", () => {
+        if (!groupTemplate || !groupFields) return;
+        groupFields.append(groupTemplate.content.cloneNode(true));
+        updateGroupOptions();
+        groupFields.querySelector("[data-group-row]:last-child [data-order-field]")?.focus();
+      });
+      form.addEventListener("click", (event) => {
+        const remove = event.target.closest("[data-group-remove]");
+        if (!remove) return;
+        remove.closest("[data-group-row]")?.remove();
+        updateGroupOptions();
+        applyOrder(true);
+      });
+      form.addEventListener("change", () => {
+        updateOptions();
+        updateGroupOptions();
+        applyOrder(true);
+      });
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        applyOrder(true);
+      });
+      updateGroupOptions();
+      continue;
+    }
     form.addEventListener("change", updateOptions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const terms = fields.flatMap((field, index) =>
-        field.value ? [directions[index].value + field.value] : [],
-      );
-      setQueryParams({ [form.dataset.orderQuery]: terms.join(",") });
+      applyOrder();
     });
-    form.querySelector("[data-order-clear]").addEventListener("click", () => {
+    form.querySelector("[data-order-clear]")?.addEventListener("click", () => {
       setQueryParams({ [form.dataset.orderQuery]: "" });
     });
     updateOptions();
