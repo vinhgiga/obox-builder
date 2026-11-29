@@ -1,0 +1,28 @@
+{% extends base_template|default("obox/base.html") %}
+{% block content %}
+  <nav aria-label="Breadcrumb">
+    <a href="{{ view.route_url('list') }}">Back to list</a> <span>{{ title }}</span>
+  </nav>
+  {% for group, fields in (groups or {"Details": values}).items() %}
+    <section>
+      <h2>{{ group }}</h2>
+      <dl>
+        {% for field in fields %}
+          <dt>{{ field.label }}</dt>
+          <dd>
+            {{ field.value if field.value is not none and field.value != "" else "—" }}
+          </dd>
+        {% endfor %}
+      </dl>
+    </section>
+  {% endfor %}
+  {% if child_page %}
+    <section aria-label="Related records"
+             data-child-total="{{ child_page.total }}">
+      <ul>
+        {% for id, name in children %}<li data-child-id="{{ id }}">{{ name }}</li>{% endfor %}
+      </ul>
+      {% if child_page.has_next %}<a href="?child_page={{ child_page.number + 1 }}">Next related page</a>{% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

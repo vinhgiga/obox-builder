@@ -66,6 +66,8 @@ class ModelViewSet(Generic[ModelT]):
             ),
         )
         names = {role: f"obox:views:{prefix}:{name}" for role, name, *_ in routes}
+        if cls.detail_view is not None:
+            names["read_detail"] = names["detail"]
         for role, _, path, view, operation in routes:
             permission = (
                 f"{permission_prefix}.{operation}"

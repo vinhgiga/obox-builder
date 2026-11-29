@@ -1,17 +1,30 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from csv import QUOTE_ALL, writer
+from datetime import UTC
+from io import StringIO
+from typing import Any, Literal
+from unicodedata import normalize
+from zoneinfo import ZoneInfo
 
 from fastapi import Request
 from fastapi.responses import Response
 from starlette.datastructures import URL
 
+from obox.conf import settings
 from obox.core.async_utils import invoke
 from obox.core.exceptions import ImproperlyConfigured, NotFound, PermissionDenied
 from obox.core.pagination import Page
+from obox.db.query import CollectionQuery
 from obox.resources import ModelResource
-from obox.views.generic._model import ModelContextMixin, ModelT, ModelTemplateMixin, field_options
+from obox.views.generic._model import (
+    Column,
+    ModelContextMixin,
+    ModelT,
+    ModelTemplateMixin,
+    field_options,
+)
 from obox.views.generic._query import ViewConfig
 from obox.web.i18n import language_url
 from obox.web.query import parameters
@@ -20,6 +33,8 @@ from obox.web.query import parameters
 class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     page_size: int | None = None
     view = ViewConfig()
+    layout: Literal["grid", "gallery", "list"] = "grid"
+    export_csv = False
     object_list: Sequence[ModelT]
 
     def check(self) -> None:
@@ -54,7 +69,12 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                 except (NotFound, PermissionDenied):
                     pass
                 else:
-                    if self.has_model_permission(resource.model, "change"):
+                    if "read_detail" in self.route_names:
+                        if self.has_model_permission(resource.model, "read"):
+                            url = self.route_url(
+                                "detail", pk=str(getattr(obj, resource.lookup_name))
+                            )
+                    elif self.has_model_permission(resource.model, "change"):
                         url = await self.write_url("update", resource, obj)
             keys = tuple(getattr(obj, name) for name in groups)
             headers = []
@@ -73,9 +93,7 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             rows.append(
                 {
                     "pk": getattr(obj, resource.pk_name),
-                    "values": [
-                        resource.specs[name].serialize(getattr(obj, name)) for name in columns
-                    ],
+                    "values": [self.display_value(obj, name) for name in columns],
                     "url": url,
                     "groups": headers,
                 }
@@ -85,16 +103,59 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     def get_template_names(self) -> list[str]:
         return self.model_template_names(self.bound_resource().model, "grid")
 
+    async def get_columns(self, resource: ModelResource[ModelT]) -> dict[str, Column]:
+        return field_options(resource)
+
+    def display_value(self, obj: ModelT, name: str) -> Any:
+        return self.bound_resource().specs[name].serialize(getattr(obj, name))
+
+    async def _csv(
+        self, resource: ModelResource[ModelT], state: CollectionQuery, columns: Sequence[Column]
+    ) -> Response:
+        def cell(value: Any) -> Any:
+            if isinstance(value, str) and normalize("NFKC", value).lstrip().startswith(
+                ("=", "+", "-", "@")
+            ):
+                return "\t" + value
+            return value
+
+        result = await resource.list(collection=state)
+        output = StringIO(newline="")
+        csv = writer(output, quoting=QUOTE_ALL)
+        csv.writerow([cell(column["label"]) for column in columns])
+        for obj in result.items:
+            csv.writerow(cell(getattr(obj, column["name"])) for column in columns)
+        return Response(
+            output.getvalue(),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="records.csv"',
+                "Cache-Control": "private, no-store",
+            },
+        )
+
     async def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         resource = self.bound_resource()
-        params = parameters(
-            request.query_params.multi_items(), {"page", "q", "filter", "ordering", "group"}
-        )
+        query_keys = {"page", "q", "filter", "ordering", "group"}
+        if self.export_csv:
+            query_keys.add("format")
+        params = parameters(request.query_params.multi_items(), query_keys)
         if self.view.sort:
             params.setdefault("ordering", ",".join(self.view.sort))
         if self.view.group:
             params.setdefault("group", ",".join(self.view.group))
-        state = resource.collection(params, default_filter=self.view.filter)
+        state = resource.collection(
+            params,
+            default_filter=self.view.filter,
+            zone=ZoneInfo(settings.TIME_ZONE) if settings.configured else UTC,
+        )
+        fields = await invoke(self.get_columns, resource)
+        selected = resource.readable if self.fields is None else self.fields
+        columns = tuple(name for name in dict.fromkeys(selected) if name in fields)
+        if params.get("format") == "csv":
+            return await self._csv(resource, state, [fields[name] for name in columns])
+        if "format" in params:
+            raise NotFound("Invalid format.")
         try:
             number = int(params.get("page", "1"))
         except ValueError as exc:
@@ -102,9 +163,6 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         size = self.page_size or min(resource.page_size or 50, 100)
         page = await resource.paginate(number, page_size=size, collection=state)
         self.object_list = page.items
-        fields = field_options(resource)
-        selected = resource.readable if self.fields is None else self.fields
-        columns = tuple(name for name in dict.fromkeys(selected) if name in fields)
         groups = tuple(term["field"] for term in state.group)
         counts = await resource.group_counts(state, page)
         rows = await self._rows(resource, page, columns, groups, counts)
@@ -124,9 +182,15 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                 "searchable": bool(resource.query_fields["search"]),
                 "fields": [fields[name] for name in resource.query_fields["filter"]],
                 "ordering_fields": [fields[name] for name in resource.query_fields["ordering"]],
-                "group_fields": [fields[name] for name in resource.query_fields["group"]],
+                "group_fields": [
+                    fields[name] for name in resource.query_fields["group"] if self.layout == "grid"
+                ],
             },
             "rows": rows,
+            "layout": self.layout,
+            "export_url": str(request.url.include_query_params(format="csv"))
+            if self.export_csv
+            else None,
             "total": page.total,
             "add_url": await self.write_url("create", resource),
             "language_url": lambda code: self._collection_url(URL(language_url(request, code))),

@@ -42,7 +42,7 @@ from obox.web.dependencies import (
     permission_names,
     request_context,
 )
-from obox.web.query import parameters
+from obox.web.query import invalid, parameters
 from obox.web.routes import ApiRoute
 from obox.web.schemas import ApiRequest, ApiResponse
 
@@ -163,6 +163,7 @@ class _CollectionParams(ApiRequest):
 
 class _ListParams(_CollectionParams):
     ordering: str = ""
+    fields: str | None = Field(default=None, max_length=4096)
 
 
 class _GroupParams(_CollectionParams):
@@ -370,10 +371,17 @@ class ModelApi(Generic[ModelT]):
             if action == "delete":
                 response_model = None
             elif action == "list":
+                projected = schema(
+                    f"{model_name}ListItem",
+                    resource.specs,
+                    resource.readable,
+                    partial=True,
+                    base=ApiResponse,
+                )
                 response_model = create_model(
                     f"{model_name}Page",
                     __base__=_Page,
-                    items=(cast("type[Any]", GenericAlias(list, read)), ...),
+                    items=(cast("type[Any]", GenericAlias(list, projected)), ...),
                 )
             router.add_api_route(
                 path,
@@ -381,6 +389,7 @@ class ModelApi(Generic[ModelT]):
                 methods=[verb],
                 status_code=status,
                 response_model=response_model,
+                response_model_exclude_unset=action == "list",
                 name=name,
             )
             if action == "list" and resource.query_fields["group"]:
@@ -396,11 +405,12 @@ class ModelApi(Generic[ModelT]):
         return router
 
     @staticmethod
-    async def _project(resource: ModelResource[ModelT], obj: ModelT) -> dict[str, Any]:
-        await resource.ensure_loaded(obj, resource.readable)
-        return {
-            name: resource.specs[name].serialize(getattr(obj, name)) for name in resource.readable
-        }
+    async def _project(
+        resource: ModelResource[ModelT], obj: ModelT, fields: Sequence[str] | None = None
+    ) -> dict[str, Any]:
+        names = resource.readable if fields is None else fields
+        await resource.ensure_loaded(obj, names)
+        return {name: resource.specs[name].serialize(getattr(obj, name)) for name in names}
 
     def _limit(self, params: _CollectionParams) -> int:
         return min(params.limit or self.default_limit, self.max_limit)
@@ -416,14 +426,23 @@ class ModelApi(Generic[ModelT]):
         annotation = definition.specs[lookup_name].annotation
         key_type: Any = Annotated[annotation, Path()]
         if action == "list":
+            aliases = {to_camel(name): name for name in definition.readable}
 
             async def list_rows(
                 request: Request, params: Annotated[_ListParams, Query()], ctx: Context = dependency
             ) -> dict[str, Any]:
                 raw = parameters(
                     request.query_params.multi_items(),
-                    {"q", "filter", "ordering", "limit", "offset", "includeTotal"},
+                    {"q", "filter", "ordering", "limit", "offset", "includeTotal", "fields"},
                 )
+                names = None
+                if params.fields is not None:
+                    selected = params.fields.split(",")
+                    if len(selected) != len(set(selected)) or any(
+                        name not in aliases for name in selected
+                    ):
+                        raise invalid("fields", "Choose unique, readable fields.")
+                    names = [aliases[name] for name in selected]
                 resource = definition.bind(ctx.session, ctx.principal)
                 result = await resource.list(
                     collection=resource.collection(raw),
@@ -432,7 +451,7 @@ class ModelApi(Generic[ModelT]):
                     include_total=params.include_total,
                 )
                 return {
-                    "items": [await self._project(resource, row) for row in result.items],
+                    "items": [await self._project(resource, row, names) for row in result.items],
                     "limit": result.limit,
                     "offset": result.offset,
                     "has_more": result.has_more,

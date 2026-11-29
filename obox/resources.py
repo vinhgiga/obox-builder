@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any, Generic, Literal, ParamSpec, TypeVar, cast
 from uuid import UUID
 
@@ -29,6 +29,7 @@ from obox.core.principal import ANONYMOUS, Identity
 from obox.db.fields import inspect_fields, model_value, normalize, schema
 from obox.db.filters import FilterGroup
 from obox.db.query import CollectionQuery, collection_fields, group_query, scope_query
+from obox.db.text import enable_casefold
 from obox.db.transaction import on_commit, savepoint_scope
 
 ModelT = TypeVar("ModelT")
@@ -211,6 +212,7 @@ class ModelResource(Generic[ModelT]):
         params: Mapping[str, str],
         *,
         default_filter: FilterGroup | None = None,
+        zone: tzinfo = UTC,
     ) -> CollectionQuery:
         return CollectionQuery.parse(
             self.model,
@@ -218,6 +220,7 @@ class ModelResource(Generic[ModelT]):
             allowed=self.query_fields,
             specs=self.specs,
             default_filter=default_filter,
+            zone=zone,
         )
 
     async def list(
@@ -268,6 +271,8 @@ class ModelResource(Generic[ModelT]):
         if not query._order_by_clauses:
             query = query.order_by(*self.get_ordering())
         if collection is not None:
+            if collection.search or collection.predicate is not None:
+                await enable_casefold(self._session())
             query = collection.apply(query, self.model, self.query_fields["search"])
         return cast("sa.Select[tuple[ModelT]]", self.load_fields(query.order_by(self.pk.asc())))
 

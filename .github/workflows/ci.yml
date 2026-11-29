@@ -87,6 +87,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - run: uv sync --all-extras --locked
+      - run: uv run --locked playwright install --with-deps --only-shell chromium
       - run: uv run --locked --group test-analytics pytest -q --cov-fail-under=78
 
   wheel:
@@ -172,6 +173,7 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --all-extras --locked
+      - run: uv run --locked playwright install --with-deps --only-shell chromium
       - run: uv run --locked --group test-analytics pytest -q --cov-fail-under=78
         env:
           OBOX_TEST_DATABASE_URL: postgresql+asyncpg://obox:test-only@localhost:5432/obox_test

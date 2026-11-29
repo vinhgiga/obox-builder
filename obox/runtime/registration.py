@@ -12,7 +12,9 @@ from sqlalchemy.orm import Mapper
 from obox.api import ModelApi
 from obox.core.exceptions import ImproperlyConfigured
 from obox.resources import ModelResource
+from obox.runtime.metadata import ResourceMetadata, metadata_router
 from obox.views.generic import ModelViewSet
+from obox.web.dependencies import permission_names
 
 if TYPE_CHECKING:
     from obox.apps import AppConfig
@@ -107,6 +109,22 @@ def mount_resource(
             )
     if api_router is not None:
         runtime.include_router(api_router, app_api=app is not None and app.api_prefix is not None)
+        # Custom dependencies can further restrict listing outside the shared permission policy.
+        if (
+            api is not None
+            and (api.actions is None or "list" in api.actions)
+            and api.principal_dependency is None
+            and not api.dependencies
+        ):
+            policy = api.permissions.get("list", f"{permission_prefix}.list")
+            permissions = permission_names(policy, allow_public=True)
+            if not runtime._resource_metadata:
+                runtime.include_router(
+                    metadata_router(runtime.settings.api_prefix, runtime._resource_metadata)
+                )
+            runtime._resource_metadata.append(
+                ResourceMetadata(api_router.prefix, resource, permissions)
+            )
     runtime._resources[identity] = model
 
 

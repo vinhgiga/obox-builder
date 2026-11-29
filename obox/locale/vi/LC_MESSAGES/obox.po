@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 09:35+0700\n"
+"POT-Creation-Date: 2026-11-29 11:48+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -492,6 +492,19 @@ msgstr "Bạn chưa có ứng dụng nào được cấp quyền."
 #: obox/templates/obox/login.html:43
 msgid "Show password"
 msgstr "Hiện mật khẩu"
+
+#: obox/templates/obox/generic/grid.html:163
+msgid "No image"
+msgstr "Chưa có ảnh"
+
+#: obox/templates/obox/generic/grid.html:176
+#, fuzzy
+msgid "No records."
+msgstr "Không có bản ghi."
+
+#: obox/templates/obox/generic/grid.html:262
+msgid "Download CSV"
+msgstr "Tải CSV"
 
 #: obox/web/navigation.py:90
 msgid "Home"

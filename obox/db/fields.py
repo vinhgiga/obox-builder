@@ -81,6 +81,10 @@ def _numeric(value: Any) -> Any:
     return value
 
 
+def _utc(value: datetime | None) -> datetime | None:
+    return None if value is None else value.replace(tzinfo=value.tzinfo or UTC).astimezone(UTC)
+
+
 def _constrained_annotation(column: sa.Column[Any], annotation: Any) -> Any:
     column_type = column.type
     if isinstance(column_type, sa.DateTime):
@@ -207,12 +211,13 @@ def schema(
     for key in fields:
         spec = specs[key]
         default = None if partial or not spec.required else ...
-        annotation = (
-            (datetime | None if spec.column.nullable else datetime)
-            if base.model_config.get("from_attributes")
-            and isinstance(spec.column.type, sa.DateTime)
-            else spec.annotation
-        )
+        annotation = spec.annotation
+        if base.model_config.get("from_attributes") and isinstance(spec.column.type, sa.DateTime):
+            annotation = (
+                Annotated[datetime | None, AfterValidator(_utc)]
+                if spec.column.nullable
+                else Annotated[datetime, AfterValidator(_utc)]
+            )
         definitions[key] = annotation, default
     return create_model(name, __base__=base, __config__=ConfigDict(extra="forbid"), **definitions)
 

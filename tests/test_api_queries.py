@@ -150,25 +150,9 @@ def test_chinook_customer_queries_and_groups(tmp_path: Path) -> None:
                     assert [row["id"] for row in result["items"]] == list(expected)
                     assert len(expected) == count
 
-                for term in ("köhler", "KÖHLER", "francois"):
-                    expected = (
-                        await session.scalars(
-                            sa.select(Customer.id)
-                            .where(
-                                sa.text(
-                                    "lower(last_name) LIKE lower(:term) OR "
-                                    "lower(first_name) LIKE lower(:term)"
-                                ).bindparams(term=f"%{term}%")
-                            )
-                            .order_by(Customer.id)
-                        )
-                    ).all()
+                for term, expected in [("köhler", [2]), ("KÖHLER", [2]), ("francois", [])]:
                     found = await get(client, CUSTOMERS, q=term)
-                    assert [row["id"] for row in found["items"]] == list(expected)
-                    if term in {"köhler", "francois"}:
-                        assert list(expected) == ([2] if term == "köhler" else [])
-                    elif session.get_bind().dialect.name == "sqlite":
-                        assert not expected
+                    assert [row["id"] for row in found["items"]] == expected
 
                 for direction in ("asc", "desc"):
                     expected = list(

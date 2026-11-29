@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, tzinfo
 from decimal import Decimal
 from math import isfinite
 from typing import Any, TypedDict
@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from obox.core.exceptions import BuilderValidationError, InvalidQuery
 from obox.db.fields import ModelField, model_value, normalize, validate_text
 from obox.db.filters import FilterGroup, FilterTerm, compile_filter, parse_filter
+from obox.db.text import CaseFold, casefold_like
 
 
 def scope_query(query: Any, model: type[Any]) -> Any:
@@ -69,7 +70,7 @@ def filter_operators(kind: str) -> list[str]:
 
 
 def _collection_filter(
-    model: type[Any], tree: FilterGroup | None, fields: Mapping[str, ModelField]
+    model: type[Any], tree: FilterGroup | None, fields: Mapping[str, ModelField], zone: tzinfo
 ) -> tuple[dict[str, Any], Any | None]:
     if tree is None:
         return FilterGroup().to_dict(), None
@@ -107,8 +108,8 @@ def _collection_filter(
                 value = date.fromisoformat(str(raw))
             elif kind == "datetime":
                 value = datetime.fromisoformat(str(raw))
-                if column.type.timezone and value.tzinfo is None:
-                    value = value.replace(tzinfo=UTC)
+                if value.tzinfo is None:
+                    value = value.replace(tzinfo=zone)
             elif kind == "time":
                 value = time.fromisoformat(str(raw))
                 if column.type.timezone and value.tzinfo is None:
@@ -140,12 +141,9 @@ def _collection_filter(
             value = parse_value(raw)
         except (ArithmeticError, AttributeError, NotImplementedError, TypeError, ValueError) as exc:
             raise InvalidQuery("Invalid filter value.") from exc
-        if op == "contains":
-            return column.icontains(str(raw), autoescape=True)
-        if op == "does_not_contain":
-            return sa.and_(
-                column.is_not(None), sa.not_(column.icontains(str(raw), autoescape=True))
-            )
+        if op in {"contains", "does_not_contain"}:
+            match = casefold_like(column, str(raw))
+            return match if op == "contains" else sa.not_(match)
         if op == "is":
             return column == value
         if op == "is_not":
@@ -210,11 +208,12 @@ class CollectionQuery:
         allowed: Mapping[str, tuple[str, ...]],
         specs: Mapping[str, ModelField],
         default_filter: FilterGroup | None = None,
+        zone: tzinfo = UTC,
     ) -> CollectionQuery:
         try:
             tree = parse_filter(params["filter"]) if "filter" in params else default_filter
             clean, predicate = _collection_filter(
-                model, tree, {name: specs[name] for name in allowed["filter"]}
+                model, tree, {name: specs[name] for name in allowed["filter"]}, zone
             )
             search = validate_text(params.get("q", ""))
         except (BuilderValidationError, TypeError, ValueError) as exc:
@@ -283,11 +282,9 @@ def search_query(
             if not isinstance(column.type, sa.String) or isinstance(column.type, sa.Enum):
                 column = sa.cast(column, sa.String)
             predicates.append(
-                column.istartswith(word, autoescape=True)
-                if prefix == "^"
-                else sa.func.lower(column) == sa.func.lower(sa.literal(word))
+                CaseFold(column) == CaseFold(sa.literal(word))
                 if prefix == "="
-                else column.icontains(word, autoescape=True)
+                else casefold_like(column, word, startswith=prefix == "^")
             )
         if predicates:
             query = query.where(sa.or_(*predicates))

@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Generic, TypedDict
+from typing import Any, ClassVar, Generic, NotRequired, TypedDict
 
 import sqlalchemy as sa
 from typing_extensions import TypeVar
@@ -23,6 +23,7 @@ class Column(TypedDict):
     operators: list[str]
     nullable: bool
     required: bool
+    foreign_choices: NotRequired[list[tuple[str, str]]]
 
 
 def field_options(resource: ModelResource[Any]) -> dict[str, Column]:
@@ -79,12 +80,15 @@ class ModelContextMixin(View, Generic[ModelT]):
         if self.permission_prefix is not None:
             action = {
                 "view": "list",
+                "read": "read",
                 "add": "create",
                 "change": "update",
                 "delete": "delete",
             }.get(operation, operation)
             return has_permission(self.request.user, f"{self.permission_prefix}.{action}")
-        return has_permission(self.request.user, model_permission(model, operation))
+        return has_permission(
+            self.request.user, model_permission(model, "view" if operation == "read" else operation)
+        )
 
     def route_url(self, operation: str, **params: Any) -> str | None:
         if name := self.route_names.get(operation):

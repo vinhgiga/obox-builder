@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Any, ClassVar, cast
+from uuid import uuid4
 
 import sqlalchemy as sa
 from fastapi import Request
 from fastapi.responses import RedirectResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
+from pydantic import ValidationError as SchemaError
 from sqlalchemy.orm import Mapper
 
 from obox.core.async_utils import invoke
@@ -100,6 +102,7 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
     action: WriteAction
     fieldsets: Sequence[tuple[str | None, dict[str, Any]]] = ()
     template_name_suffix = "form"
+    idempotent = False
 
     def check(self) -> None:
         super().check()
@@ -149,7 +152,10 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
         permitted = {
             form.add_prefix(name) for name, field in form.fields.items() if not field.disabled
         }
-        if form.data.keys() - permitted - {"csrfmiddlewaretoken"}:
+        controls = {"csrfmiddlewaretoken"}
+        if self.idempotent:
+            controls.add("obox_submission")
+        if form.data.keys() - permitted - controls:
             raise PermissionDenied("These fields cannot be written.")
         return form
 
@@ -180,7 +186,10 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
                     field if field in form.fields and not form.fields[field].disabled else None,
                     messages,
                 )
-            return await self.form_invalid(form)
+            response = await self.form_invalid(form)
+            if isinstance(exc, ResourceConflict) and self.action == "delete":
+                response.status_code = 409
+            return response
         return await super().form_valid(form)
 
     async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -215,6 +224,91 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
 
 class CreateView(_RecordFormView[ModelT]):
     action = "create"
+    prefill_fields: Sequence[str] = ()
+    conditional_fields: ClassVar[Mapping[str, tuple[str, str]]] = {}
+
+    def check(self) -> None:
+        super().check()
+        referenced = set(self.prefill_fields) | set(self.conditional_fields)
+        referenced.update(control for control, _ in self.conditional_fields.values())
+        if referenced:
+            resource = self.resource() if isinstance(self.resource, type) else self.resource
+            if not referenced.issubset(resource.writable):
+                raise ImproperlyConfigured(
+                    "Choose writable fields for form prefills and conditions."
+                )
+
+    async def get_form(self) -> Form[Any]:
+        form = await super().get_form()
+        resource = self.bound_resource()
+        if not form.is_bound:
+            for name in self.prefill_fields:
+                values = self.request.query_params.getlist(name)
+                if name not in form.fields or form.fields[name].disabled or len(values) != 1:
+                    continue
+                try:
+                    adapter = TypeAdapter(resource.specs[name].annotation)
+                    form.initial[name] = adapter.validate_python(values[0])
+                except SchemaError:
+                    continue
+        for name, (control, expected) in self.conditional_fields.items():
+            field = form.fields[name]
+            if field.disabled or form.fields[control].disabled:
+                continue
+            active = str(form[control].value()) == expected
+            value = form[name].value()
+            field.required = active
+            field.widget.attrs.update(
+                {
+                    "data-condition-source": form[control].id_for_label,
+                    "data-condition-value": expected,
+                }
+            )
+            if form.is_bound and active and (value is None or not str(value).strip()):
+                form.add_error(name, "This field is required.")
+            elif form.is_bound and not active and value not in (None, ""):
+                form.add_error(name, "This field is unavailable for the selected value.")
+        return form
+
+    async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = await super().get_context_data(**kwargs)
+        if self.idempotent:
+            context["submission_key"] = (
+                getattr(self.request.state, "obox_submission", None) or uuid4().hex
+            )
+        context["has_conditional_fields"] = bool(self.conditional_fields)
+        return context
+
+    async def form_valid(self, form: Form[Any]) -> Response:
+        if not self.idempotent:
+            return await super().form_valid(form)
+        service = self.request.app.state.obox.feature("idempotency")
+        if service is None:
+            raise ImproperlyConfigured("Install idempotency before enabling form retries.")
+        data = await self.request.form()
+        keys = data.getlist("obox_submission")
+        if len(keys) != 1 or not isinstance(keys[0], str) or len(keys[0]) != 32:
+            raise BuilderValidationError({"__all__": ["Use a valid submission key."]})
+        key = keys[0]
+        self.request.state.obox_submission = key
+        payload = {}
+        for name in sorted(data.keys() - {"csrfmiddlewaretoken", "obox_submission"}):
+            values = data.getlist(name)
+            if any(not isinstance(value, str) for value in values):
+                raise BuilderValidationError({"__all__": ["Form retries require text inputs."]})
+            payload[name] = values
+        async with self.session.begin_nested() as transaction:
+            receipt, replay = await service.begin(
+                payload, self.request.state.obox_context, form_key=key
+            )
+            if replay:
+                return RedirectResponse(receipt.response["location"], status_code=303)
+            response = await super().form_valid(form)
+            if response.status_code == 303:
+                receipt.response = {"location": response.headers["location"]}
+            else:
+                await transaction.rollback()
+            return response
 
 
 class UpdateView(_RecordFormView[ModelT]):

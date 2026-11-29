@@ -1,6 +1,7 @@
 (() => {
   const table = document.querySelector("[data-list-table]");
-  if (!table) return;
+  const config = document.querySelector("[data-list-config]");
+  if (!config) return;
 
   const menus = [...document.querySelectorAll(".grid-toolbar details.field-menu")];
   const closeMenus = () =>
@@ -25,8 +26,8 @@
     if (event.key === "Escape") closeMenus();
   });
 
-  const body = table.tBodies[0];
-  const { fields, filter } = JSON.parse(document.querySelector("[data-list-config]").textContent);
+  const body = table?.tBodies[0];
+  const { fields, filter } = JSON.parse(config.textContent);
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const filterSpecs = new Map(fields.map((field) => [field.name, field]));
   const setQueryParams = (updates) => {
@@ -174,7 +175,10 @@
   };
   const configureFilterValue = (row, spec, op, currentValue) => {
     let value = row.querySelector("[data-filter-value]");
-    const wantsSelect = op !== "in" && (spec.kind === "choice" || spec.kind === "boolean");
+    const foreignChoice = spec.foreign_choices && ["is", "is_not", "in"].includes(op);
+    const wantsSelect = Boolean(
+      foreignChoice || (op !== "in" && (spec.kind === "choice" || spec.kind === "boolean")),
+    );
     if (wantsSelect !== (value.tagName === "SELECT")) {
       const replacement = document.createElement(wantsSelect ? "select" : "input");
       replacement.className = "form-control form-control-sm";
@@ -187,14 +191,15 @@
     value.dataset.filterValue = "";
     value.setAttribute("aria-label", "Filter value");
     if (value.tagName === "SELECT") {
-      value.replaceChildren(new Option("Choose a value", ""));
+      value.multiple = op === "in";
+      value.replaceChildren(...(value.multiple ? [] : [new Option("Choose a value", "")]));
       const choices =
         spec.kind === "boolean"
           ? [
               ["true", "Yes"],
               ["false", "No"],
             ]
-          : (spec.choices || []).map((choice) => [choice, choice]);
+          : (spec.foreign_choices ?? (spec.choices || []).map((choice) => [choice, choice]));
       choices.forEach(([key, label]) => {
         value.add(new Option(label, key));
       });
@@ -205,11 +210,18 @@
       if (spec.kind === "number") value.step = "any";
       value.placeholder = spec.kind === "datetime" ? "YYYY-MM-DDTHH:MM" : "Enter a value";
     }
-    if (op === "in") {
+    if (op === "in" && value.tagName !== "SELECT") {
       value.type = "text";
       value.placeholder = 'JSON array, e.g. ["A","B"]';
     }
-    value.value = Array.isArray(currentValue) ? JSON.stringify(currentValue) : (currentValue ?? "");
+    if (value.multiple) {
+      const selected = (parseFilterArray(currentValue) ?? []).map(String);
+      for (const option of value.options) option.selected = selected.includes(option.value);
+    } else {
+      value.value = Array.isArray(currentValue)
+        ? JSON.stringify(currentValue)
+        : (currentValue ?? "");
+    }
     const noValue = ["is_empty", "is_not_empty"].includes(op);
     value.hidden = noValue;
     value.disabled = noValue;
@@ -282,7 +294,9 @@
       const sync = () => {
         child.field = field.value;
         child.op = op.value;
-        child.value = value.value;
+        child.value = value.multiple
+          ? [...value.selectedOptions].map((option) => option.value)
+          : value.value;
         child.draft = !filterIsValid(child);
         renderFilterCount();
       };
@@ -382,14 +396,25 @@
     renderFilter();
   });
 
-  const headings = [...body.querySelectorAll("[data-group-toggle]")];
+  document.querySelector("[data-record-list]")?.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const links = [...event.currentTarget.querySelectorAll("li a")];
+    const position = links.indexOf(document.activeElement);
+    if (position < 0) return;
+    const next = links[position + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) {
+      event.preventDefault();
+      next.focus();
+    }
+  });
+  const headings = [...(body?.querySelectorAll("[data-group-toggle]") ?? [])];
   const toggleGroup = (button, expanded) => {
     button.setAttribute("aria-expanded", String(expanded));
     button.querySelector(".group-caret").textContent = expanded ? "▾" : "▸";
   };
   const updateGroups = () => {
     let collapsedDepth = 0;
-    for (const row of body.rows) {
+    for (const row of body?.rows ?? []) {
       const depth = Number(row.dataset.groupDepth);
       if (depth && depth <= collapsedDepth) collapsedDepth = 0;
       row.hidden = collapsedDepth > 0;

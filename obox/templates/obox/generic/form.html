@@ -17,13 +17,16 @@
     <form method="post"
           {% if form.is_multipart() %} enctype="multipart/form-data"{% endif %}>
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      {% if submission_key %}
+        <input type="hidden" name="obox_submission" value="{{ submission_key }}">
+      {% endif %}
       {% for group in fieldsets %}
         <fieldset class="mb-4">
           {% if group.title %}<legend class="form-label fw-semibold">{{ group.title }}</legend>{% endif %}
           {% if group.description %}<p class="text-secondary">{{ group.description }}</p>{% endif %}
           {% for name in group.fields %}
             {% if name in readonly_fields %}
-              <div class="mb-3">
+              <div class="mb-3" data-record-field>
                 <div class="form-label text-secondary">{{ name.replace('_', ' ').capitalize() }}</div>
                 <div>{{ readonly_values[name] }}</div>
               </div>
@@ -42,7 +45,7 @@
       {% else %}
         <div class="generic-form-fields">
           {% for field in form %}
-            <div class="mb-3">
+            <div class="mb-3" data-record-field>
               {% if not field.is_hidden %}<label class="form-label"
        for="{{ field.id_for_label }}">{{ field.label }}</label>{% endif %}
               {{ field }}
@@ -62,4 +65,10 @@
       {% endif %}
     </form>
   </div>
+{% endblock %}
+{% block scripts %}
+  {{ super() }}
+  {% if has_conditional_fields %}
+    <script src="{{ request.url_for('obox_static', path='form.js') }}"></script>
+  {% endif %}
 {% endblock %}

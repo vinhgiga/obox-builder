@@ -8,7 +8,6 @@ const source = readFileSync(
   "utf8",
 ).replace('"./http.js"', JSON.stringify(client));
 const {
-  chartData,
   chartConfiguration,
   ComponentLoader,
   pooled,
@@ -201,16 +200,43 @@ test("pivot collapse retains the selected group subtotal", () => {
   );
 });
 
-test("charts retain exact values for tooltips and omit zero/null circular slices", () => {
-  const data = { rows: [null, "", "large"], rowTotals: [null, "0.00", "9007199254740993.01"] };
-  const bar = chartData(data, "bar", "Empty");
-  assert.equal(bar[0].label, "Empty");
-  assert.equal(bar[1].label, "");
-  assert.equal(bar[2].value, "9007199254740993.01");
+test("charts retain exact tooltip values and suppress labels for empty circular slices", () => {
+  const points = [
+    { x: null, y: null },
+    { x: "", y: "0.00" },
+    { x: "large", y: "9007199254740993.01" },
+  ];
+  const chart = (kind) =>
+    chartConfiguration(
+      {
+        categories: points.map(({ x }) => x),
+        config: { kind, labels: true, primaryAxis: {} },
+        series: [{ id: "total", label: "Total", axis: "primary", kind, points }],
+      },
+      { empty: "Empty" },
+      () => {},
+    );
+  const bar = chart("bar");
+  assert.deepEqual(bar.data.labels, ["Empty", "", "large"]);
+  assert.equal(
+    bar.options.plugins.tooltip.callbacks.label({
+      datasetIndex: 0,
+      dataIndex: 2,
+      dataset: bar.data.datasets[0],
+    }),
+    "Total: 9007199254740993.01",
+  );
   for (const kind of ["pie", "donut"]) {
-    assert.deepEqual(chartData(data, kind, "Empty"), [
-      { key: "large", value: "9007199254740993.01" },
-    ]);
+    const circular = chart(kind);
+    const labels = [];
+    const element = { tooltipPosition: () => ({ x: 10, y: 15 }) };
+    circular.plugins[0].afterDatasetsDraw({
+      data: circular.data,
+      ctx: { save() {}, restore() {}, fillText: (label) => labels.push(label) },
+      isDatasetVisible: () => true,
+      getDatasetMeta: () => ({ data: points.map(() => element) }),
+    });
+    assert.deepEqual(labels, ["9007199254740993.01"]);
   }
 });
 
@@ -276,18 +302,30 @@ test("only the selected chart exposes its menu", () => {
 test("expanded chart records follow chart categories and current filters", () => {
   const widget = { dataset: { drill: "true", recordsUrl: "/records" } };
   const filters = new URLSearchParams({ "filter.region": "South" });
-  const selections = widgetRecordSelections(widget, { rows: ["North", null] }, filters, {
-    empty: "Empty",
-    allRecords: "All records",
-  });
+  const selections = widgetRecordSelections(
+    widget,
+    {
+      series: [
+        {
+          points: [
+            { x: "North", selector: "north-token" },
+            { x: null, selector: "empty-token" },
+            { x: "No records", selector: null },
+          ],
+        },
+      ],
+    },
+    filters,
+    { empty: "Empty" },
+  );
 
   assert.deepEqual(
     selections.map(({ label }) => label),
-    ["North", "Empty", "All records"],
+    ["North", "Empty"],
   );
   assert.equal(new URL(selections[0].url).searchParams.get("filter.region"), "South");
-  assert.equal(new URL(selections[0].url).searchParams.get("row"), '"North"');
-  assert.equal(new URL(selections.at(-1).url).searchParams.has("row"), false);
+  assert.equal(new URL(selections[0].url).searchParams.get("selector"), "north-token");
+  assert.equal(new URL(selections[1].url).searchParams.get("selector"), "empty-token");
 });
 
 test("widget loading caps concurrent requests at two", async () => {

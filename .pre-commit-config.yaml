@@ -33,7 +33,7 @@ repos:
     rev: v2.4.1
     hooks:
       - id: codespell
-        exclude: ^(pnpm-lock\.yaml|obox/contrib/analytics/static/chart\.umd\.js)$
+        exclude: ^(pnpm-lock\.yaml|obox/contrib/analytics/static/chart\.umd\.js|tests/fixtures/chinook_full\.json)$
   - repo: local
     hooks:
       - id: djlint

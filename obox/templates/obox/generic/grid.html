@@ -150,78 +150,107 @@
   </div>
   <div class="collection-body">
     <div class="grid-body">
-      <div class="grid-scroll"
-           role="region"
-           aria-label="{{ title }} records"
-           tabindex="0">
-        <table class="table table-vcenter record-grid"
-               data-list-table
-               {% if row_indexes %}aria-rowcount="{{ total + 1 }}"{% endif %}>
-          <thead>
-            <tr{% if row_indexes %} aria-rowindex="1"{% endif %}>
-              <th scope="col" class="row-number"><span aria-hidden="true">#</span></th>
-              {% for field in columns %}
-                <th scope="col"
-                    {% if sorted_column and sorted_column.field == field.name %} aria-sort="{{ 'descending' if sorted_column.descending else 'ascending' }}" {% endif %}>
-                  <span class="field-type-icon" aria-hidden="true">{{ {"number": "#", "choice": "⊙", "boolean": "⊙", "date": "▦", "datetime": "▦", "time": "▦"}.get(field.kind, "≡") }}</span>
-                  {{ field.label }}
-                </th>
-              {% endfor %}
-              {% if not columns %}<th scope="col">Record</th>{% endif %}
-            </tr>
-          </thead>
-          <tbody>
-            {% set span = ([columns|length, 1]|max) + 1 %}
+      {% if layout in ("gallery", "list") %}
+        <div class="grid-scroll px-3 pt-3">
+          <ul class="list-unstyled {{ 'row row-cards' if layout == 'gallery' else 'list-group' }}"
+              {% if layout == "list" %}data-record-list{% endif %}>
             {% for row in rows %}
-              {% set number = page.start_index + loop.index0 %}
-              {% set label = row["values"][0] if row["values"] else row.pk %}
-              {% for group in row.groups %}
-                <tr class="group-header" data-group-depth="{{ group.depth }}">
-                  <td colspan="{{ span }}">
-                    <button type="button"
-                            class="group-toggle"
-                            data-group-toggle
-                            aria-expanded="true">
-                      <span class="group-caret" aria-hidden="true">▾</span>
-                      <span class="group-name">{{ group.label }}</span>
-                      <span class="group-value">{{ group.value.value|default(group.value) if group.value is not none and group.value != '' else 'Empty' }}</span>
-                      <span class="group-count">{{ group.count }} {{ "record" if group.count == 1 else "records" }}</span>
-                    </button>
-                  </td>
+              <li class="{{ 'col-sm-6 col-lg-4' if layout == 'gallery' else 'list-group-item' }}">
+                <div class="{{ 'card card-body' if layout == 'gallery' else 'd-flex gap-3 align-items-center' }}">
+                  {% if layout == "gallery" %}
+                    <div class="bg-secondary-lt ratio ratio-16x9 mb-3 rounded"
+                         role="img"
+                         aria-label="{% trans %}No image{% endtrans %}"></div>
+                  {% endif %}
+                  {% if row.url %}
+                    <a href="{{ row.url }}">{{ row["values"][0] if row["values"] else row.pk }}</a>
+                  {% elif row["values"] %}
+                    <span>{{ row["values"][0] }}</span>
+                  {% endif %}
+                  {% for value in row["values"][1:] if value is not none %}
+                    <span class="text-secondary">{{ value }}</span>
+                  {% endfor %}
+                </div>
+              </li>
+            {% else %}
+              <li>{% trans %}No records.{% endtrans %}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% else %}
+        <div class="grid-scroll"
+             role="region"
+             aria-label="{{ title }} records"
+             tabindex="0">
+          <table class="table table-vcenter record-grid"
+                 data-list-table
+                 {% if row_indexes %}aria-rowcount="{{ total + 1 }}"{% endif %}>
+            <thead>
+              <tr{% if row_indexes %} aria-rowindex="1"{% endif %}>
+                <th scope="col" class="row-number"><span aria-hidden="true">#</span></th>
+                {% for field in columns %}
+                  <th scope="col"
+                      {% if sorted_column and sorted_column.field == field.name %} aria-sort="{{ 'descending' if sorted_column.descending else 'ascending' }}" {% endif %}>
+                    <span class="field-type-icon" aria-hidden="true">{{ {"number": "#", "choice": "⊙", "boolean": "⊙", "date": "▦", "datetime": "▦", "time": "▦"}.get(field.kind, "≡") }}</span>
+                    {{ field.label }}
+                  </th>
+                {% endfor %}
+                {% if not columns %}<th scope="col">Record</th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% set span = ([columns|length, 1]|max) + 1 %}
+              {% for row in rows %}
+                {% set number = page.start_index + loop.index0 %}
+                {% set label = row["values"][0] if row["values"] else row.pk %}
+                {% for group in row.groups %}
+                  <tr class="group-header" data-group-depth="{{ group.depth }}">
+                    <td colspan="{{ span }}">
+                      <button type="button"
+                              class="group-toggle"
+                              data-group-toggle
+                              aria-expanded="true">
+                        <span class="group-caret" aria-hidden="true">▾</span>
+                        <span class="group-name">{{ group.label }}</span>
+                        <span class="group-value">{{ group.value.value|default(group.value) if group.value is not none and group.value != '' else 'Empty' }}</span>
+                        <span class="group-count">{{ group.count }} {{ "record" if group.count == 1 else "records" }}</span>
+                      </button>
+                    </td>
+                  </tr>
+                {% endfor %}
+                <tr data-grid-row{% if row_indexes %}
+                    aria-rowindex="{{ number + 1 }}"
+                    {% endif %}>
+                  <td class="row-number"><span class="row-index">{{ number }}</span></td>
+                  {% for field in columns %}
+                    {% set value = row["values"][loop.index0] %}
+                    <td>
+                      <div class="cell-value">
+                        {% if field.kind == "choice" and value is not none %}
+                          <span class="badge bg-azure-lt">{{ value.value|default(value) }}</span>
+                        {% elif value is not none %}
+                          <span>{{ value }}</span>
+                        {% endif %}
+                        {% if field.primary and row.url %}
+                          <a class="collection-open"
+                             href="{{ row.url }}"
+                             aria-label="Open record {{ label }}">↗</a>
+                        {% endif %}
+                      </div>
+                    </td>
+                  {% else %}
+                    <td>{% if row.url %}<a href="{{ row.url }}">Open record</a>{% endif %}</td>
+                  {% endfor %}
+                </tr>
+              {% else %}
+                <tr>
+                  <td class="grid-empty" colspan="{{ span }}">No records.</td>
                 </tr>
               {% endfor %}
-              <tr data-grid-row{% if row_indexes %}
-                  aria-rowindex="{{ number + 1 }}"
-                  {% endif %}>
-                <td class="row-number"><span class="row-index">{{ number }}</span></td>
-                {% for field in columns %}
-                  {% set value = row["values"][loop.index0] %}
-                  <td>
-                    <div class="cell-value">
-                      {% if field.kind == "choice" and value is not none %}
-                        <span class="badge bg-azure-lt">{{ value.value|default(value) }}</span>
-                      {% elif value is not none %}
-                        <span>{{ value }}</span>
-                      {% endif %}
-                      {% if field.primary and row.url %}
-                        <a class="collection-open"
-                           href="{{ row.url }}"
-                           aria-label="Open record {{ label }}">↗</a>
-                      {% endif %}
-                    </div>
-                  </td>
-                {% else %}
-                  <td>{% if row.url %}<a href="{{ row.url }}">Open record</a>{% endif %}</td>
-                {% endfor %}
-              </tr>
-            {% else %}
-              <tr>
-                <td class="grid-empty" colspan="{{ span }}">No records.</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
       {% if add_url %}
         <a class="grid-add" href="{{ add_url }}">
           <span class="grid-add-icon" aria-hidden="true">＋</span>
@@ -230,6 +259,7 @@
       {% endif %}
       <footer class="grid-footer">
         <span>{{ total }} {{ "record" if total == 1 else "records" }}</span>
+        {% if export_url %}<a href="{{ export_url }}">{% trans %}Download CSV{% endtrans %}</a>{% endif %}
         <div class="grid-pagination">
           {% if previous_url %}<a href="{{ previous_url }}"
    aria-label="Previous page">‹</a>{% endif %}

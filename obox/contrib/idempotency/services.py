@@ -38,11 +38,15 @@ class Idempotency:
             raise ImproperlyConfigured("Idempotency is already installed.")
         self.app = app
 
-    async def begin(self, payload: Any, ctx: Context) -> tuple[Receipt | None, bool]:
+    async def begin(
+        self, payload: Any, ctx: Context, *, form_key: str | None = None
+    ) -> tuple[Receipt | None, bool]:
         request = ctx.request
-        if request is None or "idempotency-key" not in request.headers:
+        if request is None:
             return None, False
-        keys = request.headers.getlist("idempotency-key")
+        keys = [form_key] if form_key is not None else request.headers.getlist("idempotency-key")
+        if not keys:
+            return None, False
         key = keys[0]
         if len(keys) != 1 or not 1 <= len(key) <= 255 or any(not 33 <= ord(c) <= 126 for c in key):
             raise invalid("Idempotency-Key", "Use one key of 1-255 visible ASCII characters.")
@@ -54,6 +58,8 @@ class Idempotency:
             request.scope.get("root_path", "") + request.url.path,
             key,
         ]
+        if form_key is not None:
+            binding.append("form")
         digest = hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
         fingerprint = hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()

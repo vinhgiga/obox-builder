@@ -99,7 +99,7 @@ class Select(Widget):
         values = (
             value if self.allow_multiple_selected and isinstance(value, (list, tuple)) else [value]
         )
-        selected = {str(item) for item in values}
+        selected = {"" if item is None else str(item) for item in values}
         for key, label in self.choices:
             attributes = _attrs({"value": key, "selected": str(key) in selected})
             options.append(f"<option {attributes}>{escape(str(label))}</option>")

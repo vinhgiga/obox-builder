@@ -94,7 +94,7 @@ class EntryService:
 
 class Entries(ModelResource[Entry]):
     model = Entry
-    write_schema = EntryInput
+    write_schema: type[BaseModel] = EntryInput
     readonly_fields = ["owner_id"]
     fields = ["id", "name", "amount", "owner_id", "payload"]
     ordering = ["name"]
@@ -215,6 +215,7 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
                     "filter",
                     "q",
                     "ordering",
+                    "fields",
                 }
                 lookup = paths["/api/entries/{id}"]["get"]["parameters"][0]
                 assert lookup["name"] == "id"
