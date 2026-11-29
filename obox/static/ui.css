@@ -1343,20 +1343,8 @@ button.filter-add:disabled {
   min-width: 0;
 }
 .collection-open {
-  margin-inline-start: 0.5rem;
-  font-size: 0.8rem;
-}
-.grid-virtualized .collection-open {
-  flex: none;
-}
-.grid-virtualized .cell-value:has(> .collection-open) {
-  display: inline-flex;
-  align-items: center;
-  width: auto;
-  max-width: 100%;
-  vertical-align: top;
-}
-.grid-virtualized .cell-value:has(> .collection-open) > span {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

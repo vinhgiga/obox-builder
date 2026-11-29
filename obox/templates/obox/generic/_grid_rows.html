@@ -1,7 +1,6 @@
 {% set span = ([columns|length, 1]|max) + 1 %}
 {% for row in rows %}
   {% set number = page.start_index + loop.index0 %}
-  {% set label = row["values"][0] if row["values"] else row.pk %}
   {% for group in row.groups %}
     <tr class="group-header"
         data-group-depth="{{ group.depth }}"
@@ -27,15 +26,12 @@
       {% set value = row["values"][loop.index0] %}
       <td{% if field.kind == "number" %} class="numeric-cell"{% endif %}>
         <div class="cell-value">
-          {% if field.kind == "choice" and value is not none %}
+          {% if field.primary and row.url and value is not none %}
+            <a class="collection-open" href="{{ row.url }}">{{ value|striptags }}</a>
+          {% elif field.kind == "choice" and value is not none %}
             <span class="badge bg-azure-lt">{{ value.value|default(value) }}</span>
           {% elif value is not none %}
             <span>{{ value }}</span>
-          {% endif %}
-          {% if field.primary and row.url %}
-            <a class="collection-open"
-               href="{{ row.url }}"
-               aria-label="Open record {{ label }}">↗</a>
           {% endif %}
         </div>
       </td>
