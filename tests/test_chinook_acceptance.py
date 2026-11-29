@@ -1133,7 +1133,16 @@ def test_C09_C23_C25_M04_M07_browser_interactions(run: Run) -> None:
             try:
                 page = await browser.new_page()
                 await page.route("http://test/**", serve)
-                await page.goto("http://test/admin/track")
+                await page.goto("http://test/admin/album")
+                menu = page.locator("[data-app-tab-menu]")
+                await menu.locator("summary").click()
+                assert await page.locator("thead .row-number").evaluate("""header => {
+                    const { x, y, width, height } = header.getBoundingClientRect();
+                    const target = document.elementFromPoint(x + width / 2, y + height / 2);
+                    return Boolean(target?.closest('[data-app-tab-menu]'));
+                }""")
+                await menu.locator('a[href="/admin/track"]').click()
+                await expect(page).to_have_url("http://test/admin/track")
                 await page.locator("summary").get_by_text("Sort", exact=True).click()
                 sort = page.locator('[data-order-query="ordering"]')
                 await sort.locator("[data-order-field]").first.select_option("unit_price")
