@@ -1,4 +1,4 @@
-{% extends base_template|default("obox/base.html") %}
+{% extends "obox/generic/_grid_page.html" if grid_rows else base_template|default("obox/base.html") %}
 {% block body_class %}page grid-layout{% endblock %}
 {% block main_class %}grid-page{% endblock %}
 {% block page_container_class %}grid-page-container{% endblock %}
@@ -6,7 +6,6 @@
 {% block content_class %}grid-content{% endblock %}
 {% block content %}
   {% set sorted_column = (query.group or query.sort)|first|default(none) %}
-  {% set row_indexes = page.is_paginated and not query.group %}
   {% set current_view_name = view_name or {"grid": _("Grid view"), "gallery": _("Gallery view"), "list": _("List view")}[layout] %}
   {% set summary_labels = {"empty": _("Empty"), "filled": _("Filled"), "unique": _("Unique"), "percent-empty": _("Percent Empty"), "percent-filled": _("Percent Filled"), "percent-unique": _("Percent Unique"), "sum": _("Sum"), "average": _("Average"), "minimum": _("Minimum"), "maximum": _("Maximum")} %}
   <script type="application/json"
@@ -286,6 +285,7 @@
              tabindex="0">
           <table class="table table-vcenter record-grid"
                  data-list-table
+                 data-virtual-grid="{{ page.number }}"
                  {% if row_indexes %}aria-rowcount="{{ total + 1 }}"{% endif %}>
             <thead>
               <tr{% if row_indexes %} aria-rowindex="1"{% endif %}>
@@ -302,59 +302,24 @@
               </tr>
             </thead>
             <tbody>
-              {% set span = ([columns|length, 1]|max) + 1 %}
-              {% for row in rows %}
-                {% set number = page.start_index + loop.index0 %}
-                {% set label = row["values"][0] if row["values"] else row.pk %}
-                {% for group in row.groups %}
-                  <tr class="group-header" data-group-depth="{{ group.depth }}">
-                    <td colspan="{{ span }}">
-                      <button type="button"
-                              class="group-toggle"
-                              data-group-toggle
-                              aria-expanded="true">
-                        <span class="group-caret" aria-hidden="true">▾</span>
-                        <span class="group-name">{{ group.label }}</span>
-                        <span class="group-value">{{ group.value.value|default(group.value) if group.value is not none and group.value != '' else 'Empty' }}</span>
-                        <span class="group-count">{{ group.count }} {{ "record" if group.count == 1 else "records" }}</span>
-                      </button>
-                    </td>
-                  </tr>
-                {% endfor %}
-                <tr data-grid-row{% if row_indexes %}
-                    aria-rowindex="{{ number + 1 }}"
-                    {% endif %}>
-                  <td class="row-number"><span class="row-index">{{ number }}</span></td>
-                  {% for field in columns %}
-                    {% set value = row["values"][loop.index0] %}
-                    <td{% if field.kind == "number" %} class="numeric-cell"{% endif %}>
-                      <div class="cell-value">
-                        {% if field.kind == "choice" and value is not none %}
-                          <span class="badge bg-azure-lt">{{ value.value|default(value) }}</span>
-                        {% elif value is not none %}
-                          <span>{{ value }}</span>
-                        {% endif %}
-                        {% if field.primary and row.url %}
-                          <a class="collection-open"
-                             href="{{ row.url }}"
-                             aria-label="Open record {{ label }}">↗</a>
-                        {% endif %}
-                      </div>
-                    </td>
-                  {% else %}
-                    <td>{% if row.url %}<a href="{{ row.url }}">Open record</a>{% endif %}</td>
-                  {% endfor %}
-                </tr>
-              {% else %}
-                <tr>
-                  <td class="grid-empty" colspan="{{ span }}">No records.</td>
-                </tr>
-              {% endfor %}
+              {% block grid_body %}
+                {% include "obox/generic/_grid_rows.html" %}
+              {% endblock %}
             </tbody>
           </table>
         </div>
       {% endif %}
       <div class="grid-status">
+        {% if layout == "grid" and next_url %}
+          <div class="grid-load-feedback" data-grid-load>
+            <span role="status"
+                  data-grid-loading="{{ _('Loading more records…') }}"
+                  data-grid-load-error="{{ _('Couldn’t load more records.') }}"></span>
+            <button class="btn btn-sm btn-outline-secondary"
+                    type="button"
+                    hidden>{% trans %}Retry{% endtrans %}</button>
+          </div>
+        {% endif %}
         {% if add_url %}
           <a class="grid-add" href="{{ add_url }}">
             <span class="grid-add-icon" aria-hidden="true">＋</span>
@@ -385,7 +350,9 @@
             <div class="grid-pagination">
               {% if previous_url %}<a href="{{ previous_url }}"
    aria-label="Previous page">‹</a>{% endif %}
-              {% if next_url %}<a href="{{ next_url }}" aria-label="Next page">›</a>{% endif %}
+              {% if next_url %}<a href="{{ next_url }}"
+   data-grid-next
+   aria-label="Next page">›</a>{% endif %}
             </div>
           {% else %}
             <span>{{ total }} {{ "record" if total == 1 else "records" }}</span>
@@ -411,4 +378,8 @@
 {% endblock %}
 {% block scripts %}
   <script src="{{ request.url_for('obox_static', path='list.js') }}"></script>
+  {% if layout == "grid" %}
+    <script type="module"
+            src="{{ request.url_for('obox_static', path='grid.js') }}"></script>
+  {% endif %}
 {% endblock %}

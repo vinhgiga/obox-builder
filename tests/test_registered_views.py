@@ -542,6 +542,25 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
                 footer_end = response.text.index("</footer>", footer_start)
                 assert footer_end < response.text.index("data-horizontal-scroll")
 
+                fragment = await client.get(
+                    "/admin/summary", params={"grid_rows": 1, "page": 2, "q": "a"}
+                )
+                assert fragment.status_code == 200
+                assert fragment.headers["cache-control"] == "private, no-store"
+                assert 'data-grid-page="2"' in fragment.text
+                assert 'data-grid-total="3"' in fragment.text
+                assert 'data-grid-next="http://test/admin/summary?page=3&amp;q=a"' in fragment.text
+                assert fragment.text.count("data-grid-row") == 1
+                assert 'aria-rowindex="3"' in fragment.text
+                assert ">beta<" in fragment.text
+                assert "<footer" not in fragment.text
+                assert "/admin/summary/2/edit" in fragment.text
+                last = await client.get("/admin/summary", params={"grid_rows": 1, "page": 3})
+                assert 'data-grid-next=""' in last.text
+                assert ">gamma<" in last.text
+                missing = await client.get("/admin/summary", params={"grid_rows": 1, "page": 4})
+                assert missing.status_code == 404
+
                 filtered = await client.get("/admin/summary", params={"q": "beta"})
                 filtered_footer = filtered.text.split(
                     '<footer class="grid-footer grid-footer-grid"', 1

@@ -1,0 +1,7 @@
+<table data-grid-page="{{ page.number }}"
+       data-grid-next="{{ next_url or '' }}"
+       data-grid-total="{{ total }}">
+  <tbody>
+    {% block grid_body %}{% endblock %}
+  </tbody>
+</table>

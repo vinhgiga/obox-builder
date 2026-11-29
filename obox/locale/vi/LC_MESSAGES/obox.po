@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 20:53+0700\n"
+"POT-Creation-Date: 2026-11-29 22:18+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:11
+#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:10
 msgid "Empty"
 msgstr "Trống"
 
@@ -493,81 +493,93 @@ msgstr "Bạn chưa có ứng dụng nào được cấp quyền."
 msgid "Show password"
 msgstr "Hiện mật khẩu"
 
-#: obox/templates/obox/generic/grid.html:10
+#: obox/templates/obox/generic/grid.html:9
 msgid "Grid view"
 msgstr "Dạng lưới"
 
-#: obox/templates/obox/generic/grid.html:10
+#: obox/templates/obox/generic/grid.html:9
 msgid "Gallery view"
 msgstr "Dạng thư viện"
 
-#: obox/templates/obox/generic/grid.html:10
+#: obox/templates/obox/generic/grid.html:9
 msgid "List view"
 msgstr "Dạng danh sách"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Filled"
 msgstr "Có dữ liệu"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Unique"
 msgstr "Duy nhất"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Percent Empty"
 msgstr "% trống"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Percent Filled"
 msgstr "% có dữ liệu"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Percent Unique"
 msgstr "% duy nhất"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Sum"
 msgstr "Tổng"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Average"
 msgstr "Trung bình"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Minimum"
 msgstr "Nhỏ nhất"
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Maximum"
 msgstr "Lớn nhất"
 
-#: obox/templates/obox/generic/grid.html:21
+#: obox/templates/obox/generic/grid.html:20
 msgid "Toggle views"
 msgstr "Ẩn/hiện danh sách chế độ xem"
 
-#: obox/templates/obox/generic/grid.html:36
+#: obox/templates/obox/generic/grid.html:35
 msgid "Download CSV"
 msgstr "Tải CSV"
 
-#: obox/templates/obox/generic/grid.html:38
+#: obox/templates/obox/generic/grid.html:37
 msgid "No actions configured."
 msgstr "Chưa có thao tác nào được cấu hình."
 
+#: obox/templates/obox/generic/grid.html:247
 #: obox/templates/obox/generic/grid.html:248
-#: obox/templates/obox/generic/grid.html:249
 msgid "Views"
 msgstr "Chế độ xem"
 
-#: obox/templates/obox/generic/grid.html:265
+#: obox/templates/obox/generic/grid.html:264
 msgid "No image"
 msgstr "Chưa có ảnh"
 
-#: obox/templates/obox/generic/grid.html:278
+#: obox/templates/obox/generic/grid.html:277
 #, fuzzy
 msgid "No records."
 msgstr "Không có bản ghi."
 
-#: obox/templates/obox/generic/grid.html:404
+#: obox/templates/obox/generic/grid.html:316
+msgid "Loading more records…"
+msgstr "Đang tải thêm bản ghi…"
+
+#: obox/templates/obox/generic/grid.html:317
+msgid "Couldn’t load more records."
+msgstr "Không thể tải thêm bản ghi."
+
+#: obox/templates/obox/generic/grid.html:320
+msgid "Retry"
+msgstr "Thử lại"
+
+#: obox/templates/obox/generic/grid.html:371
 msgid "Scroll records horizontally"
 msgstr ""
 

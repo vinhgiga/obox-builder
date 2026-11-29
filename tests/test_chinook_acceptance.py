@@ -1182,3 +1182,130 @@ def test_C09_C23_C25_M04_M07_browser_interactions(run: Run) -> None:
                 await browser.close()
 
     run(case)
+
+
+def test_grid_scroll_loads_and_virtualizes_pages(run: Run) -> None:
+    async def case(client: Client, sessions: Sessions, _app: FastAPI) -> None:
+        from playwright.async_api import Route, async_playwright, expect
+
+        total = (await sql(sessions, "SELECT COUNT(*) FROM artist"))[0][0]
+        last_page = (total + 49) // 50
+        pages: list[int] = []
+        fail = asyncio.Event()
+
+        async def serve(route: Route) -> None:
+            url = httpx.URL(route.request.url)
+            if url.params.get("grid_rows"):
+                assert url.params.get("ordering") == "-name"
+                pages.append(int(url.params["page"]))
+                if len(pages) == 1:
+                    await fail.wait()
+                    await route.fulfill(status=503)
+                    return
+            result = await client.get(url)
+            await route.fulfill(
+                status=result.status_code, headers=dict(result.headers), body=result.content
+            )
+
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            try:
+                page = await browser.new_page(viewport={"width": 1024, "height": 640})
+                await page.route("http://test/**", serve)
+                url = "http://test/admin/artist?ordering=-name"
+                await page.goto(url)
+                table = page.locator("[data-list-table]")
+                rows = table.locator("[data-grid-row]")
+                scroll = page.locator(".grid-record-scroll")
+                first = table.locator('[aria-rowindex="2"]')
+                status = page.locator("[data-grid-load] [role=status]")
+                await expect(first).to_be_visible()
+                await expect(table).to_have_attribute("aria-rowcount", str(total + 1))
+                assert 0 < await rows.count() < 50
+                assert not pages
+
+                await scroll.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+                await expect(status).not_to_be_empty()
+                await scroll.evaluate("node => node.dispatchEvent(new Event('scroll'))")
+                assert pages == [2]
+                fail.set()
+                retry = page.locator("[data-grid-load] button")
+                await expect(retry).to_be_visible()
+                await retry.click()
+                await expect(table.locator('[aria-rowindex="52"]')).to_have_count(1)
+                await expect(first).to_have_count(0)
+
+                for number in range(3, last_page + 1):
+                    await scroll.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+                    start = (number - 1) * 50 + 2
+                    await expect(table.locator(f'[aria-rowindex="{start}"]')).to_have_count(1)
+                await expect(page.locator("a[data-grid-next]")).to_be_hidden()
+                await scroll.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+                await expect(table.locator(f'[aria-rowindex="{total + 1}"]')).to_be_visible()
+                assert pages == [2, *range(2, last_page + 1)]
+                assert 0 < await rows.count() < 50
+                await expect(page).to_have_url(url)
+
+                await scroll.evaluate("node => { node.scrollTop = 0; }")
+                await expect(first).to_be_visible()
+                link = first.locator("a")
+                await link.focus()
+                await scroll.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+                await expect(table.locator(f'[aria-rowindex="{total + 1}"]')).to_be_visible()
+                await expect(link).to_be_focused()
+                await page.keyboard.press("Tab")
+                await expect(table.locator('[aria-rowindex="3"] a')).to_be_focused()
+            finally:
+                fail.set()
+                await browser.close()
+
+    run(case)
+
+
+def test_grid_keeps_groups_at_page_boundaries(run: Run) -> None:
+    async def case(client: Client, _sessions: Sessions, _app: FastAPI) -> None:
+        from playwright.async_api import Route, async_playwright, expect
+
+        async def serve(route: Route) -> None:
+            result = await client.get(route.request.url)
+            await route.fulfill(
+                status=result.status_code, headers=dict(result.headers), body=result.content
+            )
+
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            try:
+                page = await browser.new_page(viewport={"width": 1024, "height": 640})
+                await page.route("http://test/**", serve)
+                await page.goto("http://test/admin/track?group=unit_price,media_type_id")
+                scroll = page.locator(".grid-record-scroll")
+                root = page.locator('[data-group-depth="1"]').first
+                child = page.locator('[data-group-depth="2"]').first
+                await expect(child).to_be_visible()
+                keys = [await group.get_attribute("data-group-key") for group in (root, child)]
+                await scroll.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+                indices = page.locator(".row-index")
+                await expect(indices.filter(has_text=re.compile("^51$"))).to_be_visible()
+                for key in keys:
+                    await expect(page.locator(f'[data-group-key="{key}"]')).to_have_count(0)
+
+                await scroll.evaluate("node => { node.scrollTop = 0; }")
+                group = page.locator(f'[data-group-key="{keys[0]}"] [data-group-toggle]')
+                await group.click()
+                await expect(group).to_have_attribute("aria-expanded", "false")
+                await expect(page.locator(f'[data-group-key="{keys[1]}"]')).to_have_count(0)
+                await group.click()
+                await expect(page.locator(f'[data-group-key="{keys[1]}"]')).to_have_count(1)
+                await expect(indices.filter(has_text=re.compile("^1$"))).to_be_visible()
+                await expect(page.locator("[data-grid-load] [role=status]")).to_be_empty()
+
+                fallback = await browser.new_page(java_script_enabled=False)
+                await fallback.route("http://test/**", serve)
+                await fallback.goto("http://test/admin/artist")
+                await fallback.get_by_role("link", name="Next page").click()
+                await expect(fallback).to_have_url("http://test/admin/artist?page=2")
+                await expect(fallback.locator('[aria-rowindex="52"]')).to_have_count(1)
+            finally:
+                await browser.close()
+
+    run(case)

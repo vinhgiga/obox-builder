@@ -35,7 +35,7 @@
     if (event.key === "Escape") closeMenus();
   });
 
-  const body = table?.tBodies[0];
+  const body = table?.hasAttribute("data-virtual-grid") ? null : table?.tBodies[0];
   const { fields, filter } = JSON.parse(config.textContent);
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const filterSpecs = new Map(fields.map((field) => [field.name, field]));

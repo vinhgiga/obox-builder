@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 20:53+0700\n"
+"POT-Creation-Date: 2026-11-29 22:18+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:11
+#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:10
 msgid "Empty"
 msgstr ""
 
@@ -492,80 +492,92 @@ msgstr ""
 msgid "Show password"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:10
+#: obox/templates/obox/generic/grid.html:9
 msgid "Grid view"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:10
+#: obox/templates/obox/generic/grid.html:9
 msgid "Gallery view"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:10
+#: obox/templates/obox/generic/grid.html:9
 msgid "List view"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Filled"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Unique"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Percent Empty"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Percent Filled"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Percent Unique"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Sum"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Average"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Minimum"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:11
+#: obox/templates/obox/generic/grid.html:10
 msgid "Maximum"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:21
+#: obox/templates/obox/generic/grid.html:20
 msgid "Toggle views"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:36
+#: obox/templates/obox/generic/grid.html:35
 msgid "Download CSV"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:38
+#: obox/templates/obox/generic/grid.html:37
 msgid "No actions configured."
 msgstr ""
 
+#: obox/templates/obox/generic/grid.html:247
 #: obox/templates/obox/generic/grid.html:248
-#: obox/templates/obox/generic/grid.html:249
 msgid "Views"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:265
+#: obox/templates/obox/generic/grid.html:264
 msgid "No image"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:278
+#: obox/templates/obox/generic/grid.html:277
 msgid "No records."
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:404
+#: obox/templates/obox/generic/grid.html:316
+msgid "Loading more records…"
+msgstr ""
+
+#: obox/templates/obox/generic/grid.html:317
+msgid "Couldn’t load more records."
+msgstr ""
+
+#: obox/templates/obox/generic/grid.html:320
+msgid "Retry"
+msgstr ""
+
+#: obox/templates/obox/generic/grid.html:371
 msgid "Scroll records horizontally"
 msgstr ""
 

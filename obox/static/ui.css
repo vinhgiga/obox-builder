@@ -1221,6 +1221,10 @@ button.filter-add:disabled {
   overflow-x: hidden;
   overflow-y: auto;
 }
+.grid-virtualized {
+  overflow-anchor: none;
+  scroll-padding-top: 2rem;
+}
 .record-grid {
   width: max-content;
   margin-bottom: 0;
@@ -1228,6 +1232,9 @@ button.filter-add:disabled {
   background: var(--tblr-bg-surface);
   border-collapse: separate;
   border-spacing: 0;
+}
+.grid-virtualized .record-grid {
+  table-layout: fixed;
 }
 .table.record-grid th,
 .table.record-grid td {
@@ -1241,6 +1248,11 @@ button.filter-add:disabled {
   white-space: nowrap;
   border-right: 1px solid var(--tblr-border-color);
   border-bottom: 1px solid var(--tblr-border-color);
+}
+.table.record-grid .grid-spacer > td {
+  min-width: 0;
+  padding: 0;
+  border: 0;
 }
 .table.record-grid td.grid-empty {
   height: 8rem;
@@ -1274,6 +1286,17 @@ button.filter-add:disabled {
   text-overflow: ellipsis;
   line-height: 1.25rem;
   white-space: nowrap;
+}
+.grid-virtualized .cell-value {
+  height: 1.25rem;
+}
+.grid-virtualized .group-toggle {
+  max-width: 100%;
+  max-height: 1.375rem;
+}
+.grid-virtualized .group-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .collection-body {
   display: flex;
@@ -1321,6 +1344,20 @@ button.filter-add:disabled {
 .collection-open {
   margin-inline-start: 0.5rem;
   font-size: 0.8rem;
+}
+.grid-virtualized .collection-open {
+  flex: none;
+}
+.grid-virtualized .cell-value:has(> .collection-open) {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  max-width: 100%;
+  vertical-align: top;
+}
+.grid-virtualized .cell-value:has(> .collection-open) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .record-grid [data-group-depth="2"] .group-toggle {
   padding-inline-start: 1.5rem;
@@ -1411,6 +1448,21 @@ button.filter-add:disabled {
   position: relative;
   flex: 0 0 auto;
   overflow: visible;
+}
+.grid-load-feedback {
+  position: absolute;
+  right: 0.75rem;
+  bottom: calc(100% + 0.75rem);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+}
+.grid-load-feedback [role="status"]:not(:empty) {
+  padding: 0.25rem 0.5rem;
+  background: var(--tblr-bg-surface);
+  border-radius: 0.25rem;
 }
 .grid-footer-grid {
   justify-content: flex-start;

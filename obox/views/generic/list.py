@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from csv import QUOTE_ALL, writer
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from hashlib import sha256
 from io import StringIO
 from typing import Any, Literal
 from unicodedata import normalize
@@ -136,8 +137,9 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
 
     def _collection_url(self, url: URL | None = None, **updates: int) -> str:
         params = {**self.request.query_params, **updates}
+        params.pop("grid_rows", None)
         target = self.request.url if url is None else url
-        return str(target.include_query_params(**params))
+        return str(target.remove_query_params("grid_rows").include_query_params(**params))
 
     async def _rows(
         self,
@@ -180,6 +182,7 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                     headers.append(
                         {
                             "depth": index,
+                            "key": sha256(repr(prefix).encode()).hexdigest(),
                             "count": counts.get(prefix, 1),
                             "label": name.replace("_", " ").capitalize(),
                             "value": value,
@@ -313,9 +316,14 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     async def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         resource = self.bound_resource()
         query_keys = {"page", "q", "filter", "ordering", "group"}
+        if self.layout == "grid":
+            query_keys.add("grid_rows")
         if self.export_csv:
             query_keys.add("format")
         params = parameters(request.query_params.multi_items(), query_keys)
+        grid_rows = params.pop("grid_rows", None)
+        if grid_rows is not None and (grid_rows != "1" or "format" in params):
+            raise NotFound("Invalid grid request.")
         if self.view.sort:
             params.setdefault("ordering", ",".join(self.view.sort))
         if self.view.group:
@@ -352,7 +360,7 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         rows = await self._rows(resource, page, columns, groups, counts)
         summary_values = (
             await self._summary_values(resource, state, columns, page.total)
-            if self.layout == "grid"
+            if self.layout == "grid" and not grid_rows
             else {}
         )
         context = {
@@ -376,6 +384,8 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                 ],
             },
             "rows": rows,
+            "grid_rows": bool(grid_rows),
+            "row_indexes": page.is_paginated and not groups,
             "layout": self.layout,
             "view_name": self.view_name,
             "summary_values": summary_values,
@@ -383,7 +393,7 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             if self.export_csv
             else None,
             "total": page.total,
-            "add_url": await self.write_url("create", resource),
+            "add_url": None if grid_rows else await self.write_url("create", resource),
             "language_url": lambda code: self._collection_url(URL(language_url(request, code))),
             "previous_url": self._collection_url(page=number - 1) if page.has_previous else None,
             "next_url": self._collection_url(page=number + 1) if page.has_next else None,
