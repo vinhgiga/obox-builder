@@ -4,17 +4,36 @@ import asyncio
 from typing import Any, ClassVar, cast
 
 import pytest
+from fastapi import FastAPI
 from obox.api import ModelApi
+from obox.contrib.activity import Activity
+from obox.contrib.analytics import Analytics
 from obox.core.exceptions import ImproperlyConfigured, NotFound
 from obox.core.principal import Principal
 from obox.forms import Field as Control
 from obox.forms import Form
 from obox.resources import ModelResource
+from obox.runtime.config import RuntimeConfig
 from obox.web.dependencies import PUBLIC
 from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import resource_for
+from tests.runtime import build_runtime, resource_for, sessions_for
+
+
+@pytest.mark.parametrize("feature", [Activity, Analytics])
+@pytest.mark.parametrize("key", [None, "short"])
+def test_signed_contrib_requires_a_production_key(feature: Any, key: str | None) -> None:
+    sessions = sessions_for("sqlite+aiosqlite://")
+    try:
+        with pytest.raises(ImproperlyConfigured, match="SECRET_KEY must contain at least 32 bytes"):
+            build_runtime(
+                FastAPI(),
+                RuntimeConfig(session_factory=sessions, secret_key=key, debug=False),
+                features=[feature()],
+            )
+    finally:
+        asyncio.run(sessions.kw["bind"].dispose())
 
 
 class Base(DeclarativeBase):

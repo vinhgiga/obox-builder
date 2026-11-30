@@ -1982,15 +1982,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-auth = [
-    { name = "pwdlib", extra = ["argon2"] },
-]
 postgres = [
     { name = "asyncpg" },
     { name = "psycopg", extra = ["binary", "pool"] },
-]
-sqlite = [
-    { name = "aiosqlite" },
 ]
 webhooks = [
     { name = "httpx" },
@@ -1998,7 +1992,6 @@ webhooks = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "aiosqlite" },
     { name = "asyncpg" },
     { name = "djlint" },
     { name = "httpx" },
@@ -2026,7 +2019,6 @@ test-analytics = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.22,<1" },
-    { name = "aiosqlite", marker = "extra == 'sqlite'", specifier = ">=0.22,<1" },
     { name = "alembic", specifier = ">=1.16,<2" },
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.32,<1" },
     { name = "babel", specifier = ">=2.18,<3" },
@@ -2035,16 +2027,14 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6,<4" },
     { name = "psycopg", extras = ["binary", "pool"], marker = "extra == 'postgres'", specifier = ">=3.3,<4" },
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.3,<1" },
-    { name = "pwdlib", extras = ["argon2"], marker = "extra == 'auth'", specifier = ">=0.3,<1" },
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "python-multipart", specifier = ">=0.0.34,<1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.54,<2.1" },
 ]
-provides-extras = ["postgres", "sqlite", "webhooks", "auth"]
+provides-extras = ["postgres", "webhooks"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "aiosqlite", specifier = ">=0.22,<1" },
     { name = "asyncpg", specifier = ">=0.32,<1" },
     { name = "djlint", specifier = ">=1.47.1" },
     { name = "httpx", specifier = ">=0.28.1,<1" },

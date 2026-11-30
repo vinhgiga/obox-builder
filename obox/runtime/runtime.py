@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import re
+import secrets
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from copy import copy
+from functools import cached_property
 from inspect import iscoroutinefunction
 from itertools import pairwise
 from types import MappingProxyType
@@ -32,6 +34,7 @@ from obox.core.exceptions import (
 from obox.core.principal import ANONYMOUS, Identity, Permission
 from obox.db.session import bind_session
 from obox.db.transaction import commit_callbacks
+from obox.middleware.csrf import CsrfCookieMiddleware
 from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
@@ -77,7 +80,6 @@ class _Runtime:
         features: Sequence[Any] = (),
         enforce_permissions: bool = False,
     ) -> None:
-        from obox.web.csrf import CSRF
         from obox.web.identity import get_principal
 
         if getattr(app.state, "obox", None) is not None:
@@ -158,7 +160,6 @@ class _Runtime:
         self.ui_prefixes = ["/"]
         self._ui_routes: list[BaseRoute | RouteContext] = []
         self._frozen = False
-        self.csrf = CSRF(self.settings.csrf_secret)
         app.dependency_overrides.setdefault(api_context_dependency, self.context_dependency("api"))
         if self.settings.principal_dependency is not None:
             app.dependency_overrides.setdefault(get_principal, self.settings.principal_dependency)
@@ -177,6 +178,7 @@ class _Runtime:
                     yield state
 
         app.router.lifespan_context = lifespan
+        app.add_middleware(CsrfCookieMiddleware)
         app.add_middleware(LanguageMiddleware, prefixes=self.ui_prefixes, routes=self._ui_routes)
         if enforce_permissions:
             app.add_middleware(_RouteAuditMiddleware, runtime=self)
@@ -328,6 +330,19 @@ class _Runtime:
     @property
     def routes(self) -> Mapping[tuple[str, str], Route]:
         return MappingProxyType(self._routes)
+
+    @cached_property
+    def signing_key(self) -> bytes:
+        key = self.settings.secret_key
+        if not key and self.settings.debug:
+            return secrets.token_bytes(32)
+        if isinstance(key, str):
+            key = key.encode()
+        if not key or len(key) < 32:
+            raise ImproperlyConfigured(
+                "SECRET_KEY must contain at least 32 bytes for signed features."
+            )
+        return key
 
     @property
     def auth(self) -> Any:

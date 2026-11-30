@@ -1,6 +1,7 @@
 import { request, uploadRequest } from "./http.js";
 
-const token = (box) => box.closest("form")?.querySelector('[name="csrf_token"]')?.value || "";
+const token = (box) =>
+  box.closest("form")?.querySelector('[name="csrfmiddlewaretoken"]')?.value || "";
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const pending = new WeakMap();
 const initialized = new WeakSet();
@@ -31,7 +32,7 @@ async function patch(url, blob, offset, csrf, progress) {
     headers: {
       "Upload-Offset": String(offset),
       "Content-Type": "application/offset+octet-stream",
-      "X-CSRF-Token": csrf,
+      "X-CSRFToken": csrf,
     },
     onProgress: (event) => progress(offset + event.loaded),
   });
@@ -45,7 +46,7 @@ async function upload(file, box, progress) {
   const csrf = token(box);
   const meta = await json(box.dataset.url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
     body: JSON.stringify({
       filename: file.name,
       size: file.size,
@@ -120,7 +121,7 @@ function persistOrder(box) {
     try {
       await json(`${box.dataset.url}/${encodeURIComponent(box.dataset.owner)}/order`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": token(box) },
+        headers: { "Content-Type": "application/json", "X-CSRFToken": token(box) },
         body,
       });
       if (errorBox.dataset.orderError) {
@@ -910,7 +911,7 @@ function entry(box, id, meta, attached = false) {
           update(
             await json(url, {
               method: "PUT",
-              headers: { "Content-Type": "application/json", "X-CSRF-Token": token(box) },
+              headers: { "Content-Type": "application/json", "X-CSRFToken": token(box) },
               body: JSON.stringify({ filename }),
             }),
           );

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -57,7 +58,7 @@ async def application(tmp_path: Path) -> AsyncIterator[tuple[_Runtime, httpx.Asy
         app = build_runtime(
             FastAPI(),
             settings=RuntimeConfig(
-                session_factory=factory, principal_dependency=principal, csrf_secret="x" * 32
+                session_factory=factory, principal_dependency=principal, secret_key="x" * 32
             ),
             features=[Files(root=tmp_path / "media", models=(Document,))],
         )
@@ -79,16 +80,20 @@ def test_file_json_contract_across_upload_resume_claim_and_widget(tmp_path: Path
         async with configured(), application(tmp_path) as (app, client):
             files = app.feature("files")
             assert isinstance(files, Files)
-            created = await client.post(
-                "/files",
-                json={
-                    "filename": "sample.png",
-                    "size": len(PNG),
-                    "field": "file_documents.attachments",
-                    "contentType": "image/png",
-                    "ownerId": None,
-                },
-            )
+            form = await client.get("/admin/documents/new")
+            token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', form.text)
+            assert token is not None
+            upload_data = {
+                "filename": "sample.png",
+                "size": len(PNG),
+                "field": "file_documents.attachments",
+                "contentType": "image/png",
+                "ownerId": None,
+            }
+            assert (await client.post("/files", json=upload_data)).status_code == 403
+            client.headers["X-CSRFToken"] = token[1]
+            client.cookies.set("lang_pref", "vi")
+            created = await client.post("/files", json=upload_data)
             assert created.status_code == 201, created.text
             upload = created.json()
             assert set(upload) == FILE_FIELDS | {"chunkSize"}

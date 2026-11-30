@@ -54,7 +54,7 @@
                 {% else %}
                   <span>{{ principal.username }}</span>
                 {% endif %}
-                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
                 <button class="btn btn-outline-secondary btn-sm"
                         type="submit">{% trans %}Sign out{% endtrans %}</button>
               </form>

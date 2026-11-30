@@ -54,7 +54,6 @@ def add_parser(commands: Any) -> None:
     show.add_argument("apps", nargs="*", metavar="app")
     for parser in (make, migrate, show):
         parser.add_argument("--settings", help="Settings module; defaults to OBOX_SETTINGS_MODULE.")
-        parser.set_defaults(migration_command=True)
 
 
 def _make(

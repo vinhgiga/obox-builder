@@ -1,15 +1,17 @@
 # Start a project
 
 ```sh
+uv init --bare
 uv add obox-builder uvicorn
 uv run obox startproject example
 cd example
 uv run obox migrate
+uv run obox startapp products app/products
 ```
 
-Create the `app/products/` directory inside `example/`. It can be a Python
-namespace package, or you can add empty `__init__.py` files to `app/` and
-`app/products/`. Save this SQLAlchemy model as `app/products/models.py`.
+Add `"app.products.apps.ProductsConfig"`, printed by `startapp`, to
+`INSTALLED_APPS` in `settings.py`. Save this SQLAlchemy model as
+`app/products/models.py`.
 
 ```python
 from sqlalchemy import Numeric, String
@@ -23,17 +25,6 @@ class Product(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
-```
-
-Save the following in `app/products/apps.py` and add
-`"app.products.apps.ProductsConfig"` to `INSTALLED_APPS`.
-
-```python
-from obox.apps import AppConfig
-
-
-class ProductsConfig(AppConfig):
-    name = "app.products"
 ```
 
 In the generated `main.py`, import the model and add the registration after
@@ -67,6 +58,9 @@ uv run obox migrate
 uv run obox createsuperuser
 uv run uvicorn main:app --reload
 ```
+
+Apply generated migrations before running `makemigrations` again. It compares
+models with the development database.
 
 For unattended setup, supply `OBOX_SUPERUSER_PASSWORD` in the environment and
 run `uv run obox createsuperuser --username admin --noinput`.

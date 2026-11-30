@@ -3,6 +3,7 @@ import re
 from typing import Any, ClassVar, cast
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request, UploadFile
 from fastapi.responses import HTMLResponse
@@ -157,6 +158,7 @@ def test_generic_views_create_update_delete_and_queryset_contract() -> None:
         template_name = "obox/generic/form.html"
 
         def get_success_url(self) -> str:
+            assert self.object is not None
             return f"/items/{self.object.id}/"
 
     class Delete(DeleteView):
@@ -252,7 +254,10 @@ def test_as_view_uses_new_instances_and_preserves_path_parameters() -> None:
     asyncio.run(scenario())
 
 
-def test_native_route_names_and_csrf_origin_checks() -> None:
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_native_route_names_and_csrf_origin_checks(scheme: str) -> None:
+    from obox.conf import settings
+
     class Echo(View):
         def get(self, request: Request, **kwargs: Any) -> HTMLResponse:
             from obox.middleware.csrf import get_token
@@ -264,6 +269,7 @@ def test_native_route_names_and_csrf_origin_checks() -> None:
 
     async def scenario() -> None:
         async with configured():
+            settings.CSRF_TRUSTED_ORIGINS = ["https://trusted.test"]
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
             router = APIRouter(prefix="/group")
@@ -272,7 +278,7 @@ def test_native_route_names_and_csrf_origin_checks() -> None:
             )
             app.include_router(router)
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://test"
+                transport=httpx.ASGITransport(app=app), base_url=f"{scheme}://test"
             ) as client:
                 response = await client.get("/group/good-slug/")
                 assert "good-slug" in response.text
@@ -285,9 +291,22 @@ def test_native_route_names_and_csrf_origin_checks() -> None:
                 ).status_code == 403
                 assert (
                     await client.post(
-                        "/group/a/", headers={"X-CSRFToken": token, "Origin": "http://test"}
+                        "/group/a/", headers={"X-CSRFToken": token, "Origin": f"{scheme}://test"}
                     )
                 ).status_code == 200
+                if scheme == "https":
+                    headers = {"X-CSRFToken": token}
+                    for referer, status in (
+                        ("", 403),
+                        ("https://[invalid", 403),
+                        ("http://test/group/a/", 403),
+                        ("https://test/group/a/", 200),
+                        ("https://trusted.test/form", 200),
+                    ):
+                        result = await client.post(
+                            "/group/a/", headers={**headers, "Referer": referer}
+                        )
+                        assert result.status_code == status
 
     asyncio.run(scenario())
 

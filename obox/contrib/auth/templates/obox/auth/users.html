@@ -35,7 +35,7 @@
                       method="post"
                       action="{{ users_url }}/{{ user.id }}/delete"
                       data-confirm="{% trans %}Delete this user?{% endtrans %}">
-                  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
                   <button class="btn btn-outline-danger btn-sm"
                           type="submit">{% trans %}Delete{% endtrans %}</button>
                 </form>

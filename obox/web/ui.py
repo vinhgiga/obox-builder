@@ -11,6 +11,7 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader
 
 from obox.apps import AppConfig
 from obox.db.query import field_kind, filter_operators
+from obox.middleware.csrf import get_token
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
 
@@ -25,7 +26,7 @@ async def template_context(app: Any, request: Request, ctx: Context) -> dict[str
         "navigation": await navigation(app, request, ctx),
         "principal": ctx.principal,
         "auth": app.auth,
-        "csrf": app.csrf.token(request, ctx.principal),
+        "csrf_token": get_token(request),
     }
 
 

@@ -116,7 +116,7 @@ async def runtime(
         settings=RuntimeConfig(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: actor,
-            csrf_secret="a" * 32,
+            secret_key="a" * 32,
             template_dirs=[tmp_path],
         ),
         app_configs=[config],
@@ -459,7 +459,7 @@ def test_invalid_components_fail_before_database_startup(
             settings=RuntimeConfig(
                 session_factory=session_factory,
                 principal_dependency=lambda: ACTOR,
-                csrf_secret="a" * 32,
+                secret_key="a" * 32,
             ),
             app_configs=[config],
             features=[Analytics()],

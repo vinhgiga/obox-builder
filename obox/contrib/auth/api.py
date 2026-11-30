@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
@@ -17,6 +16,7 @@ from obox.core.exceptions import (
     PermissionDenied,
 )
 from obox.core.principal import Identity, has_permission
+from obox.middleware.csrf import check_csrf, get_token, rotate_token
 from obox.web.dependencies import _RoutePermission
 from obox.web.routes import ApiRoute
 from obox.web.schemas import ApiRequest, ApiResponse, normalize_datetime
@@ -119,12 +119,8 @@ def build_router(app: _Runtime, auth: Auth) -> APIRouter:
     @router.get(
         "/csrf", response_model=CSRFToken, name="obox_api_auth_csrf", openapi_extra={"security": []}
     )
-    async def csrf(request: Request, response: Response, who: Identity = identity) -> CSRFToken:
-        cookies = dict(request.cookies)
-        if not cookies.get(auth.login_cookie):
-            cookies[auth.login_cookie] = secrets.token_urlsafe(32)
-            auth.set_cookie(response, auth.login_cookie, cookies[auth.login_cookie], 3600)
-        return CSRFToken(csrf_token=app.csrf.token(request, who, cookies=cookies))
+    async def csrf(request: Request) -> CSRFToken:
+        return CSRFToken(csrf_token=get_token(request))
 
     @router.post(
         "/login",
@@ -132,13 +128,9 @@ def build_router(app: _Runtime, auth: Auth) -> APIRouter:
         name="obox_api_auth_login",
         openapi_extra={"security": []},
     )
-    async def login(
-        request: Request, response: Response, data: Credentials, who: Identity = identity
-    ) -> CurrentUser:
+    async def login(request: Request, response: Response, data: Credentials) -> CurrentUser:
         cookie_request(request)
-        if not request.cookies.get(auth.login_cookie):
-            raise PermissionDenied("Obtain a CSRF token before signing in.")
-        app.csrf.validate(request, who)
+        await check_csrf(request, form=False)
         token = await auth.login(
             data.username, data.password, previous=auth.get_token(request), request=request
         )
@@ -146,14 +138,14 @@ def build_router(app: _Runtime, auth: Auth) -> APIRouter:
             raise NotAuthenticated("Invalid username or password.")
         result = current_user(await auth.backend.resolve(token, request=request))
         auth.set_cookie(response, auth.cookie_name, token, auth.max_age)
-        auth.set_cookie(response, auth.login_cookie, "", 0)
+        rotate_token(request)
         return result
 
     @router.post("/logout", status_code=204, name="obox_api_auth_logout")
     async def logout(request: Request, who: Identity = identity) -> Response:
         cookie_request(request)
         require_authenticated(who)
-        app.csrf.validate(request, who)
+        await check_csrf(request, form=False)
         await empty_body(request)
         await auth.logout(auth.get_token(request), request=request)
         response = Response(status_code=204)
@@ -189,7 +181,7 @@ def build_router(app: _Runtime, auth: Auth) -> APIRouter:
             request: Request, data: NewToken, who: Identity = identity
         ) -> TokenCreated:
             user_id = owner(request, who)
-            app.csrf.validate(request, who)
+            await check_csrf(request, form=False)
             known = app.permissions
             if len(set(data.scopes)) != len(data.scopes) or any(
                 scope not in known for scope in data.scopes
@@ -223,7 +215,7 @@ def build_router(app: _Runtime, auth: Auth) -> APIRouter:
         )
         async def revoke_token(request: Request, id: UUID, who: Identity = identity) -> Response:
             user_id = owner(request, who)
-            app.csrf.validate(request, who)
+            await check_csrf(request, form=False)
             await empty_body(request)
             await backend.revoke_api_token(user_id, id)
             return Response(status_code=204)

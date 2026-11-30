@@ -29,15 +29,14 @@ def check_http(url: str, password: str) -> None:
         page = client.get(login_path)
         assert page.status_code == 200, page.text
         assert '<html lang="vi">' in client.get("/vi/auth/login").text
-        field = re.search(r'name="csrf_token"\s+value="([^"]+)"', page.text)
+        field = re.search(r'name="csrfmiddlewaretoken"\s+value="([^"]+)"', page.text)
         assert field is not None
         session = client.post(
             login_path,
-            data={"username": "admin", "password": password, "csrf_token": field[1]},
+            data={"username": "admin", "password": password, "csrfmiddlewaretoken": field[1]},
         )
         assert session.status_code == 303, session.text
 
-        assert client.get("/admin/product").status_code == 200
         form = client.get("/admin/product/new")
         assert form.status_code == 200
         masked = re.search(r'name="csrfmiddlewaretoken"\s+value="([^"]+)"', form.text)
@@ -50,9 +49,8 @@ def check_http(url: str, password: str) -> None:
         assert asset.status_code == 200
         assert "immutable" in asset.headers["cache-control"]
 
-        csrf = client.get("/v0/auth/csrf")
-        csrf.raise_for_status()
-        client.headers["X-CSRF-Token"] = csrf.json()["csrfToken"]
+        client.headers["X-CSRFToken"] = masked[1]
+        client.cookies.set("lang_pref", "vi")
         product = client.post("/v0/admin/product", json={"name": "Desk lamp", "price": "12.00"})
         assert product.status_code == 201, product.text
         pk = product.json()["id"]
@@ -64,6 +62,9 @@ def check_http(url: str, password: str) -> None:
         assert client.get(f"/v0/admin/product/{pk}").json()["name"] == "Desk lamp"
         assert client.get("/v0/products").status_code == 404
         assert client.get("/api/products").status_code == 404
+        csrf = client.get("/v0/auth/csrf")
+        csrf.raise_for_status()
+        client.headers["X-CSRFToken"] = csrf.json()["csrfToken"]
         assert client.delete(f"/v0/admin/product/{pk}").status_code == 204
 
 
@@ -72,17 +73,15 @@ def main() -> None:
     assert obox is not None
     password = "quickstart-test-password-2026"  # noqa: S105
     docs = Path(__file__).resolve().parents[1] / "docs/examples/quickstart.md"
-    model, app_config, _ = re.findall(r"```python\n(.*?)```", docs.read_text("utf-8"), re.S)
+    model, registration = re.findall(r"```python\n(.*?)```", docs.read_text("utf-8"), re.S)
     with TemporaryDirectory(prefix="obox-quickstart-") as directory:
         root = Path(directory)
-        run(root, obox, "startproject", "example")
-        project = root / "example"
+        run(root, obox, "startproject", "my-shop")
+        project = root / "my-shop"
         run(project, obox, "migrate")
+        run(project, obox, "startapp", "products", "app/products")
         products = project / "app" / "products"
-        products.mkdir(parents=True)
         (products / "models.py").write_text(model, encoding="utf-8")
-        (products / "apps.py").write_text(app_config, encoding="utf-8")
-        registration = "from app.products.models import Product\nobox.register(Product)\n"
         for path, code in (
             (
                 project / "settings.py",

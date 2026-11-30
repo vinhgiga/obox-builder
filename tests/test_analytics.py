@@ -244,7 +244,7 @@ async def application(
         settings = RuntimeConfig(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: STAFF,
-            csrf_secret="a" * 32,
+            secret_key="a" * 32,
             template_dirs=[path / "templates"],
         )
         app = build_runtime(

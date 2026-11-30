@@ -187,7 +187,7 @@ async def read(
     scope = hashlib.sha256(
         json.dumps([label, id, str(ctx.principal.id), kind, sorted(allowed)]).encode()
     ).hexdigest()
-    last = cursor(activity.app.csrf.secret, scope, params["cursor"]) if "cursor" in params else None
+    last = cursor(activity.signing_key, scope, params["cursor"]) if "cursor" in params else None
     stmt = (
         sa.select(Event, Comment)
         .outerjoin(
@@ -252,7 +252,7 @@ async def read(
             "limit": limit,
             "offset": 0,
             "has_more": more,
-            "next_cursor": cursor(activity.app.csrf.secret, scope, last=int(items[-1]["id"]))
+            "next_cursor": cursor(activity.signing_key, scope, last=int(items[-1]["id"]))
             if more
             else None,
             "total": None,

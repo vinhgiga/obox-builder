@@ -111,7 +111,7 @@ jobs:
         run: |
           uv venv "$RUNNER_TEMP/wheel-env"
           wheels=(dist/*.whl)
-          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" "${wheels[0]}[sqlite]"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" "${wheels[0]}"
       - name: Check installed exports and HTML templates outside the checkout
         working-directory: ${{ runner.temp }}
         run: >-

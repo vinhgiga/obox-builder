@@ -79,7 +79,7 @@ def configured(
     return RuntimeConfig(
         session_factory=sessions_for("sqlite+aiosqlite://"),
         principal_dependency=actor or (lambda: Principal()),
-        csrf_secret="s" * 32,
+        secret_key="s" * 32,
         template_dirs=template_dirs,
     )
 

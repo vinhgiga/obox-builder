@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 20:01+0700\n"
+"POT-Creation-Date: 2026-11-30 20:22+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -112,23 +112,23 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
-#: obox/contrib/auth/admin.py:159
+#: obox/contrib/auth/admin.py:160
 msgid "You cannot delete your own account."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:160
+#: obox/contrib/auth/admin.py:161
 msgid "At least one superuser is required."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:179 obox/contrib/auth/authorization.py:43
+#: obox/contrib/auth/admin.py:180 obox/contrib/auth/authorization.py:43
 msgid "Authentication is required."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:184 obox/contrib/auth/authorization.py:48
+#: obox/contrib/auth/admin.py:185 obox/contrib/auth/authorization.py:48
 msgid "Superuser access is required."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:230 obox/contrib/auth/views.py:204
+#: obox/contrib/auth/admin.py:230 obox/contrib/auth/views.py:195
 msgid "Duplicate form fields are not permitted."
 msgstr ""
 
@@ -164,11 +164,11 @@ msgstr ""
 
 #: obox/contrib/auth/admin.py:334 obox/contrib/auth/admin.py:483
 #: obox/contrib/auth/admin.py:531 obox/contrib/auth/authorization.py:104
-#: obox/contrib/auth/views.py:211 obox/contrib/auth/views.py:219
+#: obox/contrib/auth/views.py:202 obox/contrib/auth/views.py:210
 msgid "This field is required."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:336 obox/contrib/auth/views.py:221
+#: obox/contrib/auth/admin.py:336 obox/contrib/auth/views.py:212
 msgid "Passwords do not match."
 msgstr ""
 
@@ -212,7 +212,7 @@ msgstr ""
 msgid "Users and roles"
 msgstr ""
 
-#: obox/contrib/auth/apps.py:113
+#: obox/contrib/auth/apps.py:112
 #: obox/contrib/auth/templates/obox/auth/user_form.html:19
 #: obox/contrib/auth/templates/obox/auth/users.html:19
 #: obox/contrib/auth/templates/obox/profile.html:14
@@ -234,27 +234,27 @@ msgstr ""
 msgid "This password is entirely numeric."
 msgstr ""
 
-#: obox/contrib/auth/views.py:80
+#: obox/contrib/auth/views.py:78
 msgid "Invalid username or password."
 msgstr ""
 
-#: obox/contrib/auth/views.py:90 obox/templates/obox/login.html:47
+#: obox/contrib/auth/views.py:84 obox/templates/obox/login.html:47
 msgid "Sign in"
 msgstr ""
 
-#: obox/contrib/auth/views.py:151
+#: obox/contrib/auth/views.py:142
 msgid "Account"
 msgstr ""
 
-#: obox/contrib/auth/views.py:199 obox/contrib/auth/views.py:231
+#: obox/contrib/auth/views.py:190 obox/contrib/auth/views.py:222
 msgid "Password changes are not supported by this backend."
 msgstr ""
 
-#: obox/contrib/auth/views.py:213
+#: obox/contrib/auth/views.py:204
 msgid "Use at most 1024 characters."
 msgstr ""
 
-#: obox/contrib/auth/views.py:217
+#: obox/contrib/auth/views.py:208
 msgid "Current password is incorrect."
 msgstr ""
 

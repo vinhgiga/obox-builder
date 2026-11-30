@@ -13,6 +13,7 @@ from obox.contrib.activity.schemas import (
     CommentRead,
 )
 from obox.contrib.activity.services import comment, comment_etag, comment_row, read
+from obox.middleware.csrf import check_api_csrf
 from obox.runtime.context import Context
 from obox.web.query import invalid, parameters
 from obox.web.routes import ApiRoute
@@ -104,7 +105,7 @@ def build_router(activity: Activity) -> APIRouter:
         response: Response,
         ctx: Context = dependency,
     ) -> Any:
-        app.csrf.validate(request, ctx.principal)
+        await check_api_csrf(request, ctx.principal)
         for name in ("If-Match", "If-None-Match", "If-Unmodified-Since"):
             if name in request.headers:
                 raise invalid(name, "Creation takes no precondition.", "unsupported_precondition")
@@ -128,7 +129,7 @@ def build_router(activity: Activity) -> APIRouter:
         response: Response,
         ctx: Context = dependency,
     ) -> Any:
-        app.csrf.validate(request, ctx.principal)
+        await check_api_csrf(request, ctx.principal)
         return await result(
             slug,
             id,
@@ -146,7 +147,7 @@ def build_router(activity: Activity) -> APIRouter:
     async def delete(
         request: Request, slug: str, id: str, comment_id: str, ctx: Context = dependency
     ) -> Response:
-        app.csrf.validate(request, ctx.principal)
+        await check_api_csrf(request, ctx.principal)
         if await request.body():
             raise invalid("body", "Request body must be empty.")
         await comment(

@@ -11,14 +11,14 @@ requests are native Starlette/FastAPI requests, and templates use Jinja2.
 or accepts a single `settings.configure(...)` call. Access before configuration
 raises `ImproperlyConfigured`; configuring twice raises `RuntimeError`.
 
-AppConfig accepts `(app_name, app_module)` and provides `create()`, `name`,
+AppConfig accepts `app_name` and provides `create()`, `name`,
 `label`, `verbose_name`, `path`, `import_models()`, `get_model()` and `ready()`.
 Registry population runs all configs, then all model imports, then all ready hooks.
 Population is idempotent and rejects duplicate names/labels and reentrant loading.
 `obox.setup()` populates the global registry without installing HTTP routes.
 
-`DATABASES['default']` supports SQLite and PostgreSQL. `TEMPLATES` accepts the
-Obox Jinja2 backend, directories, application templates and environment options.
+`DATABASES['default']` supports SQLite and PostgreSQL. Jinja2 searches
+`TEMPLATE_DIRS`, installed apps, and bundled templates in that order.
 Database/schema management remains SQLAlchemy/Alembic; no QuerySet emulation exists.
 
 ## Forms

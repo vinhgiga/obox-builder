@@ -16,6 +16,7 @@ from obox.contrib.webhooks.schemas import (
     Subscriptions,
 )
 from obox.contrib.webhooks.services import actor, create, owned
+from obox.middleware.csrf import check_api_csrf
 from obox.runtime.context import Context
 from obox.web.query import integer, invalid, parameters
 from obox.web.routes import ApiRoute
@@ -42,9 +43,9 @@ def build_router(plugin: Any) -> APIRouter:
         }
     )
 
-    def mutation(request: Request, ctx: Context) -> None:
+    async def mutation(request: Request, ctx: Context) -> None:
         parameters(request.query_params.multi_items())
-        app.csrf.validate(request, ctx.principal)
+        await check_api_csrf(request, ctx.principal)
 
     @router.post(
         "",
@@ -56,7 +57,7 @@ def build_router(plugin: Any) -> APIRouter:
     async def subscribe(
         request: Request, data: SubscriptionInput, ctx: Context = dependency
     ) -> Any:
-        mutation(request, ctx)
+        await mutation(request, ctx)
         row = await create(plugin, data, ctx)
         return {
             **SubscriptionRead.model_validate(row).model_dump(),
@@ -85,7 +86,7 @@ def build_router(plugin: Any) -> APIRouter:
         operation_id="webhooks_update",
     )
     async def enabled(request: Request, id: UUID, data: Enabled, ctx: Context = dependency) -> Any:
-        mutation(request, ctx)
+        await mutation(request, ctx)
         row = await owned(plugin, id, ctx)
         row.enabled = data.enabled
         return row
@@ -97,7 +98,7 @@ def build_router(plugin: Any) -> APIRouter:
         operation_id="webhooks_refresh",
     )
     async def refresh(request: Request, id: UUID, ctx: Context = dependency) -> Any:
-        mutation(request, ctx)
+        await mutation(request, ctx)
         row = await owned(plugin, id, ctx)
         row.expires_at = now() + plugin.subscription_ttl
         return row
@@ -106,7 +107,7 @@ def build_router(plugin: Any) -> APIRouter:
         "/{id}", status_code=204, name="obox_webhooks_delete", operation_id="webhooks_delete"
     )
     async def delete(request: Request, id: UUID, ctx: Context = dependency) -> Response:
-        mutation(request, ctx)
+        await mutation(request, ctx)
         if await request.body():
             raise invalid("body", "Request body must be empty.")
         row = await owned(plugin, id, ctx)

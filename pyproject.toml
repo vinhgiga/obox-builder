@@ -40,15 +40,10 @@ Issues = "https://github.com/vinhgiga/obox-builder/issues"
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary,pool]>=3.3,<4", "asyncpg>=0.32,<1"]
-sqlite = ["aiosqlite>=0.22,<1"]
 webhooks = ["httpx>=0.28.1,<1"]
-auth = [
-    "pwdlib[argon2]>=0.3,<1",
-]
 
 [dependency-groups]
 dev = [
-    "aiosqlite>=0.22,<1",
     "asyncpg>=0.32,<1",
     "djlint>=1.47.1",
     "httpx>=0.28.1,<1",
@@ -127,6 +122,7 @@ xfail_strict = true
 
 [tool.coverage.run]
 branch = true
+concurrency = ["thread", "greenlet"]
 source = ["obox"]
 patch = ["subprocess"]
 

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from fastapi import FastAPI
 from obox.apps import AppConfig
@@ -12,7 +13,14 @@ from obox.contrib.auth.apps import Auth
 from obox.contrib.auth.models import Base as AuthBase
 from obox.contrib.auth.models import Role, Session, User, user_roles
 from obox.contrib.auth.passwords import hash_password, verify_password
-from obox.core.principal import Principal
+from obox.core.exceptions import (
+    BuilderValidationError,
+    ImproperlyConfigured,
+    NotAuthenticated,
+    NotFound,
+    PermissionDenied,
+)
+from obox.core.principal import Principal, ScopedIdentity
 from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.runtime import _Runtime
@@ -89,7 +97,7 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
         settings=RuntimeConfig(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: principal,
-            csrf_secret="x" * 32,
+            secret_key="x" * 32,
             auth_password_validators=[
                 {
                     "NAME": "obox.contrib.auth.password_validation.MinimumLengthValidator",
@@ -191,7 +199,11 @@ async def post(app: _Runtime, path: str, data: Any) -> httpx.Response:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app.app), base_url="http://test"
     ) as client:
-        return await client.post(path, data=data)
+        csrf = await client.get("/v0/auth/csrf")
+        assert csrf.status_code == 200
+        return await client.post(
+            path, data={"csrfmiddlewaretoken": csrf.json()["csrfToken"], **data}
+        )
 
 
 def test_admin_routes_static_and_superuser_access() -> None:
@@ -351,7 +363,6 @@ def test_create_user_with_roles_and_defaults() -> None:
                 app,
                 "/auth/users/new",
                 {
-                    "csrf_token": "",
                     "username": "alice",
                     "email": "alice@example.com",
                     "password": PASSWORD,
@@ -538,7 +549,6 @@ def test_edit_user_preserves_password_and_updates_roles() -> None:
                 app,
                 f"/auth/users/{user_id}/edit",
                 {
-                    "csrf_token": "",
                     "username": "alice",
                     "email": "alice@platform.example",
                     "password": "",
@@ -574,7 +584,6 @@ def test_self_and_last_superuser_guards() -> None:
                 app,
                 f"/auth/users/{user_id}/edit",
                 {
-                    "csrf_token": "",
                     "username": "root",
                     "password": "",
                     "confirm_password": "",
@@ -585,7 +594,7 @@ def test_self_and_last_superuser_guards() -> None:
             )
             assert form.status_code == 422
             assert "You cannot deactivate your own account." in form.text
-            deleted = await post(app, f"/auth/users/{user_id}/delete", {"csrf_token": ""})
+            deleted = await post(app, f"/auth/users/{user_id}/delete", {})
             assert deleted.status_code == 303
             assert deleted.headers["location"] == "/auth/users?error=self"
             assert await fetch_user(app, user_id) is not None
@@ -598,7 +607,6 @@ def test_self_and_last_superuser_guards() -> None:
                 other,
                 f"/auth/users/{user_id}/edit",
                 {
-                    "csrf_token": "",
                     "username": "root",
                     "password": "",
                     "confirm_password": "",
@@ -609,7 +617,7 @@ def test_self_and_last_superuser_guards() -> None:
             )
             assert form.status_code == 422
             assert "At least one superuser must remain active." in form.text
-            deleted = await post(other, f"/auth/users/{user_id}/delete", {"csrf_token": ""})
+            deleted = await post(other, f"/auth/users/{user_id}/delete", {})
             assert deleted.status_code == 303
             assert deleted.headers["location"] == "/auth/users?error=last_superuser"
             assert await fetch_user(other, user_id) is not None
@@ -635,7 +643,7 @@ def test_delete_user_removes_role_links() -> None:
                         user_id=user_id,
                     )
                 )
-            response = await post(app, f"/auth/users/{user_id}/delete", {"csrf_token": ""})
+            response = await post(app, f"/auth/users/{user_id}/delete", {})
             assert response.status_code == 303
             assert response.headers["location"] == "/auth/users?deleted=1"
             assert await fetch_user(app, user_id) is None
@@ -709,7 +717,6 @@ def test_role_update_preserves_unknown_permissions_and_validates() -> None:
                 app,
                 f"/auth/roles/{role_id}",
                 {
-                    "csrf_token": "",
                     "name": "Editors",
                     "permissions": [
                         "admin.widgets.update",
@@ -731,7 +738,10 @@ def test_role_update_preserves_unknown_permissions_and_validates() -> None:
             invalid = await post(
                 app,
                 f"/auth/roles/{role_id}",
-                {"csrf_token": "", "name": "Editors", "permissions": "unknown.permission.read"},
+                {
+                    "name": "Editors",
+                    "permissions": "unknown.permission.read",
+                },
             )
             assert invalid.status_code == 422
             assert "Choose valid permissions." in invalid.text
@@ -744,7 +754,10 @@ def test_role_update_preserves_unknown_permissions_and_validates() -> None:
             duplicate = await post(
                 app,
                 f"/auth/roles/{role_id}",
-                {"csrf_token": "", "name": "Maintainers", "permissions": "admin.widgets.update"},
+                {
+                    "name": "Maintainers",
+                    "permissions": "admin.widgets.update",
+                },
             )
             assert duplicate.status_code == 422
             assert "This role name is already taken." in duplicate.text
@@ -767,7 +780,6 @@ def test_role_create_and_delete_removes_user_links() -> None:
                 app,
                 "/auth/roles",
                 {
-                    "csrf_token": "",
                     "name": "Operators",
                     "permissions": ["admin.widgets.list", "admin.widgets.retrieve"],
                 },
@@ -779,10 +791,10 @@ def test_role_create_and_delete_removes_user_links() -> None:
                 assert role is not None
                 assert set(role.permissions) == {"admin.widgets.list", "admin.widgets.retrieve"}
                 created_id = role.id
-            duplicate = await post(app, "/auth/roles", {"csrf_token": "", "name": "Operators"})
+            duplicate = await post(app, "/auth/roles", {"name": "Operators"})
             assert duplicate.status_code == 422
             assert "This role name is already taken." in duplicate.text
-            deleted = await post(app, f"/auth/roles/{assigned}/delete", {"csrf_token": ""})
+            deleted = await post(app, f"/auth/roles/{assigned}/delete", {})
             assert deleted.status_code == 303
             assert deleted.headers["location"] == "/auth/roles?deleted=1"
             assert await fetch_role(app, assigned) is None
@@ -806,13 +818,13 @@ def test_csrf_token_is_required_and_accepted() -> None:
                 cookies={"obox_session": "test"},
             ) as client:
                 page = await client.get("/auth/users/new")
-                match = re.search('name="csrf_token" value="([^"]+)"', page.text)
+                match = re.search('name="csrfmiddlewaretoken" value="([^"]+)"', page.text)
                 assert match is not None
                 token = match.group(1)
                 rejected = await client.post(
                     "/auth/users/new",
                     data={
-                        "csrf_token": "invalid",
+                        "csrfmiddlewaretoken": "invalid",
                         "username": "rejected",
                         "password": PASSWORD,
                         "confirm_password": PASSWORD,
@@ -823,7 +835,7 @@ def test_csrf_token_is_required_and_accepted() -> None:
                 accepted = await client.post(
                     "/auth/users/new",
                     data={
-                        "csrf_token": token,
+                        "csrfmiddlewaretoken": token,
                         "username": "accepted",
                         "password": PASSWORD,
                         "confirm_password": PASSWORD,
@@ -835,6 +847,57 @@ def test_csrf_token_is_required_and_accepted() -> None:
             async with app.uow(principal=SUPERUSER) as ctx:
                 usernames = set((await ctx.session.scalars(sa.select(User.username))).all())
                 assert usernames == {"accepted"}
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_authorization_service_checks_and_updates_role_membership() -> None:
+    async def scenario() -> None:
+        app, engine = await make_app()
+        try:
+            user_id = await seed_user(app, "member")
+            authz = app.auth.authorization
+            for actor, error in (
+                (Principal(), NotAuthenticated),
+                (STAFF, PermissionDenied),
+                (ScopedIdentity(SUPERUSER, frozenset({"auth.manage_access"})), PermissionDenied),
+            ):
+                async with app.uow(principal=actor) as ctx:
+                    with pytest.raises(error):
+                        await authz.create_role("Denied", ctx=ctx)
+            async with app.uow(principal=SUPERUSER) as ctx:
+                with pytest.raises(BuilderValidationError):
+                    await authz.create_role("   ", ctx=ctx)
+                with pytest.raises(BuilderValidationError):
+                    await authz.create_role("x" * 151, ctx=ctx)
+                role = await authz.create_role(
+                    "Members", permissions=["admin.widgets.list"], ctx=ctx
+                )
+                role_id = role.id
+                with pytest.raises(BuilderValidationError):
+                    await authz.change_permissions(role_id, ["missing.rule"], grant=True, ctx=ctx)
+                with pytest.raises(NotFound):
+                    await authz.change_permissions(role_id + 1, [], grant=True, ctx=ctx)
+                with pytest.raises(NotFound):
+                    await authz.change_roles(user_id + 1, [role_id], add=True, ctx=ctx)
+                with pytest.raises(BuilderValidationError):
+                    await authz.change_roles(user_id, [role_id + 1], add=True, ctx=ctx)
+                await authz.change_roles(user_id, [role_id, role_id], add=True, ctx=ctx)
+                await authz.change_permissions(
+                    role_id, ["admin.widgets.delete"], grant=True, ctx=ctx
+                )
+                await authz.change_permissions(
+                    role_id, ["admin.widgets.list"], grant=False, ctx=ctx
+                )
+                assert role.permissions == ["admin.widgets.delete"]
+            with pytest.raises(ImproperlyConfigured, match="active unit of work"):
+                await authz.change_roles(user_id, [role_id], add=False, ctx=ctx)
+            assert [role.id for role in (await fetch_user(app, user_id)).roles] == [role_id]
+            async with app.uow(principal=SUPERUSER) as ctx:
+                await authz.change_roles(user_id, [role_id], add=False, ctx=ctx)
+            assert (await fetch_user(app, user_id)).roles == []
         finally:
             await engine.dispose()
 

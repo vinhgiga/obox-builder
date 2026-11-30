@@ -23,6 +23,7 @@ from obox.core.exceptions import (
 from obox.core.principal import Identity
 from obox.db.fields import inspect_fields, schema
 from obox.forms import Form
+from obox.middleware.csrf import check_csrf, get_token
 from obox.web.http import read_form
 from obox.web.i18n import N_, context, translate
 from obox.web.navigation import navigation
@@ -207,7 +208,7 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
                     "navigation": await navigation(app, request, ctx),
                     "principal": ctx.principal,
                     "auth": auth,
-                    "csrf": app.csrf.token(request, ctx.principal),
+                    "csrf_token": get_token(request),
                     "users_url": auth.users_url(request),
                     "roles_url": auth.roles_url(request),
                 },
@@ -218,12 +219,11 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
 
     async def form_data(
         request: Request,
-        principal: Identity,
         *,
         multiple: frozenset[str] = frozenset(),
     ) -> FormData:
         form = await read_form(request)
-        app.csrf.validate(request, principal, str(form.get("csrf_token", "")))
+        await check_csrf(request)
         for key in form:
             if key not in multiple and len(form.getlist(key)) != 1:
                 raise BuilderValidationError(
@@ -286,7 +286,7 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
                     errors={},
                 )
 
-            form = await form_data(request, principal, multiple=frozenset({"role_ids"}))
+            form = await form_data(request, multiple=frozenset({"role_ids"}))
             user_form = Form(form, schema=user_schema)
             await user_form.is_valid()
             errors: dict[str, list[str]] = dict(user_form.errors)
@@ -432,7 +432,7 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
         request: Request, id: int, principal: Identity = Depends(superuser)
     ) -> RedirectResponse:
         async with app.uow(principal=principal, request=request, source="ui") as ctx:
-            await form_data(request, principal)
+            await form_data(request)
             user = await load_user(ctx, id)
             if user.id == principal.id:
                 return RedirectResponse(f"{auth.users_url(request)}?error=self", status_code=303)
@@ -475,7 +475,7 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
                     deleted=request.query_params.get("deleted") == "1",
                 )
 
-            form = await form_data(request, principal, multiple=frozenset({"permissions"}))
+            form = await form_data(request, multiple=frozenset({"permissions"}))
             errors: dict[str, list[str]] = {}
             name = str(form.get("name", "")).strip()
             selected = [str(value) for value in form.getlist("permissions")]
@@ -523,7 +523,7 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
                 raise NotFound(N_("Role not found."))
             roles = await all_roles(ctx)
             tree, known = permission_tree(app)
-            form = await form_data(request, principal, multiple=frozenset({"permissions"}))
+            form = await form_data(request, multiple=frozenset({"permissions"}))
             errors: dict[str, list[str]] = {}
             name = str(form.get("name", "")).strip()
             selected = [str(value) for value in form.getlist("permissions")]
@@ -573,7 +573,7 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
         request: Request, id: int, principal: Identity = Depends(superuser)
     ) -> RedirectResponse:
         async with app.uow(principal=principal, request=request, source="ui") as ctx:
-            await form_data(request, principal)
+            await form_data(request)
             await auth.authorization.delete_role(id, ctx=ctx)
             return RedirectResponse(f"{auth.roles_url(request)}?deleted=1", status_code=303)
 

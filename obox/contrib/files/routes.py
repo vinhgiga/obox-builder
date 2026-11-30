@@ -32,6 +32,7 @@ from obox.core.exceptions import (
     NotFound,
     ResourceConflict,
 )
+from obox.middleware.csrf import check_api_csrf
 from obox.web.routes import ApiRoute
 
 if TYPE_CHECKING:
@@ -108,7 +109,7 @@ def build_router(files: Files) -> APIRouter:
     @router.post("", status_code=201, name="obox_files_create", response_model=UploadCreated)
     async def create(request: Request, body: NewFile, who: Any = principal) -> dict[str, Any]:
         created_by = actor(who)
-        app.csrf.validate(request, who)
+        await check_api_csrf(request, who)
         owner_type, _, field = body.field.rpartition(".")
         rule = files.rule(owner_type, field)
         content_type = rule.check(body.filename, body.size)
@@ -136,7 +137,7 @@ def build_router(files: Files) -> APIRouter:
         owner_id: str, body: ReorderFiles, request: Request, who: Any = principal
     ) -> dict[str, Any]:
         actor(who)
-        app.csrf.validate(request, who)
+        await check_api_csrf(request, who)
         owner_type, _, field = body.field.rpartition(".")
         if not owner_type:
             raise NotFound("Unknown file field.")
@@ -190,7 +191,7 @@ def build_router(files: Files) -> APIRouter:
     @router.patch("/{fid}", name="obox_files_append", response_model=FileMetadata)
     async def append(fid: UUID, request: Request, who: Any = principal) -> JSONResponse:
         created_by = actor(who)
-        app.csrf.validate(request, who)
+        await check_api_csrf(request, who)
         if request.headers.get("content-type") != "application/offset+octet-stream":
             raise HTTPException(415, "Use application/offset+octet-stream.")
         raw_offset = request.headers.get("upload-offset", "")
@@ -249,7 +250,7 @@ def build_router(files: Files) -> APIRouter:
         fid: UUID, body: RenameFile, request: Request, who: Any = principal
     ) -> dict[str, Any]:
         actor(who)
-        app.csrf.validate(request, who)
+        await check_api_csrf(request, who)
         async with app.uow(principal=who, source=source(who), request=request) as ctx:
             file = await ctx.session.get(File, fid)
             if file is None or file.status != "ready":

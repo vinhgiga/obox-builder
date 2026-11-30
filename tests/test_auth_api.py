@@ -49,7 +49,7 @@ async def application(
     app = build_runtime(
         FastAPI(),
         settings=RuntimeConfig(
-            session_factory=async_sessionmaker(engine, expire_on_commit=False), csrf_secret="x" * 32
+            session_factory=async_sessionmaker(engine, expire_on_commit=False), secret_key="x" * 32
         ),
         features=[Auth(secure=False, api_tokens=tokens)],
     )
@@ -128,6 +128,8 @@ async def csrf(client: httpx.AsyncClient) -> str:
     response = await client.get("/v0/auth/csrf")
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
+    assert "csrftoken" in client.cookies
+    assert "cookie" in response.headers["vary"].lower()
     return str(response.json()["csrfToken"])
 
 
@@ -150,17 +152,17 @@ async def login(client: httpx.AsyncClient, username: str = "alice") -> dict[str,
     response = await client.post(
         "/v0/auth/login",
         json={"username": username, "password": PASSWORD},
-        headers={"x-csrf-token": await csrf(client)},
+        headers={"X-CSRFToken": await csrf(client)},
     )
     assert response.status_code == 200, response.text
     assert "password" not in response.text
-    return {"x-csrf-token": await csrf(client)}
+    return {"X-CSRFToken": await csrf(client)}
 
 
 async def issue(client: httpx.AsyncClient, scopes: list[str]) -> dict[str, Any]:
     response = await client.post(
         "/v0/auth/tokens",
-        headers={"x-csrf-token": await csrf(client)},
+        headers={"X-CSRFToken": await csrf(client)},
         json={
             "name": "Integration",
             "scopes": scopes,
@@ -179,24 +181,34 @@ def test_json_session_login_csrf_rotation_and_logout(tmp_path: Path) -> None:
             credentials = {"username": "alice", "password": PASSWORD}
             assert (await client.post("/v0/auth/login", json=credentials)).status_code == 403
             before = await csrf(client)
+            failures = []
+            for username in ("alice", "unknown-account"):
+                invalid = await client.post(
+                    "/v0/auth/login",
+                    json={"username": username, "password": "incorrect password"},
+                    headers={"X-CSRFToken": before},
+                )
+                assert invalid.status_code == 401
+                failures.append(invalid.json()["detail"])
+            assert failures == ["Invalid username or password."] * 2
             denied = await client.post(
                 "/v0/auth/login",
                 json=credentials,
-                headers={"x-csrf-token": before, "origin": "https://evil.test"},
+                headers={"X-CSRFToken": before, "origin": "https://evil.test"},
             )
             assert denied.status_code == 403
             signed_in = await client.post(
-                "/v0/auth/login", json=credentials, headers={"x-csrf-token": before}
+                "/v0/auth/login", json=credentials, headers={"X-CSRFToken": before}
             )
             assert signed_in.status_code == 200
             assert signed_in.json()["id"] == "1"
             assert (await client.get("/v0/auth/me")).json() == signed_in.json()
             assert "httponly" in signed_in.headers["set-cookie"].lower()
             stale = await client.post(
-                "/api/admin/notes", json={"titleText": "New"}, headers={"x-csrf-token": before}
+                "/api/admin/notes", json={"titleText": "New"}, headers={"X-CSRFToken": before}
             )
             assert stale.status_code == 403
-            headers = {"x-csrf-token": await csrf(client)}
+            headers = {"X-CSRFToken": await csrf(client)}
             assert (
                 await client.post("/api/admin/notes", json={"titleText": "New"}, headers=headers)
             ).status_code == 201
@@ -276,7 +288,7 @@ def test_api_tokens_recheck_expiry_revocation_password_and_user(
             token = await issue(client, ["notes.records.list"])
             if reason == "revoked":
                 response = await client.delete(
-                    "/v0/auth/tokens/" + token["id"], headers={"x-csrf-token": await csrf(client)}
+                    "/v0/auth/tokens/" + token["id"], headers={"X-CSRFToken": await csrf(client)}
                 )
                 assert response.status_code == 204
             else:
@@ -334,7 +346,7 @@ def test_token_expiry_is_required_to_be_future_and_timezone_aware(
             await login(client)
             response = await client.post(
                 "/v0/auth/tokens",
-                headers={"x-csrf-token": await csrf(client)},
+                headers={"X-CSRFToken": await csrf(client)},
                 json={"name": "Invalid", "scopes": ["notes.records.list"], "expiresAt": expiry},
             )
             assert response.status_code == 422

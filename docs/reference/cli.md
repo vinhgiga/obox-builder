@@ -1,6 +1,6 @@
 # Command-line reference
 
-The `obox` command provides project scaffolding, database migrations, static
+The `obox` command provides project and app scaffolding, database migrations, static
 asset collection, user administration, background jobs, and webhook maintenance.
 
 Use `obox COMMAND --help` or `obox jobs ACTION --help` to see the options for
@@ -12,10 +12,10 @@ your installed version.
 obox startproject NAME [DIRECTORY]
 ```
 
-Create a project skeleton. `NAME` must be a valid Python identifier. If
-`DIRECTORY` is omitted, Obox creates a new directory named `NAME`. If it is
-provided, it may be an existing directory; unrelated files are preserved and
-generated files are never overwritten.
+Create a project skeleton. `NAME` is a directory name and can contain hyphens.
+If `DIRECTORY` is omitted, Obox writes to an empty directory named `NAME`.
+Pass `DIRECTORY` to scaffold into an existing directory. Obox preserves
+unrelated files and rejects collisions with generated filenames.
 
 The command creates:
 
@@ -29,6 +29,25 @@ schema before creating an administrator:
 uv run obox migrate
 uv run obox createsuperuser
 ```
+
+## `startapp`
+
+```text
+obox startapp NAME [DIRECTORY]
+```
+
+Run `startapp` from the project root. `NAME` must be a Python identifier and
+cannot be a keyword. The destination defaults to `./NAME`. It must be inside
+the current directory, with valid Python identifiers for each path component.
+Obox creates `__init__.py`, `apps.py`, and `models.py` in a new directory and
+prints the class path to add to `INSTALLED_APPS`.
+
+```sh
+uv run obox startapp products app/products
+```
+
+Add `"app.products.apps.ProductsConfig"` to `INSTALLED_APPS`, then define your
+models. `makemigrations` creates the app's migration directory when needed.
 
 ## Database migrations
 

@@ -51,4 +51,4 @@ class Analytics:
         self.timeout_ms = timeout_ms
 
     def attach(self, obox: _Runtime) -> None:
-        pass
+        self.signing_key = obox.signing_key

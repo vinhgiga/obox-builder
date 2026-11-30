@@ -99,7 +99,6 @@ class Auth:
             raise ImproperlyConfigured("Auth prefix must be a nonempty absolute URL path.")
         self.login_template = login_template
         self.cookie_name = "__Host-obox_session" if secure else "obox_session"
-        self.login_cookie = "__Host-obox_login" if secure else "obox_login"
 
     @property
     def backend(self) -> Backend:

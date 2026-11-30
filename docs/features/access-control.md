@@ -26,18 +26,12 @@ own access rules. Serve an OpenAPI document with a permission if needed.
 
 ## CSRF protection
 
-- Generic HTML views and custom HTML routes with `permission_required(..., html=True)`
-  validate an unsafe request using the `csrftoken` cookie and the masked
-  `csrfmiddlewaretoken` form field or `X-CSRFToken` header.
-- Built-in authentication views and account administration submit the signed
-  token in `csrf_token`. Obox binds the token to the request cookies and the
-  current identity. The base layout can include a separate sign-out form with
-  this field alongside a generic CRUD form.
-- Cookie-authenticated JSON writes send the signed token in `X-CSRF-Token`.
-  Obtain it from `GET /v0/auth/csrf` and keep the cookies from that response.
-  See the [REST API CSRF contract](../api-spec.md#csrf-protection).
+HTML forms submit the masked token in `csrfmiddlewaretoken` with the
+`csrftoken` cookie. Cookie-authenticated API writes send the same token in
+`X-CSRFToken`. Fetch it from `GET /v0/auth/csrf` or read it from a rendered
+form. Sign-in rotates the cookie. Unsafe HTTPS requests need a trusted
+`Origin` or HTTPS `Referer`. See the [REST API contract](../api-spec.md#csrf-protection).
 
-The scaffold enables secure cookies when `OBOX_DEBUG=false`. Configure the
-same deployment secret across workers. The built-in Auth backend verifies
-credentials on each attempt. Apply shared login throttling in the deployment
-layer or with a custom auth backend for both HTML and API sign-in.
+The scaffold enables secure cookies when `OBOX_DEBUG=false`. Set
+`AUTH = {"api_tokens": True}` to enable scoped Bearer tokens for API clients.
+The built-in Auth backend verifies credentials on each login attempt.

@@ -17,7 +17,8 @@ class RuntimeConfig:
     session_factory: async_sessionmaker[AsyncSession] = field(repr=False)
     principal_dependency: Callable[..., Any] | None = field(default=None, repr=False)
     api_prefix: str = "/v0"
-    csrf_secret: str | bytes | None = field(default=None, repr=False)
+    secret_key: str | bytes | None = field(default=None, repr=False)
+    debug: bool = True
     template_dirs: Sequence[str | PathLike[str]] = ()
     static_root: str | PathLike[str] | None = None
     auth_password_validators: Sequence[Mapping[str, Any]] = ()
@@ -31,7 +32,8 @@ class RuntimeConfig:
         return cls(
             session_factory=default_session_factory(),
             api_prefix=settings.API_PREFIX,
-            csrf_secret=settings.SECRET_KEY or None,
+            secret_key=settings.SECRET_KEY or None,
+            debug=settings.DEBUG,
             template_dirs=settings.TEMPLATE_DIRS,
             static_root=settings.STATIC_ROOT,
             auth_password_validators=settings.AUTH_PASSWORD_VALIDATORS,

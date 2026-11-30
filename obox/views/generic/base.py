@@ -147,7 +147,7 @@ class View:
         async def view(
             request: Request, principal: Annotated[Identity, Depends(identify)]
         ) -> Response:
-            from obox.middleware.csrf import check_csrf, set_csrf_cookie
+            from obox.middleware.csrf import check_csrf
             from obox.web.ui import template_context
 
             self = cls(**initkwargs)
@@ -169,11 +169,9 @@ class View:
                         method = "get"
                     if method not in self.http_method_names or not hasattr(self, method):
                         raise HTTPException(405)
-                    response = cast(
+                    return cast(
                         Response, await invoke(getattr(self, method), request, **self.kwargs)
                     )
-                    set_csrf_cookie(request, response)
-                    return response
             except (DomainError, HTTPException, RequestValidationError) as exc:
                 return await _html_error(request, exc)
             finally:
@@ -208,18 +206,8 @@ class TemplateResponseMixin(View):
 
     def render_to_response(self, context: dict[str, Any], **response_kwargs: Any) -> Response:
 
-        from obox.middleware.csrf import get_token
-
         runtime = self.request.app.state.obox
         templates = runtime.templates
-        from obox.conf import settings
-
-        token = (
-            get_token(self.request)
-            if settings.configured
-            else runtime.csrf.token(self.request, self.request.user)
-        )
-        context.setdefault("csrf_token", token)
         names = self.get_template_names()
         template = templates.env.select_template(names)
         return cast(

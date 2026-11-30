@@ -24,7 +24,7 @@ from fastapi import FastAPI
 from fastapi.openapi.models import OpenAPI
 from obox.apps import AppConfig
 from obox.conf import settings
-from obox.contrib.auth.models import User
+from obox.contrib.auth.models import Role, User
 from obox.contrib.auth.passwords import hash_password
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
@@ -170,7 +170,7 @@ def test_C05_C06_C07_C08_C15_C16_C17_C18_grid_and_display(run: Run) -> None:
         assert (await client.get(f"{API}/track", params={"limit": 0})).status_code == 422
         invoice = (await response(client, f"{UI}/invoice")).text
         assert "1.98" in invoice
-        assert " CST" in invoice or " CDT" in invoice
+        assert " UTC" in invoice
         engine = sessions.kw["bind"].sync_engine
         statements: list[str] = []
 
@@ -780,12 +780,25 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
                 data={
                     "username": "chinook-admin",
                     "password": "acceptance user password",
-                    "csrf_token": token(login, "csrf_token"),
+                    "csrfmiddlewaretoken": token(login),
                 },
             )
             assert signed_in.status_code == 303, signed_in.text
             cookies = signed_in.headers.get_list("set-cookie")
             assert any("HttpOnly" in cookie and "SameSite=lax" in cookie for cookie in cookies)
+            form = await response(anonymous, f"{UI}/artist/new")
+            masked = token(form)
+            assert form.text.count('name="csrfmiddlewaretoken"') >= 1
+            assert 'name="csrf_token"' not in form.text
+            created = await anonymous.post(
+                f"{API}/artist", json={"name": "HTML token"}, headers={"X-CSRFToken": masked}
+            )
+            assert created.status_code == 201, created.text
+            anonymous.cookies.set("lang_pref", "vi")
+            created = await anonymous.post(
+                f"{API}/artist", json={"name": "Same token"}, headers={"X-CSRFToken": masked}
+            )
+            assert created.status_code == 201, created.text
             assert (await anonymous.get(f"{API}/artist")).status_code == 200
         assert (await get(client, "/existing")) == {"existing": True}
         assert "data-record-list" in (await response(client, f"{UI}/playlist-list")).text
@@ -985,6 +998,88 @@ def test_M16_M17_M20_A03_metadata_roles_and_export(run: Run) -> None:
         assert not any("Fax" in row for row in csv_rows)
         company = next(row["Company"] for row in csv_rows if row["Email"] == "csv@example.test")
         assert company == '\t=1+1,"São Paulo"'
+
+    run(case)
+
+
+def test_M17_cookie_session_role_matrix(run: Run) -> None:
+    async def case(client: Client, sessions: Sessions, app: FastAPI) -> None:
+        password = "acceptance role test password"  # noqa: S105
+        encoded = await hash_password(password)
+        async with sessions.begin() as db:
+            db.add_all(
+                [
+                    User(
+                        username=role,
+                        password_hash=encoded,
+                        is_superuser=role == "admin",
+                        roles=[
+                            Role(
+                                name=role,
+                                permissions=[f"admin.artist.{action}" for action in actions],
+                            )
+                        ],
+                    )
+                    for role, actions in (
+                        ("viewer", ["list", "read"]),
+                        ("editor", ["list", "read", "create", "update", "patch"]),
+                        ("admin", []),
+                    )
+                ]
+            )
+        for role in ("viewer", "editor", "admin"):
+            record = await api_write(client, "POST", f"{API}/artist", json={"name": role})
+            assert record.status_code == 201, record.text
+            record_id = record.json()["artistId"]
+            path = f"{UI}/artist/{record_id}"
+            api_path = f"{API}/artist/{record_id}"
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=str(client.base_url)
+            ) as logged_in:
+                page = await response(logged_in, "/auth/login")
+                signed_in = await logged_in.post(
+                    "/auth/login",
+                    data={
+                        "username": role,
+                        "password": password,
+                        "csrfmiddlewaretoken": token(page),
+                    },
+                )
+                assert signed_in.status_code == 303, signed_in.text
+                form = await response(logged_in, f"{UI}/artist")
+                csrf = token(form)
+                headers = {"X-CSRFToken": csrf}
+                assert ("/artist/new" in form.text) == (role != "viewer")
+                assert (await logged_in.get(api_path)).status_code == 200
+                for suffix, permitted, data in (
+                    (f"{UI}/artist/new", role != "viewer", {"name": "Form create"}),
+                    (f"{path}/edit", role != "viewer", {"name": "Form edit"}),
+                    (f"{path}/delete", role == "admin", {}),
+                ):
+                    form_page = await logged_in.get(suffix)
+                    assert form_page.status_code == (200 if permitted else 403)
+                    if suffix.endswith("delete") and permitted:
+                        continue
+                    if suffix.endswith("new") and permitted:
+                        data["obox_submission"] = token(form_page, "obox_submission")
+                    result = await logged_in.post(
+                        suffix, data={"csrfmiddlewaretoken": csrf, **data}
+                    )
+                    assert result.status_code == (303 if permitted else 403), result.text
+                for method, target, success in (
+                    ("POST", f"{API}/artist", 201),
+                    ("PUT", api_path, 200),
+                    ("PATCH", api_path, 200),
+                ):
+                    result = await logged_in.request(
+                        method, target, json={"name": "REST write"}, headers=headers
+                    )
+                    assert result.status_code == (403 if role == "viewer" else success), result.text
+                result = await logged_in.delete(api_path, headers=headers)
+                assert result.status_code == (204 if role == "admin" else 403), result.text
+                assert (await logged_in.get("/auth/roles")).status_code == (
+                    200 if role == "admin" else 403
+                )
 
     run(case)
 

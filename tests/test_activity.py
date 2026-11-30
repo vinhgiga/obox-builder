@@ -63,7 +63,7 @@ async def runtime(path: Path, *, admin: bool = False) -> AsyncIterator[Any]:
         app = build_runtime(
             FastAPI(),
             settings=RuntimeConfig(
-                session_factory=factory, principal_dependency=lambda: ACTOR, csrf_secret="x" * 32
+                session_factory=factory, principal_dependency=lambda: ACTOR, secret_key="x" * 32
             ),
             features=[history],
         )

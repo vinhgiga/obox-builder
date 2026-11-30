@@ -47,11 +47,11 @@ async def perform_destroy(self, obj: Product) -> None:
 
 ## CSRF protection
 
-For a cookie-authenticated write, fetch `GET /v0/auth/csrf`, keep its cookies
-and pass the response's `csrfToken` as `X-CSRF-Token`. The token expires and is
-bound to the identity and cookie values. Fetch a fresh token after signing in
-or when the cookies change. The `/v0` segment follows `API_PREFIX`.
+For a cookie-authenticated write, send a masked token as `X-CSRFToken` and
+retain the CSRF cookie. Use the `csrfmiddlewaretoken` field from an Obox HTML
+form or fetch `GET /v0/auth/csrf` and read `csrfToken` from the response. Sign-in
+rotates the cookie. Obtain a new masked token after signing in. The `/v0`
+segment follows `API_PREFIX`.
 
-Scoped bearer-token requests can write without a CSRF token on routes that
-accept them. Generic HTML form submissions use the cookie and masked token
-described in [access control](features/access-control.md#csrf-protection).
+Scoped Bearer requests can write without a CSRF token on routes that accept
+them. See [access control](features/access-control.md#csrf-protection).

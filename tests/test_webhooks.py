@@ -14,6 +14,7 @@ from datetime import timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import httpx
@@ -106,19 +107,18 @@ async def application(
             settings=RuntimeConfig(
                 session_factory=async_sessionmaker(engine, expire_on_commit=False),
                 principal_dependency=principal,
-                csrf_secret="x" * 32,
+                secret_key="x" * 32,
             ),
             features=[plugin],
         )
         app.app.state.identities = {"1": STAFF, "2": OTHER}
-        plugin.get_queryset = lambda model, ctx: sa.select(model).where(
-            policy.scope("retrieve", ctx)
-        )
+
+        def queryset(model: Any, ctx: Context) -> Any:
+            return sa.select(model).where(policy.scope("retrieve", ctx))
 
         async def allowed(model: Any, ctx: Context, obj: Any = None) -> bool:
             return not policy.hide_identity and await policy.allow("retrieve", ctx, obj=obj)
 
-        plugin.has_permission = allowed
         from fastapi import APIRouter, Depends
         from obox.web.routes import ApiRoute
 
@@ -142,6 +142,7 @@ async def application(
         @router.patch("/{id}")
         async def update(id: int, data: dict[str, Any], ctx: Context = dependency) -> Any:
             obj = await ctx.session.get(Record, id)
+            assert obj is not None
             obj.name = data["name"]
             await ctx.session.flush()
             await plugin.record("update", obj, ctx)
@@ -161,13 +162,17 @@ async def application(
             return {}
 
         app.include_router(router)
-        async with (
-            app.app.router.lifespan_context(app.app),
-            httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app.app), base_url="http://test"
-            ) as client,
+        with (
+            patch.object(plugin, "get_queryset", queryset),
+            patch.object(plugin, "has_permission", allowed),
         ):
-            yield (app, client, plugin, policy)
+            async with (
+                app.app.router.lifespan_context(app.app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app.app), base_url="http://test"
+                ) as client,
+            ):
+                yield (app, client, plugin, policy)
     finally:
         if namespace:
             async with engine.begin() as conn:
@@ -691,7 +696,7 @@ def test_worker_cli_loads_factory_and_prunes_with_host_lifecycle(
                     FastAPI(),
                     settings=RuntimeConfig(
                         session_factory=app.session_factory,
-                        csrf_secret="x" * 32,
+                        secret_key="x" * 32,
                         principal_dependency=lambda: STAFF,
                     ),
                     features=[plugin],

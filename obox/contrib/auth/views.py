@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
@@ -11,7 +10,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from obox.core.exceptions import BuilderValidationError, PermissionDenied
-from obox.core.principal import ANONYMOUS
+from obox.middleware.csrf import check_csrf, get_token, rotate_token
 from obox.web.dependencies import _RoutePermission
 from obox.web.http import read_form
 from obox.web.i18n import N_, context, translate
@@ -55,13 +54,12 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
     async def login(request: Request) -> Response:
         error, status = "", 200
         redirect_to = request.query_params.get(auth.redirect_field_name, "")
-        login_cookie = request.cookies.get(auth.login_cookie)
         if request.method == "POST":
             form = await read_form(request)
             redirect_to = str(form.get(auth.redirect_field_name, redirect_to))
-            if not login_cookie or any(len(form.getlist(key)) != 1 for key in form):
+            if any(len(form.getlist(key)) != 1 for key in form):
                 raise PermissionDenied("Invalid login form.")
-            app.csrf.validate(request, ANONYMOUS, str(form.get("csrf_token", "")))
+            await check_csrf(request)
             token = await auth.login(
                 str(form.get("username", "")),
                 str(form.get("password", "")),
@@ -74,14 +72,10 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                     status_code=303,
                 )
                 auth.set_cookie(response, auth.cookie_name, token, auth.max_age)
-                auth.set_cookie(response, auth.login_cookie, "", 0)
+                rotate_token(request)
                 response.headers["cache-control"] = "no-store"
                 return response
             error, status = N_("Invalid username or password."), 401
-        pending_cookie = None if login_cookie else secrets.token_urlsafe(32)
-        cookies = request.cookies
-        if pending_cookie:
-            cookies = {**cookies, auth.login_cookie: pending_cookie}
         rendered = app.templates.TemplateResponse(
             request=request,
             name=auth.login_template,
@@ -94,21 +88,18 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                 "login_label": auth.login_label,
                 "redirect_field_name": auth.redirect_field_name,
                 "redirect_to": redirect_to,
-                "csrf": app.csrf.token(request, ANONYMOUS, cookies=cookies),
+                "csrf_token": get_token(request),
             },
             status_code=status,
             headers={"cache-control": "no-store"},
         )
-        if pending_cookie:
-            auth.set_cookie(rendered, auth.login_cookie, pending_cookie, 3600)
         if status == 401:
             rendered.headers["WWW-Authenticate"] = authentication_challenge(request, auth)
         return rendered
 
     async def logout(request: Request) -> Response:
-        principal = await auth.principal(request)
-        form = await read_form(request)
-        app.csrf.validate(request, principal, str(form.get("csrf_token", "")))
+        await read_form(request)
+        await check_csrf(request)
         await auth.logout(auth.get_token(request), request=request)
         response = RedirectResponse(auth.login_url(request), status_code=303)
         auth.set_cookie(response, auth.cookie_name, "", 0)
@@ -153,7 +144,7 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                         "navigation": await navigation(app, request, ctx),
                         "principal": ctx.principal,
                         "auth": auth,
-                        "csrf": app.csrf.token(request, ctx.principal),
+                        "csrf_token": get_token(request),
                         "profile": {
                             "username": value(username_field) or principal.username,
                             "email": value("email"),
@@ -198,7 +189,7 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
             if not can_change_password:
                 raise PermissionDenied(N_("Password changes are not supported by this backend."))
             form = await read_form(request)
-            app.csrf.validate(request, principal, str(form.get("csrf_token", "")))
+            await check_csrf(request)
             if any(len(form.getlist(key)) != 1 for key in form):
                 raise BuilderValidationError(
                     {"__all__": [N_("Duplicate form fields are not permitted.")]}
@@ -244,6 +235,7 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
         else:
             response = RedirectResponse(f"{auth.profile_url(request)}?saved=1", status_code=303)
             auth.set_cookie(response, auth.cookie_name, token, auth.max_age)
+            rotate_token(request)
         response.headers["cache-control"] = "no-store"
         return response
 

@@ -69,14 +69,14 @@ test("upload preserves bytes, offset, CSRF, progress, and response", async (t) =
   const body = new Blob(["data"]);
   const progress = [];
   const response = await uploadRequest("/media/upload", body, {
-    headers: { "Upload-Offset": "8", "X-CSRF-Token": "csrf" },
+    headers: { "Upload-Offset": "8", "X-CSRFToken": "csrf" },
     onProgress: (event) => progress.push(event.loaded),
   });
   assert.equal(instances[0].method, "PATCH");
   assert.equal(instances[0].url, "/media/upload");
   assert.equal(instances[0].body, body);
   assert.equal(instances[0].headers.get("Upload-Offset"), "8");
-  assert.equal(instances[0].headers.get("X-CSRF-Token"), "csrf");
+  assert.equal(instances[0].headers.get("X-CSRFToken"), "csrf");
   assert.equal(instances[0].headers.get("X-Obox-Request"), "true");
   assert.deepEqual(progress, [4]);
   assert.deepEqual(await response.json(), { offset: 4 });

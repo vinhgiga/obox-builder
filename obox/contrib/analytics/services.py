@@ -92,7 +92,7 @@ async def execute(
                 for point in series["points"]:
                     key = point.pop("key")
                     if spec.drill:
-                        point["selector"] = selector(service.app.csrf.secret, binding, key=key)
+                        point["selector"] = selector(limits.signing_key, binding, key=key)
         else:
             bounds = {
                 "max_rows": limits.max_rows,
@@ -129,7 +129,7 @@ async def records(
             if {"row", "column"}.intersection(query.model_fields_set):
                 raise BuilderValidationError({"selector": ["Use a chart selection."]})
             key = selector(
-                service.app.csrf.secret,
+                service.app.feature("analytics").signing_key,
                 selection_binding(service, query, ctx),
                 token=query.selector,
             )

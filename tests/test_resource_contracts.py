@@ -153,7 +153,7 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
             runtime = _Runtime(
                 app,
                 settings=RuntimeConfig(
-                    session_factory=sessions, principal_dependency=principal, csrf_secret="s" * 32
+                    session_factory=sessions, principal_dependency=principal, secret_key="s" * 32
                 ),
             )
             loader = runtime.templates.env.loader
@@ -337,7 +337,7 @@ def test_adapters_share_resource_rules_and_transaction_boundary(
             runtime = _Runtime(
                 app,
                 settings=RuntimeConfig(
-                    session_factory=sessions, principal_dependency=principal, csrf_secret="s" * 32
+                    session_factory=sessions, principal_dependency=principal, secret_key="s" * 32
                 ),
             )
             router = APIRouter()
@@ -411,7 +411,7 @@ def test_html_route_catches_dependency_entry_and_exit_errors() -> None:
                 settings=RuntimeConfig(
                     session_factory=session_factory,
                     principal_dependency=lambda: Principal(id=1),
-                    csrf_secret="s" * 32,
+                    secret_key="s" * 32,
                 ),
                 enforce_permissions=False,
             )
@@ -502,7 +502,7 @@ def test_write_rule_violation_restores_object_before_rendering(tmp_path: Path, a
             _Runtime(
                 app,
                 settings=RuntimeConfig(
-                    session_factory=sessions, principal_dependency=actor, csrf_secret="s" * 32
+                    session_factory=sessions, principal_dependency=actor, secret_key="s" * 32
                 ),
             )
             router = APIRouter()
@@ -550,7 +550,7 @@ def test_html_error_template_methods_and_configuration_checks(native: bool) -> N
                 settings=RuntimeConfig(
                     session_factory=session_factory,
                     principal_dependency=lambda: Principal(id=1),
-                    csrf_secret="s" * 32,
+                    secret_key="s" * 32,
                 ),
                 enforce_permissions=False,
             )

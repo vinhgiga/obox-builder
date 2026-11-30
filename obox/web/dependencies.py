@@ -13,6 +13,7 @@ from starlette.routing import BaseRoute
 
 from obox.core.exceptions import ImproperlyConfigured, NotAuthenticated, PermissionDenied
 from obox.core.principal import Identity, has_permission, valid_permission
+from obox.middleware.csrf import check_api_csrf, check_csrf
 from obox.runtime.context import Context
 from obox.web.identity import identify
 
@@ -79,12 +80,8 @@ class _APIContext:
             return ctx
         principal = ctx.principal
         _require_permission(principal, self.permissions)
-        if (
-            self.csrf
-            and request.method not in {"GET", "HEAD", "OPTIONS", "TRACE"}
-            and getattr(request.state, "obox_bearer_principal", None) is not principal
-        ):
-            request.app.state.obox.csrf.validate(request, principal)
+        if self.csrf:
+            await check_api_csrf(request, principal)
         return ctx
 
     def with_context(self, dependency: Callable[..., AsyncIterator[Context]]) -> Callable[..., Any]:
@@ -140,18 +137,12 @@ class _RoutePermission:
             _require_authenticated(actor)
         else:
             _require_permission(actor, self.permissions)
-        if (
-            self.csrf
-            and request.method not in {"GET", "HEAD", "OPTIONS", "TRACE"}
-            and getattr(request.state, "obox_bearer_principal", None) is not actor
-        ):
+        if self.csrf:
             if self.html:
-                from obox.middleware.csrf import check_csrf
-
                 await check_csrf(request)
                 request.state._obox_html_csrf = True
             else:
-                request.app.state.obox.csrf.validate(request, actor)
+                await check_api_csrf(request, actor)
         return cast(Identity, actor)
 
 

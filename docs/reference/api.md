@@ -83,7 +83,7 @@ Set `default_limit` or `max_limit` to change pagination. Use
 `api_context(permission=..., csrf=True)` on standalone FastAPI routes that
 need the Obox context.
 
-Cookie-authenticated writes require the CSRF token in `X-CSRF-Token`. Scoped
+Cookie-authenticated writes require the CSRF token in `X-CSRFToken`. Scoped
 bearer tokens follow their granted permissions. Errors use
 `application/problem+json`. Invalid input returns 422, unavailable records
 return 404, denied access returns 403, and write conflicts return 409.

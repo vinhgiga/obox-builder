@@ -109,6 +109,7 @@ class Activity:
 
         if hasattr(self, "app"):
             raise ImproperlyConfigured("Activity is already installed.")
+        self.signing_key: bytes = app.signing_key
         self.app = app
         for model in installed_models():
             fields = getattr(model, "__history_fields__", ())

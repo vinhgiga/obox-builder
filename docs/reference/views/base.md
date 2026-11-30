@@ -52,10 +52,9 @@ inheritance chain with `super()` when combining mixins.
 | `get_template_names()` | Return the candidate template names. |
 | `render_to_response(context, **response_kwargs)` | Select a candidate template and render it with the request and context. |
 
-Obox uses the templates configured on its runtime. A standalone FastAPI app can
-provide `app.state.templates`; otherwise Obox creates a Jinja environment from
-the first configured `TEMPLATES` entry. The render context always contains
-`request`. CSRF token data is added for HTML forms.
+Obox builds a Jinja2 environment from `TEMPLATE_DIRS`, installed app template
+directories, and bundled templates. The render context includes `request`
+and the masked `csrf_token` for HTML forms.
 
 ## `TemplateView`
 
