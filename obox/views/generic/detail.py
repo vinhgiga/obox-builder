@@ -48,7 +48,7 @@ class DetailView(SingleObjectTemplateResponseMixin[ModelT]):
             for name in dict.fromkeys(names)
             if name in options
         ]
-        return self.render_to_response(
+        return await self._render_to_response(
             await invoke(
                 self.get_context_data,
                 **{

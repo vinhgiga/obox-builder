@@ -18,6 +18,7 @@ from obox.runtime.context import Context
 from obox.web.dependencies import permission_required
 from obox.web.i18n import context as translation_context
 from obox.web.i18n import localize, translate
+from obox.web.rendering import render_template, template_response
 from obox.web.routes import ApiRoute
 from obox.web.ui import filter_columns, template_context
 
@@ -150,7 +151,8 @@ def build_component_ui(
             back = localize(request, config.ui_path())
             return cast(
                 HTMLResponse,
-                obox.templates.TemplateResponse(
+                await template_response(
+                    obox.templates,
                     request=request,
                     name="obox_analytics/records.html",
                     context={
@@ -227,13 +229,15 @@ async def render_components(
         }
         if definition.template:
             values = await service.context(ctx=ctx)
-            html = obox.templates.env.get_template(definition.template).render(
+            html = await render_template(
+                obox.templates.env,
+                definition.template,
                 {
                     **values,
                     "request": request,
                     "principal": ctx.principal,
                     "title": item["title"],
-                }
+                },
             )
             markup[service.name] = Markup(html)  # noqa: S704
             continue

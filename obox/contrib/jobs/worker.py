@@ -8,6 +8,7 @@ import logging
 import math
 import os
 import random
+import shutil
 import socket
 import subprocess
 import sys
@@ -15,9 +16,11 @@ import tempfile
 import uuid
 from contextlib import suppress
 from datetime import UTC, timedelta
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import anyio.to_thread
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -33,6 +36,21 @@ logger = logging.getLogger("obox.jobs")
 
 class LeaseLost(RuntimeError):
     """A replacement worker or revoke operation owns the task now."""
+
+
+def _write_input(path: Path, data: dict[str, Any]) -> None:
+    path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
+
+
+def _read_result(path: Path) -> dict[str, Any] | None:
+    try:
+        with path.open("rb") as output:
+            encoded = output.read(1_048_576 + 32_769)
+    except FileNotFoundError:
+        return None
+    if len(encoded) > 1_048_576 + 32_768:
+        raise ValueError("Child result exceeds the task data limit.")
+    return cast(dict[str, Any], json.loads(encoded))
 
 
 def _fence(task: Task) -> Any:
@@ -189,9 +207,10 @@ async def _execute(task: Task) -> dict[str, Any]:
     }
     # Private files avoid exposing arguments in process listings or mixing
     # task stdout with the result protocol. The directory outlives the child.
-    with tempfile.TemporaryDirectory(prefix="obox-job-") as directory:
-        input_path, output_path = Path(directory) / "input.json", Path(directory) / "result.json"
-        input_path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
+    directory = await anyio.to_thread.run_sync(partial(tempfile.mkdtemp, prefix="obox-job-"))
+    input_path, output_path = Path(directory) / "input.json", Path(directory) / "result.json"
+    try:
+        await anyio.to_thread.run_sync(_write_input, input_path, data)
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
@@ -208,19 +227,19 @@ async def _execute(task: Task) -> dict[str, Any]:
         )
         try:
             await process.wait()
-            if process.returncode != 0 or not output_path.exists():
+            if process.returncode != 0:
                 return {"status": "FAILURE", "traceback": "WorkerLost", "retryable": True}
-            with output_path.open("rb") as output:
-                encoded = output.read(1_048_576 + 32_769)
-            if len(encoded) > 1_048_576 + 32_768:
-                raise ValueError("Child result exceeds the task data limit.")
-            response: dict[str, Any] = json.loads(encoded)
+            response = await anyio.to_thread.run_sync(_read_result, output_path)
+            if response is None:
+                return {"status": "FAILURE", "traceback": "WorkerLost", "retryable": True}
             return response
         finally:
             if process.returncode is None:
                 with suppress(ProcessLookupError):
                     process.kill()
                 await process.wait()
+    finally:
+        await anyio.to_thread.run_sync(shutil.rmtree, directory)
 
 
 async def _finish(

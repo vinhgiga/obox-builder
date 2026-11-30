@@ -12,6 +12,7 @@ from obox.core.exceptions import NotAuthenticated, NotFound
 from obox.core.principal import has_permission
 from obox.runtime.context import Context
 from obox.web.i18n import localize, translate
+from obox.web.rendering import template_response
 from obox.web.routes import OboxRoute
 from obox.web.ui import template_context
 
@@ -114,7 +115,8 @@ def build_catalog(obox: _Runtime) -> APIRouter:
             raise NotFound("Application is unavailable.")
         return cast(
             HTMLResponse,
-            obox.templates.TemplateResponse(
+            await template_response(
+                obox.templates,
                 request=request,
                 name="obox/app_index.html" if current else "obox/index.html",
                 context={

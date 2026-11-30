@@ -15,6 +15,7 @@ from obox.web.dependencies import _RoutePermission
 from obox.web.http import read_form
 from obox.web.i18n import N_, context, translate
 from obox.web.navigation import navigation
+from obox.web.rendering import template_response
 from obox.web.routes import OboxRoute, authentication_challenge
 
 if TYPE_CHECKING:
@@ -76,7 +77,8 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                 response.headers["cache-control"] = "no-store"
                 return response
             error, status = N_("Invalid username or password."), 401
-        rendered = app.templates.TemplateResponse(
+        rendered = await template_response(
+            app.templates,
             request=request,
             name=auth.login_template,
             context={
@@ -134,7 +136,8 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
 
             return cast(
                 HTMLResponse,
-                app.templates.TemplateResponse(
+                await template_response(
+                    app.templates,
                     request=request,
                     name="obox/profile.html",
                     context={

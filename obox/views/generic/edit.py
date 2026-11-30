@@ -78,7 +78,7 @@ class FormView(TemplateResponseMixin):
         return RedirectResponse(await invoke(self.get_success_url), status_code=303)
 
     async def form_invalid(self, form: Form[Any]) -> Response:
-        return self.render_to_response(
+        return await self._render_to_response(
             await invoke(self.get_context_data, form=form), status_code=422
         )
 
@@ -88,7 +88,7 @@ class FormView(TemplateResponseMixin):
         return cast(dict[str, Any], await invoke(super().get_context_data, **kwargs))
 
     async def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        return self.render_to_response(await invoke(self.get_context_data))
+        return await self._render_to_response(await invoke(self.get_context_data))
 
     async def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         form = await self.get_form()

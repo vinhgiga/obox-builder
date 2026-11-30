@@ -33,7 +33,7 @@ class HistoryView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             request.state.obox_context,
             fields=resource.readable,
         )
-        return self.render_to_response(
+        return await self._render_to_response(
             await invoke(
                 self.get_context_data,
                 title=f"{resource.model.__name__} history",

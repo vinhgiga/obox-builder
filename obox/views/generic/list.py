@@ -398,4 +398,4 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             "previous_url": self._collection_url(page=number - 1) if page.has_previous else None,
             "next_url": self._collection_url(page=number + 1) if page.has_next else None,
         }
-        return self.render_to_response(await invoke(self.get_context_data, **context))
+        return await self._render_to_response(await invoke(self.get_context_data, **context))

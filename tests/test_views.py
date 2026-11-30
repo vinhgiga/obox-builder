@@ -1,5 +1,6 @@
 import asyncio
 import re
+import threading
 from typing import Any, ClassVar, cast
 
 import httpx
@@ -333,6 +334,36 @@ def test_jinja_autoescaping_and_standalone_template_view(tmp_path: Any) -> None:
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
                 assert (await client.get("/")).text == "&lt;ok&gt;:yes"
+
+    asyncio.run(scenario())
+
+
+def test_template_loading_and_rendering_run_off_event_loop(tmp_path: Any) -> None:
+    from obox.conf import settings
+    from obox.views.generic import TemplateView
+
+    (tmp_path / "thread.html").write_text("{{ thread_id() }}")
+
+    async def scenario() -> None:
+        async with configured():
+            settings.TEMPLATE_DIRS = [tmp_path]
+            app = FastAPI(openapi_url=None)
+            _Runtime(app, enforce_permissions=False)
+            app.add_api_route(
+                "/",
+                TemplateView.as_view(
+                    template_name="thread.html",
+                    extra_context={"thread_id": threading.get_ident},
+                ),
+                methods=["GET"],
+            )
+            loop_thread = threading.get_ident()
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                response = await client.get("/")
+            assert response.status_code == 200
+            assert int(response.text) != loop_thread
 
     asyncio.run(scenario())
 

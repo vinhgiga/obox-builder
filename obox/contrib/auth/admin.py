@@ -27,6 +27,7 @@ from obox.middleware.csrf import check_csrf, get_token
 from obox.web.http import read_form
 from obox.web.i18n import N_, context, translate
 from obox.web.navigation import navigation
+from obox.web.rendering import template_response
 from obox.web.routes import OboxRoute
 
 if TYPE_CHECKING:
@@ -197,7 +198,8 @@ def router(app: _Runtime, auth: Auth, user_model: type[Any], role_model: type[An
     ) -> HTMLResponse:
         return cast(
             HTMLResponse,
-            app.templates.TemplateResponse(
+            await template_response(
+                app.templates,
                 request=request,
                 name=template,
                 context={

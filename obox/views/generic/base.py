@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.params import Depends as Dependency
 from fastapi.responses import HTMLResponse, Response
 from markupsafe import escape
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.types import Message, Receive, Scope, Send
@@ -18,6 +19,7 @@ from obox.core.async_utils import invoke
 from obox.core.exceptions import DomainError, ImproperlyConfigured
 from obox.core.principal import Identity
 from obox.web.identity import identify
+from obox.web.rendering import template_response
 from obox.web.routes import MethodRoute, api_problem, authentication_response, error_status
 
 if TYPE_CHECKING:
@@ -34,17 +36,15 @@ async def _html_error(request: Request, exc: Exception) -> Response:
         return await api_problem(request, exc)
     if status in {403, 404}:
         try:
-            return cast(
-                Response,
-                request.app.state.obox.templates.TemplateResponse(
-                    request=request,
-                    name=f"{status}.html",
-                    status_code=status,
-                    context={
-                        **getattr(request.state, "obox_template_context", {}),
-                        "principal": request.scope.get("user"),
-                    },
-                ),
+            return await template_response(
+                request.app.state.obox.templates,
+                request=request,
+                name=f"{status}.html",
+                status_code=status,
+                context={
+                    **getattr(request.state, "obox_template_context", {}),
+                    "principal": request.scope.get("user"),
+                },
             )
         except TemplateNotFound:
             pass
@@ -220,6 +220,14 @@ class TemplateResponseMixin(View):
             ),
         )
 
+    async def _render_to_response(
+        self, context: dict[str, Any], **response_kwargs: Any
+    ) -> Response:
+        renderer = self.render_to_response
+        if type(self).render_to_response is TemplateResponseMixin.render_to_response:
+            return cast(Response, await run_in_threadpool(renderer, context, **response_kwargs))
+        return cast(Response, await invoke(renderer, context, **response_kwargs))
+
 
 class TemplateView(TemplateResponseMixin):
     title: str | None = None
@@ -237,4 +245,4 @@ class TemplateView(TemplateResponseMixin):
                     request.app.state.obox, self.components, request, request.state.obox_context
                 )
             )
-        return self.render_to_response(await invoke(self.get_context_data, **kwargs))
+        return await self._render_to_response(await invoke(self.get_context_data, **kwargs))

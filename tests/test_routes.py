@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,7 +12,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
 from obox.apps import AppConfig
 from obox.contrib.auth.apps import Auth
 from obox.core.exceptions import ImproperlyConfigured
@@ -293,5 +294,41 @@ def test_api_routers_preserve_dependencies_lifespan_and_security_metadata(
             )
             assert (await client.get("/v0/first/private/report")).json() == {"source": "api"}
         assert order == ["start", "stop"]
+
+    asyncio.run(scenario())
+
+
+def test_first_locale_catalog_load_runs_off_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gettext import NullTranslations
+
+    from obox.web import i18n
+
+    load_threads: list[int] = []
+
+    def load(language: str) -> NullTranslations:
+        load_threads.append(threading.get_ident())
+        return NullTranslations()
+
+    monkeypatch.setattr(i18n, "catalog", load)
+
+    async def status(request: Request) -> dict[str, str]:
+        return {"language": request.state.language}
+
+    async def scenario() -> None:
+        app = FastAPI()
+        app.add_api_route("/ui/status", status)
+        app.add_middleware(
+            i18n.LanguageMiddleware,
+            prefixes=["/ui"],
+            routes=app.router.routes,
+        )
+        loop_thread = threading.get_ident()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.get("/ui/status", headers={"Accept-Language": "vi"})
+        assert response.json() == {"language": "vi"}
+        assert load_threads
+        assert all(thread != loop_thread for thread in load_threads)
 
     asyncio.run(scenario())

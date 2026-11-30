@@ -1,9 +1,12 @@
-"""Await extension hooks when their implementation performs I/O."""
+"""Run synchronous extension hooks without blocking async callers."""
 
-from inspect import isawaitable
+import asyncio
+from inspect import isawaitable, iscoroutinefunction
 from typing import Any
 
 
 async def invoke(method: Any, *args: Any, **kwargs: Any) -> Any:
-    result = method(*args, **kwargs)
+    if iscoroutinefunction(method):
+        return await method(*args, **kwargs)
+    result = await asyncio.to_thread(method, *args, **kwargs)
     return await result if isawaitable(result) else result

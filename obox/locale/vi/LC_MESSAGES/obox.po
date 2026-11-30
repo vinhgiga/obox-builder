@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 22:18+0700\n"
+"POT-Creation-Date: 2026-11-30 22:40+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -18,61 +18,61 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:10
+#: obox/components/ui.py:202 obox/templates/obox/generic/grid.html:10
 msgid "Empty"
 msgstr "Trống"
 
-#: obox/components/ui.py:201
+#: obox/components/ui.py:203
 msgid "Total"
 msgstr "Tổng"
 
-#: obox/components/ui.py:202
+#: obox/components/ui.py:204
 msgid "Loading…"
 msgstr "Đang tải…"
 
-#: obox/components/ui.py:203
+#: obox/components/ui.py:205
 #: obox/contrib/analytics/templates/obox_analytics/records.html:21
 msgid "No records found."
 msgstr "Không có bản ghi."
 
-#: obox/components/ui.py:204
+#: obox/components/ui.py:206
 msgid "Unable to load data. Try again."
 msgstr "Không thể tải dữ liệu. Vui lòng thử lại."
 
-#: obox/components/ui.py:205
+#: obox/components/ui.py:207
 msgid "Value"
 msgstr "Giá trị"
 
-#: obox/components/ui.py:206
+#: obox/components/ui.py:208
 msgid "Series"
 msgstr "Chuỗi dữ liệu"
 
-#: obox/components/ui.py:207
+#: obox/components/ui.py:209
 #: obox/contrib/analytics/templates/obox_analytics/records.html:10
 msgid "View records"
 msgstr "Xem bản ghi"
 
-#: obox/components/ui.py:208
+#: obox/components/ui.py:210
 msgid "Chart options"
 msgstr "Tùy chọn biểu đồ"
 
-#: obox/components/ui.py:209
+#: obox/components/ui.py:211
 msgid "View as table"
 msgstr "Xem dạng bảng"
 
-#: obox/components/ui.py:210
+#: obox/components/ui.py:212
 msgid "View as chart"
 msgstr "Xem dạng biểu đồ"
 
-#: obox/components/ui.py:211
+#: obox/components/ui.py:213
 msgid "Expand"
 msgstr "Mở rộng"
 
-#: obox/components/ui.py:212
+#: obox/components/ui.py:214
 msgid "Close"
 msgstr "Đóng"
 
-#: obox/components/ui.py:213
+#: obox/components/ui.py:215
 msgid "All records"
 msgstr "Tất cả bản ghi"
 
@@ -113,97 +113,97 @@ msgstr "Trang trước"
 msgid "Next"
 msgstr "Trang sau"
 
-#: obox/contrib/auth/admin.py:160
+#: obox/contrib/auth/admin.py:161
 msgid "You cannot delete your own account."
 msgstr "Bạn không thể xóa tài khoản của chính mình."
 
-#: obox/contrib/auth/admin.py:161
+#: obox/contrib/auth/admin.py:162
 msgid "At least one superuser is required."
 msgstr "Cần ít nhất một quản trị viên cấp cao."
 
-#: obox/contrib/auth/admin.py:180 obox/contrib/auth/authorization.py:43
+#: obox/contrib/auth/admin.py:181 obox/contrib/auth/authorization.py:43
 msgid "Authentication is required."
 msgstr "Cần đăng nhập."
 
-#: obox/contrib/auth/admin.py:185 obox/contrib/auth/authorization.py:48
+#: obox/contrib/auth/admin.py:186 obox/contrib/auth/authorization.py:48
 msgid "Superuser access is required."
 msgstr "Cần quyền quản trị viên cấp cao."
 
-#: obox/contrib/auth/admin.py:230 obox/contrib/auth/views.py:195
+#: obox/contrib/auth/admin.py:232 obox/contrib/auth/views.py:198
 msgid "Duplicate form fields are not permitted."
 msgstr "Không được gửi trường trùng lặp."
 
-#: obox/contrib/auth/admin.py:240 obox/contrib/auth/authorization.py:163
+#: obox/contrib/auth/admin.py:242 obox/contrib/auth/authorization.py:163
 msgid "User not found."
 msgstr "Không tìm thấy người dùng."
 
-#: obox/contrib/auth/admin.py:253 obox/contrib/auth/apps.py:47
+#: obox/contrib/auth/admin.py:255 obox/contrib/auth/apps.py:47
 msgid "Users"
 msgstr "Người dùng"
 
-#: obox/contrib/auth/admin.py:276 obox/contrib/auth/admin.py:381
+#: obox/contrib/auth/admin.py:278 obox/contrib/auth/admin.py:383
 msgid "Edit user"
 msgstr "Chỉnh sửa người dùng"
 
-#: obox/contrib/auth/admin.py:278 obox/contrib/auth/admin.py:383
+#: obox/contrib/auth/admin.py:280 obox/contrib/auth/admin.py:385
 #: obox/contrib/auth/templates/obox/auth/users.html:4
 msgid "New user"
 msgstr "Người dùng mới"
 
-#: obox/contrib/auth/admin.py:304
+#: obox/contrib/auth/admin.py:306
 #, python-format
 msgid "Use at most %(limit)s characters."
 msgstr "Chỉ được dùng tối đa %(limit)s ký tự."
 
-#: obox/contrib/auth/admin.py:311
+#: obox/contrib/auth/admin.py:313
 msgid "This username is already taken."
 msgstr "Tên đăng nhập này đã được sử dụng."
 
-#: obox/contrib/auth/admin.py:329 obox/contrib/auth/authorization.py:169
+#: obox/contrib/auth/admin.py:331 obox/contrib/auth/authorization.py:169
 msgid "Choose valid roles."
 msgstr "Hãy chọn các vai trò hợp lệ."
 
-#: obox/contrib/auth/admin.py:334 obox/contrib/auth/admin.py:483
-#: obox/contrib/auth/admin.py:531 obox/contrib/auth/authorization.py:104
-#: obox/contrib/auth/views.py:202 obox/contrib/auth/views.py:210
+#: obox/contrib/auth/admin.py:336 obox/contrib/auth/admin.py:485
+#: obox/contrib/auth/admin.py:533 obox/contrib/auth/authorization.py:104
+#: obox/contrib/auth/views.py:205 obox/contrib/auth/views.py:213
 msgid "This field is required."
 msgstr "Trường này là bắt buộc."
 
-#: obox/contrib/auth/admin.py:336 obox/contrib/auth/views.py:212
+#: obox/contrib/auth/admin.py:338 obox/contrib/auth/views.py:215
 msgid "Passwords do not match."
 msgstr "Mật khẩu xác nhận không khớp."
 
-#: obox/contrib/auth/admin.py:355
+#: obox/contrib/auth/admin.py:357
 msgid "You cannot deactivate your own account."
 msgstr "Bạn không thể vô hiệu hóa tài khoản của chính mình."
 
-#: obox/contrib/auth/admin.py:363
+#: obox/contrib/auth/admin.py:365
 msgid "At least one superuser must remain active."
 msgstr "Phải duy trì ít nhất một quản trị viên cấp cao đang hoạt động."
 
-#: obox/contrib/auth/admin.py:469 obox/contrib/auth/admin.py:506
-#: obox/contrib/auth/admin.py:558 obox/contrib/auth/apps.py:48
+#: obox/contrib/auth/admin.py:471 obox/contrib/auth/admin.py:508
+#: obox/contrib/auth/admin.py:560 obox/contrib/auth/apps.py:48
 #: obox/contrib/auth/templates/obox/auth/user_form.html:96
 #: obox/contrib/auth/templates/obox/profile.html:34
 msgid "Roles"
 msgstr "Vai trò"
 
-#: obox/contrib/auth/admin.py:485 obox/contrib/auth/admin.py:533
+#: obox/contrib/auth/admin.py:487 obox/contrib/auth/admin.py:535
 #: obox/contrib/auth/authorization.py:106
 msgid "Use at most 150 characters."
 msgstr "Chỉ được dùng tối đa 150 ký tự."
 
-#: obox/contrib/auth/admin.py:491 obox/contrib/auth/admin.py:539
+#: obox/contrib/auth/admin.py:493 obox/contrib/auth/admin.py:541
 #: obox/contrib/auth/authorization.py:118
 msgid "This role name is already taken."
 msgstr "Tên vai trò này đã được sử dụng."
 
-#: obox/contrib/auth/admin.py:493 obox/contrib/auth/admin.py:541
+#: obox/contrib/auth/admin.py:495 obox/contrib/auth/admin.py:543
 #: obox/contrib/auth/authorization.py:62
 msgid "Choose valid permissions."
 msgstr "Hãy chọn các quyền hợp lệ."
 
-#: obox/contrib/auth/admin.py:523 obox/contrib/auth/authorization.py:136
+#: obox/contrib/auth/admin.py:525 obox/contrib/auth/authorization.py:136
 #: obox/contrib/auth/authorization.py:145
 #: obox/contrib/auth/authorization.py:198
 msgid "Role not found."
@@ -235,27 +235,27 @@ msgstr "Mật khẩu quá ngắn. Mật khẩu phải có ít nhất %(length)s 
 msgid "This password is entirely numeric."
 msgstr "Mật khẩu này chỉ chứa chữ số."
 
-#: obox/contrib/auth/views.py:78
+#: obox/contrib/auth/views.py:79
 msgid "Invalid username or password."
 msgstr "Tên đăng nhập hoặc mật khẩu không đúng."
 
-#: obox/contrib/auth/views.py:84 obox/templates/obox/login.html:47
+#: obox/contrib/auth/views.py:86 obox/templates/obox/login.html:47
 msgid "Sign in"
 msgstr "Đăng nhập"
 
-#: obox/contrib/auth/views.py:142
+#: obox/contrib/auth/views.py:145
 msgid "Account"
 msgstr "Tài khoản"
 
-#: obox/contrib/auth/views.py:190 obox/contrib/auth/views.py:222
+#: obox/contrib/auth/views.py:193 obox/contrib/auth/views.py:225
 msgid "Password changes are not supported by this backend."
 msgstr "Backend này không hỗ trợ đổi mật khẩu."
 
-#: obox/contrib/auth/views.py:204
+#: obox/contrib/auth/views.py:207
 msgid "Use at most 1024 characters."
 msgstr "Chỉ được dùng tối đa 1024 ký tự."
 
-#: obox/contrib/auth/views.py:208
+#: obox/contrib/auth/views.py:211
 msgid "Current password is incorrect."
 msgstr "Mật khẩu hiện tại không đúng."
 
@@ -436,7 +436,7 @@ msgstr "ngừng hoạt động"
 msgid "No users found."
 msgstr "Không tìm thấy người dùng nào."
 
-#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:122
+#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:124
 msgid "Applications"
 msgstr "Ứng dụng"
 
@@ -583,7 +583,7 @@ msgstr "Thử lại"
 msgid "Scroll records horizontally"
 msgstr ""
 
-#: obox/web/navigation.py:90
+#: obox/web/navigation.py:91
 msgid "Home"
 msgstr "Trang chủ"
 

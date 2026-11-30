@@ -8,6 +8,7 @@ from gettext import NullTranslations
 from pathlib import Path
 from typing import Any
 
+import anyio.to_thread
 from babel import negotiate_locale
 from babel.support import Translations
 from fastapi.routing import RouteContext
@@ -171,6 +172,7 @@ class LanguageMiddleware:
         request.state.language = (
             first if localized else negotiate(request.headers.get("accept-language", ""))
         )
+        await anyio.to_thread.run_sync(catalog, request.state.language)
         scope["obox_path"] = target
         if localized:
             scope["path"] = root + target

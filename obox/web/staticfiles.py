@@ -21,6 +21,10 @@ from obox.web.assets import SOURCES, collect_assets, load_manifest
 PACKAGE = Path(__file__).parents[1]
 
 
+def _etag(path: str | os.PathLike[str]) -> str:
+    return f'"{hashlib.sha256(Path(path).read_bytes()).hexdigest()}"'
+
+
 class AssetResponse(FileResponse):
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if_range = Headers(scope=scope).get("if-range")
@@ -72,8 +76,7 @@ class AssetFiles(StaticFiles):
         )
         if isinstance(response, FileResponse):
             if not immutable:
-                content = await anyio.to_thread.run_sync(Path(response.path).read_bytes)
-                response.headers["ETag"] = f'"{hashlib.sha256(content).hexdigest()}"'
+                response.headers["ETag"] = await anyio.to_thread.run_sync(_etag, response.path)
                 del response.headers["Last-Modified"]
             if self.is_not_modified(response.headers, Headers(scope=scope)):
                 return NotModifiedResponse(response.headers)
