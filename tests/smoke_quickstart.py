@@ -72,21 +72,16 @@ def main() -> None:
     assert obox is not None
     password = "quickstart-test-password-2026"  # noqa: S105
     docs = Path(__file__).resolve().parents[1] / "docs/examples/quickstart.md"
-    model, _ = re.findall(r"```python\n(.*?)```", docs.read_text("utf-8"), re.S)
+    model, app_config, _ = re.findall(r"```python\n(.*?)```", docs.read_text("utf-8"), re.S)
     with TemporaryDirectory(prefix="obox-quickstart-") as directory:
         root = Path(directory)
         run(root, obox, "startproject", "example")
         project = root / "example"
-        run(project, sys.executable, "-m", "alembic", "upgrade", "head")
+        run(project, obox, "migrate")
         products = project / "app" / "products"
         products.mkdir(parents=True)
         (products / "models.py").write_text(model, encoding="utf-8")
-        (products / "apps.py").write_text(
-            "from obox.apps import AppConfig\n"
-            "class ProductsConfig(AppConfig):\n"
-            '    name = "app.products"\n',
-            encoding="utf-8",
-        )
+        (products / "apps.py").write_text(app_config, encoding="utf-8")
         registration = "from app.products.models import Product\nobox.register(Product)\n"
         for path, code in (
             (
@@ -98,8 +93,8 @@ def main() -> None:
         ):
             with path.open("a", encoding="utf-8") as file:
                 file.write(code)
-        run(project, sys.executable, "-m", "alembic", "revision", "--autogenerate", "-m", "product")
-        run(project, sys.executable, "-m", "alembic", "upgrade", "head")
+        run(project, obox, "makemigrations", "products", "-m", "product")
+        run(project, obox, "migrate")
         run(
             project,
             obox,

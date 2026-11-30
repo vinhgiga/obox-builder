@@ -13,9 +13,9 @@ retry, revoke and retention cleanup. Workers run as separate host processes.
 with bounded retries. Configure WEBHOOKS with signing keys and trusted identity/
 destination controls. `obox.contrib.idempotency` stores caller-scoped receipts
 when host code invokes its receipt service. It is retained as an opt-in helper;
-it is not automatically applied to `ModelApi` routes. Include the feature's
-model tables in host migrations and call `prune()` from a maintenance job to
-remove expired receipts.
+it is not automatically applied to `ModelApi` routes. Apply the schemas for the
+installed contrib apps with `uv run obox migrate`. Call `prune()` from a
+maintenance job to remove expired receipts.
 
 Analytics, files and activity integrate with shared model permissions and
 runtime context. Activity capture and comment endpoints are described in the

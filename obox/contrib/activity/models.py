@@ -1,4 +1,4 @@
-"""Activity metadata; include Base.metadata in the host's Alembic environment."""
+"""Activity and comment tables."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -7,16 +7,11 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from obox.db import Base as OboxBase
+
 
 class Base(DeclarativeBase):
-    metadata = sa.MetaData(
-        naming_convention={
-            "pk": "pk_%(table_name)s",
-            "fk": "fk_%(table_name)s_%(column_0_N_name)s_%(referred_table_name)s",
-            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-            "ck": "ck_%(table_name)s_%(constraint_name)s",
-        }
-    )
+    metadata = OboxBase.metadata
 
 
 class Ownership:
@@ -37,7 +32,7 @@ class Comment(Ownership, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     version: Mapped[int] = mapped_column(default=1, server_default="1")
 
-    __mapper_args__ = {"version_id_col": version}  # noqa: RUF012
+    __mapper_args__ = {"version_id_col": version}
 
     __table_args__ = (
         sa.Index("ix_obox_comment_owner", "resource_key", "record_id"),

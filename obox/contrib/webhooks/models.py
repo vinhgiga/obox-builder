@@ -1,4 +1,4 @@
-"""Include Base.metadata in the host application's migrations."""
+"""Webhook delivery tables."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -7,21 +7,15 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from obox.db import Base as OboxBase
+
 
 def now() -> datetime:
     return datetime.now(UTC)
 
 
 class Base(DeclarativeBase):
-    metadata = sa.MetaData(
-        naming_convention={
-            "pk": "pk_%(table_name)s",
-            "fk": "fk_%(table_name)s_%(column_0_N_name)s_%(referred_table_name)s",
-            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-            "ck": "ck_%(table_name)s_%(constraint_name)s",
-            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
-        }
-    )
+    metadata = OboxBase.metadata
 
 
 class Subscription(Base):

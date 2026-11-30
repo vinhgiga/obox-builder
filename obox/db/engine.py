@@ -12,16 +12,16 @@ from sqlalchemy.ext.asyncio import (
 from obox.conf import settings
 from obox.core.exceptions import ImproperlyConfigured
 
-_factories: dict[str, async_sessionmaker[AsyncSession]] = {}
+_factories: dict[URL, async_sessionmaker[AsyncSession]] = {}
 
 
-def _url() -> str:
+def database_url() -> URL:
     config = settings.DATABASES.get("default")
     if not config:
         raise ImproperlyConfigured("DATABASES must define a default database.")
     engine = config.get("ENGINE", "obox.db.backends.sqlite3")
     if engine == "obox.db.backends.sqlite3":
-        return "sqlite+aiosqlite:///" + str(config.get("NAME", ":memory:"))
+        return URL.create("sqlite+aiosqlite", database=str(config.get("NAME", ":memory:")))
     if engine == "obox.db.backends.postgresql":
         return URL.create(
             "postgresql+asyncpg",
@@ -30,12 +30,12 @@ def _url() -> str:
             host=config.get("HOST") or None,
             port=int(config["PORT"]) if config.get("PORT") else None,
             database=config.get("NAME"),
-        ).render_as_string(hide_password=False)
+        )
     raise ImproperlyConfigured(f"Unsupported database backend: {engine!r}.")
 
 
 def default_session_factory() -> async_sessionmaker[AsyncSession]:
-    url = _url()
+    url = database_url()
     if url not in _factories:
         options = settings.DATABASES["default"].get("OPTIONS", {})
         engine = create_async_engine(url, connect_args=options)

@@ -1,4 +1,4 @@
-"""Include Base.metadata in the host's migrations when enabling idempotency."""
+"""Idempotency receipts."""
 
 from datetime import datetime
 from typing import Any
@@ -6,9 +6,11 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from obox.db import Base as OboxBase
+
 
 class Base(DeclarativeBase):
-    pass
+    metadata = OboxBase.metadata
 
 
 class Receipt(Base):

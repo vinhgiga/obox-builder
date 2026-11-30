@@ -1,4 +1,4 @@
-"""Upload metadata; applications include Base.metadata in their Alembic environment."""
+"""Upload metadata."""
 
 import uuid
 from datetime import UTC, datetime
@@ -6,15 +6,11 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from obox.db import Base as OboxBase
+
 
 class Base(DeclarativeBase):
-    metadata = sa.MetaData(
-        naming_convention={
-            "pk": "pk_%(table_name)s",
-            "ck": "ck_%(table_name)s_%(constraint_name)s",
-            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-        }
-    )
+    metadata = OboxBase.metadata
 
 
 class File(Base):

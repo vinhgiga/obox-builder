@@ -13,20 +13,21 @@ Uvicorn is the host server used by the examples and scaffold. Obox keeps the
 server dependency in the host application. See [FastAPI deployment](https://fastapi.tiangolo.com/deployment/manually/).
 
 SQLite's asynchronous driver is included. PostgreSQL uses asyncpg at runtime;
-Alembic owns schema migrations. Obox does not create application tables on startup.
+Obox runs Alembic migrations through its CLI. Obox does not create application
+tables on startup.
 
 ```sh
 uv run obox startproject example
 cd example
-uv run alembic upgrade head
+uv run obox migrate
 uv run obox createsuperuser
 uv run uvicorn main:app --reload
 ```
 
-The scaffold creates `settings.py`, `main.py`, `models.py`, Alembic
-configuration and an initial migration for its auth tables. Add models under
-`app/<feature>`, register their AppConfig in `INSTALLED_APPS`, then generate and
-review a migration before applying it.
+The scaffold creates `settings.py` and `main.py` and enables the bundled auth
+migrations. Add models under `app/<feature>`, register their `AppConfig` in
+`INSTALLED_APPS`, then run `uv run obox makemigrations` and review the generated
+revisions before applying them.
 
 Configure production `SECRET_KEY`, database credentials, `DEBUG = False`, secure
 cookies and a persistent file directory through your deployment's settings.

@@ -16,6 +16,7 @@ from starlette.routing import NoMatchFound
 from obox.apps import AppConfig
 from obox.contrib.auth.authorization import Authorization
 from obox.contrib.auth.backends import Backend, ModelBackend, TokenBackend
+from obox.contrib.auth.models import user_roles
 from obox.contrib.auth.password_validation import get_password_validators
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import ANONYMOUS, Identity
@@ -30,6 +31,7 @@ class AuthConfig(AppConfig):
     name = "obox.contrib.auth"
     label = "auth"
     verbose_name = N_("Users and roles")
+    migration_tables = [user_roles]
 
     async def get_navigation(
         self, obox: _Runtime, request: Request, ctx: Context

@@ -100,6 +100,7 @@ ignore = ["A002", "N818", "RUF012"]
 "obox/cli.py" = ["T201"]
 "obox/contrib/auth/cli.py" = ["T201"]
 "obox/contrib/jobs/cli.py" = ["T201"]
+"obox/contrib/*/migrations/*.py" = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends"]
@@ -126,6 +127,7 @@ xfail_strict = true
 [tool.coverage.run]
 branch = true
 source = ["obox"]
+patch = ["subprocess"]
 
 [tool.coverage.report]
 show_missing = true

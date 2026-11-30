@@ -1,7 +1,8 @@
 # Authentication and permissions
 
-Include `obox.contrib.auth` in `INSTALLED_APPS` and run the auth migrations from
-the scaffold. Create the first administrator with `uv run obox createsuperuser`.
+Include `obox.contrib.auth.apps.AuthConfig` in `INSTALLED_APPS` and run
+`uv run obox migrate`. Create the first administrator with
+`uv run obox createsuperuser`.
 
 Open `/auth/login`, then use `/auth/users` and `/auth/roles` to grant model and
 custom route permissions. The account page is governed by `auth.use_account`.

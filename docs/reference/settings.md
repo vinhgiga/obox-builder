@@ -71,7 +71,7 @@ DATABASES = {
 ```
 
 Obox uses asynchronous SQLAlchemy sessions and transactions. The CLI does not
-create database tables; run the application's Alembic migrations before using
+create database tables; run `uv run obox migrate` before using
 database-backed features.
 
 ## Templates

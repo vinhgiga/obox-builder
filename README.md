@@ -10,7 +10,7 @@ Register a SQLAlchemy model once to publish authorized HTML and REST CRUD.
 uv add obox-builder uvicorn
 uv run obox startproject example
 cd example
-uv run alembic upgrade head
+uv run obox migrate
 uv run obox createsuperuser
 uv run uvicorn main:app --reload
 ```

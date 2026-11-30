@@ -17,11 +17,6 @@ _TEMPLATE_FILES = {
     "justfile": "justfile.tmpl",
     "main.py": "main.py.tmpl",
     "settings.py": "settings.py.tmpl",
-    "alembic.ini": "alembic.ini.tmpl",
-    "migrations/env.py": "migrations/env.py.tmpl",
-    "migrations/script.py.mako": "migrations/script.py.mako.tmpl",
-    "migrations/versions/__init__.py": "migrations/versions/__init__.py.tmpl",
-    "migrations/versions/0001_auth.py": "migrations/versions/0001_auth.py.tmpl",
 }
 
 
@@ -102,10 +97,12 @@ def _parser() -> argparse.ArgumentParser:
     from obox.contrib.auth.cli import add_parser as add_auth_parser
     from obox.contrib.jobs.cli import add_parser
     from obox.contrib.webhooks.cli import add_parser as add_webhooks_parser
+    from obox.db.migrations.cli import add_parser as add_migrations_parser
 
     add_parser(commands)
     add_auth_parser(commands)
     add_webhooks_parser(commands)
+    add_migrations_parser(commands)
     return parser
 
 
@@ -113,6 +110,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
     try:
+        if getattr(arguments, "migration_command", False):
+            from obox.db.migrations.cli import run as run_migrations
+
+            return asyncio.run(run_migrations(arguments))
         if arguments.command == "collectstatic":
             from obox.web.assets import collect_assets
 

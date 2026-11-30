@@ -1,4 +1,4 @@
-"""Optional auth tables; migrate Base.metadata with the host application."""
+"""Optional authentication tables."""
 
 from __future__ import annotations
 
@@ -10,9 +10,11 @@ from sqlalchemy import JSON, Column, DateTime, ForeignKey, String, Table
 from sqlalchemy.ext.mutable import MutableList
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from obox.db import Base as OboxBase
+
 
 class Base(DeclarativeBase):
-    pass
+    metadata = OboxBase.metadata
 
 
 user_roles = Table(

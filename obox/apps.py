@@ -14,6 +14,7 @@ from obox.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, Request
+    from sqlalchemy import Table
 
     from obox.api import ModelApi
     from obox.components.declarations import Component
@@ -35,6 +36,7 @@ def validate_app_prefix(value: str | None, field: str) -> None:
 
 
 class AppConfig:
+    migration_tables: ClassVar[Sequence[Table]] = []
     views: ClassVar[Sequence[type[ModelResource[Any]] | type[ModelViewSet[Any]]]] = ()
     apis: ClassVar[Sequence[type[ModelResource[Any]] | type[ModelApi[Any]]]] = ()
     routers: Sequence[APIRouter] = ()
@@ -45,10 +47,17 @@ class AppConfig:
     api_prefix: str | None = None
 
     name: str
+    path: str
 
     def __init__(self, app_name: str) -> None:
         self.name = app_name
-        self.path = str(files(app_name))
+        if not hasattr(self, "path"):
+            locations = list(dict.fromkeys(getattr(import_module(app_name), "__path__", ())))
+            if len(locations) != 1:
+                raise ImproperlyConfigured(
+                    f"Application {app_name!r} needs an AppConfig.path pointing to its directory."
+                )
+            self.path = locations[0]
         self.label = getattr(self, "label", app_name.rsplit(".", 1)[-1])
         self.verbose_name = getattr(self, "verbose_name", self.label.replace("_", " ").title())
         self.models: dict[str, type[Any]] = {}

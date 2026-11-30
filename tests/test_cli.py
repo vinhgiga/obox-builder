@@ -64,16 +64,42 @@ def test_commands_write_to_expected_directories(
 
 def test_generated_project_runs_in_an_isolated_process(tmp_path: Path) -> None:
     project = startproject("example", tmp_path)
+    inventory = project / "inventory"
+    inventory.mkdir()
+    (inventory / "apps.py").write_text(
+        "from obox.apps import AppConfig\n"
+        "class InventoryConfig(AppConfig):\n"
+        '    name = "inventory"\n',
+        encoding="utf-8",
+    )
+    (inventory / "models.py").write_text(
+        "from obox.db import Base\n"
+        "from sqlalchemy import ForeignKey\n"
+        "from sqlalchemy.orm import Mapped, mapped_column\n"
+        "class Item(Base):\n"
+        '    __tablename__ = "inventory_item"\n'
+        "    id: Mapped[int] = mapped_column(primary_key=True)\n"
+        '    owner_id: Mapped[int] = mapped_column(ForeignKey("obox_auth_users.id"))\n',
+        encoding="utf-8",
+    )
     script = """
 import asyncio
 import httpx
-from alembic import command
-from alembic.config import Config
 from obox.cli import main
-command.upgrade(Config("alembic.ini"), "head")
+from obox.conf import settings
+settings.INSTALLED_APPS.append("inventory.apps.InventoryConfig")
+assert main(["migrate", "--plan"]) == 0
+assert main(["migrate"]) == 0
+assert main(["makemigrations", "inventory", "--check"]) == 1
+assert main(["makemigrations", "inventory", "--dry-run"]) == 0
+assert main(["makemigrations", "inventory"]) == 0
+assert main(["migrate", "inventory"]) == 0
+assert main(["showmigrations"]) == 0
+assert main(["makemigrations", "--check"]) == 0
+assert main(["migrate", "auth", "zero", "--plan"]) == 0
+assert main(["migrate", "inventory", "zero", "--yes"]) == 0
 assert main(["createsuperuser", "--username", "admin", "--noinput"]) == 0
 from main import app
-from obox.conf import settings
 assert settings.DATABASES["default"]["ENGINE"] == "obox.db.backends.sqlite3"
 async def run():
     async with app.router.lifespan_context(app):

@@ -9,6 +9,8 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from obox.db import Base as OboxBase
+
 JSONB = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
 BigIntIdentity = sa.BigInteger().with_variant(sa.Integer(), "sqlite")
 
@@ -33,15 +35,7 @@ def utcnow() -> datetime:
 
 
 class Base(DeclarativeBase):
-    metadata = sa.MetaData(
-        naming_convention={
-            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
-            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-            "ck": "ck_%(table_name)s_%(constraint_name)s",
-            "fk": "fk_%(table_name)s_%(column_0_N_name)s_%(referred_table_name)s",
-            "pk": "pk_%(table_name)s",
-        }
-    )
+    metadata = OboxBase.metadata
 
 
 class Task(Base):
@@ -80,7 +74,7 @@ class Task(Base):
             name="lease",
         ),
         sa.Index(
-            "ix_jobs_task_due", "queue", "status", sa.desc("priority"), "eta", "date_created", "id"
+            "ix_jobs_task_due", "queue", "status", priority.desc(), "eta", "date_created", "id"
         ),
         sa.Index("ix_jobs_task_expiry", "queue", "status", "expires"),
         sa.Index("ix_jobs_task_lease", "status", "locked_until"),

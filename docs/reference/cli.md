@@ -1,12 +1,7 @@
 # Command-line reference
 
-The installed `obox` command provides project scaffolding, static asset
-collection, user administration, background job management, and webhook
-maintenance.
-
-```text
-obox [-h] {startproject,collectstatic,createsuperuser,jobs,webhooks} ...
-```
+The `obox` command provides project scaffolding, database migrations, static
+asset collection, user administration, background jobs, and webhook maintenance.
 
 Use `obox COMMAND --help` or `obox jobs ACTION --help` to see the options for
 your installed version.
@@ -25,18 +20,52 @@ generated files are never overwritten.
 The command creates:
 
 - `settings.py` and `main.py`
-- `models.py`
 - `.editorconfig` and `justfile`
-- `alembic.ini`
-- the `migrations/` package and initial authentication migration
 
 The generated settings use SQLite and a generated secret key. Apply the initial
 schema before creating an administrator:
 
 ```sh
-uv run alembic upgrade head
+uv run obox migrate
 uv run obox createsuperuser
 ```
+
+## Database migrations
+
+```text
+obox makemigrations [app ...] [-m MESSAGE] [--empty | --check | --dry-run]
+obox migrate [app [target]] [--plan] [--yes]
+obox showmigrations [app ...]
+```
+
+Migration commands accept `--settings MODULE` and use the default database.
+App arguments are labels from `INSTALLED_APPS`. Revisions live in each app's
+`migrations/` directory and share the database's `alembic_version` table.
+
+Run `obox migrate` before generating revisions against a development database.
+`makemigrations` compares the selected apps' model tables with that database.
+It writes a revision only when there are changes. Review and commit the output.
+`--dry-run` previews changes and `--check` exits with status 1 if changes are
+pending or the database is behind. Use `--empty` with one app for data
+migrations, table renames and drops, or schema changes Alembic cannot detect.
+
+Models inheriting from `obox.db.Base` share metadata with contrib models.
+Use a foreign key such as `ForeignKey("obox_auth_users.id")` for references
+to auth. For a `relationship()` across ORM registries, pass the target model
+class or a callable. Calls to `Base.metadata.create_all()` and `drop_all()`
+target every table in the shared metadata unless given an explicit `tables=`
+argument.
+
+Declare standalone SQLAlchemy tables in `AppConfig.migration_tables`.
+Model-owned tables from installed apps are identified through their
+`AppConfig`. Table names must be unique within a database schema.
+
+`migrate` applies all pending revisions by default. Give an app label to apply
+its branch and prerequisites. The optional target accepts `head`, `zero`, a
+revision ID, or a unique ID prefix. Use `--plan` to see the affected revisions
+before running a downgrade, which can also revert dependent apps. A downgrade
+requires explicit confirmation. Pass `--yes` for unattended use.
+`showmigrations` lists applied and pending revisions by app.
 
 ## `collectstatic`
 
@@ -64,8 +93,7 @@ keep the password out of command arguments and logs.
 
 `--settings` chooses the settings module. The default is
 `OBOX_SETTINGS_MODULE`, or `settings` when the environment variable is unset.
-The command uses the configured database and does not create the schema. Apply
-the host application's Alembic migrations first.
+Apply the database schema with `uv run obox migrate` before using the command.
 
 ## `jobs`
 
@@ -124,9 +152,8 @@ Delete completed tasks and their attempt records older than `N` days. `N`
 defaults to `30` and must be non-negative. The command prints the number of
 deleted tasks.
 
-The jobs commands use the configured database and do not run migrations. Apply
-the application's Alembic migrations before using the worker or management
-commands.
+Add `obox.contrib.jobs.apps.JobsConfig` to `INSTALLED_APPS` and apply its
+schema with `uv run obox migrate` before using the worker or management commands.
 
 ## `webhooks`
 
@@ -145,5 +172,5 @@ obox webhooks prune --app app.main:app [--factory]
 
 `worker` runs the delivery loop until it receives a shutdown signal. With
 `--once`, it performs one pass and exits. `prune` removes eligible historical
-delivery records once, then exits. These commands do not create the host
-database schema; run its Alembic migrations first.
+delivery records once, then exits. Apply the database schema with
+`uv run obox migrate` before running either command.

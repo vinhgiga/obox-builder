@@ -40,9 +40,7 @@ async def _check_database(
                 if exists is not None:
                     raise ValueError(f"A user named {username!r} already exists.")
     except OperationalError as error:
-        raise ValueError(
-            "Run `uv run alembic upgrade head` before creating a superuser."
-        ) from error
+        raise ValueError("Run `uv run obox migrate` before creating a superuser.") from error
 
 
 async def _prompt_password_hash(validators: tuple[PasswordValidator, ...], user: Any) -> str:
@@ -131,9 +129,7 @@ async def _run_command(arguments: argparse.Namespace) -> None:
                 )
             )
     except OperationalError as error:
-        raise ValueError(
-            "Run `uv run alembic upgrade head` before creating a superuser."
-        ) from error
+        raise ValueError("Run `uv run obox migrate` before creating a superuser.") from error
     except IntegrityError as error:
         raise ValueError(f"A user named {username!r} already exists.") from error
 

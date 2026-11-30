@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -13,7 +15,7 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from obox.contrib.auth.apps import Auth
 from obox.contrib.auth.backends import ModelBackend
-from obox.contrib.auth.models import Base, Session, User
+from obox.contrib.auth.models import APIToken, Base, Role, Session, User, user_roles
 from obox.contrib.auth.passwords import hash_password
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.runtime import _Runtime
@@ -23,21 +25,35 @@ from tests.runtime import build_runtime, sessions_for
 PASSWORD = "correct horse battery staple"  # noqa: S105 - test fixture
 
 
-def make_app(path: Path, max_age: int | None = None) -> _Runtime:
+@asynccontextmanager
+async def make_app(path: Path, max_age: int | None = None) -> AsyncIterator[_Runtime]:
     auth = Auth(secure=False) if max_age is None else Auth(secure=False, max_age=max_age)
-    return build_runtime(
+    sessions = sessions_for(f"sqlite+aiosqlite:///{path}")
+    app = build_runtime(
         FastAPI(),
-        settings=RuntimeConfig(
-            session_factory=sessions_for(f"sqlite+aiosqlite:///{path}"), csrf_secret="x" * 32
-        ),
+        settings=RuntimeConfig(session_factory=sessions, csrf_secret="x" * 32),
         features=[auth],
     )
+    try:
+        async with app.app.router.lifespan_context(app.app):
+            yield app
+    finally:
+        await sessions.kw["bind"].dispose()
 
 
 async def seed(app: _Runtime) -> None:
     assert app.session_factory.kw["bind"] is not None
     async with app.session_factory.kw["bind"].begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(
+            Base.metadata.create_all,
+            tables=[
+                Role.__table__,
+                User.__table__,
+                Session.__table__,
+                APIToken.__table__,
+                user_roles,
+            ],
+        )
     async with app.session_factory.begin() as db:
         db.add(User(username="alice", password_hash=await hash_password(PASSWORD)))
 
@@ -57,8 +73,7 @@ async def login(client: httpx.AsyncClient, password: str = PASSWORD) -> httpx.Re
 def test_failed_login_returns_authentication_challenge(tmp_path: Path) -> None:
 
     async def scenario() -> None:
-        app = make_app(tmp_path / "login.sqlite3")
-        async with app.app.router.lifespan_context(app.app):
+        async with make_app(tmp_path / "login.sqlite3") as app:
             await seed(app)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app.app),
@@ -80,12 +95,11 @@ def test_session_lifetime_and_restart(tmp_path: Path, max_age: int | None) -> No
 
     async def scenario() -> None:
         path = tmp_path / "sessions.sqlite3"
-        app = make_app(path, max_age)
         ttl = 14 * 24 * 60 * 60 if max_age is None else max_age
         now = datetime.now(UTC)
         with patch("obox.contrib.auth.backends.datetime") as clock:
             clock.now.return_value = now
-            async with app.app.router.lifespan_context(app.app):
+            async with make_app(path, max_age) as app:
                 await seed(app)
                 async with httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app.app),
@@ -106,9 +120,8 @@ def test_session_lifetime_and_restart(tmp_path: Path, max_age: int | None) -> No
                     expiry = await db.scalar(sa.select(Session.expires_at))
                     assert expiry is not None
                     assert expiry.replace(tzinfo=UTC) == now + timedelta(seconds=ttl)
-            restarted = make_app(path, max_age)
             async with (
-                restarted.app.router.lifespan_context(restarted.app),
+                make_app(path, max_age) as restarted,
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=restarted.app),
                     base_url="http://test",
@@ -134,8 +147,7 @@ def test_session_lifetime_and_restart(tmp_path: Path, max_age: int | None) -> No
 def test_clear_browser_data_then_refresh_and_login(tmp_path: Path) -> None:
 
     async def scenario() -> None:
-        app = make_app(tmp_path / "clear-data.sqlite3")
-        async with app.app.router.lifespan_context(app.app):
+        async with make_app(tmp_path / "clear-data.sqlite3") as app:
             await seed(app)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app.app),
@@ -167,8 +179,7 @@ def test_clear_browser_data_then_refresh_and_login(tmp_path: Path) -> None:
 def test_direct_backend_login_defaults_to_fourteen_days(tmp_path: Path) -> None:
 
     async def scenario() -> None:
-        app = make_app(tmp_path / "backend.sqlite3")
-        async with app.app.router.lifespan_context(app.app):
+        async with make_app(tmp_path / "backend.sqlite3") as app:
             await seed(app)
             backend = ModelBackend(app.session_factory)
             now = datetime.now(UTC)

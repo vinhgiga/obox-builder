@@ -4,7 +4,7 @@
 uv add obox-builder uvicorn
 uv run obox startproject example
 cd example
-uv run alembic upgrade head
+uv run obox migrate
 ```
 
 Create the `app/products/` directory inside `example/`. It can be a Python
@@ -25,8 +25,19 @@ class Product(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
 ```
 
-Add `app.products` to `INSTALLED_APPS` so Obox loads its models. In the generated
-`main.py`, import the model and add the registration after `Obox(app)`.
+Save the following in `app/products/apps.py` and add
+`"app.products.apps.ProductsConfig"` to `INSTALLED_APPS`.
+
+```python
+from obox.apps import AppConfig
+
+
+class ProductsConfig(AppConfig):
+    name = "app.products"
+```
+
+In the generated `main.py`, import the model and add the registration after
+`Obox(app)`.
 
 ```python
 from app.products.models import Product
@@ -38,22 +49,21 @@ The registration exposes these HTML routes.
 
 | Path | Purpose |
 | --- | --- |
-| `/product` | Browse products. |
-| `/product/add` | Add a product. |
-| `/product/{pk}/view` | View a product. |
-| `/product/{pk}/change` | Edit a product. |
-| `/product/{pk}/delete` | Confirm and submit deletion. |
+| `/admin/product` | Browse products. |
+| `/admin/product/new` | Add a product. |
+| `/admin/product/{pk}` | Open the product's edit page. |
+| `/admin/product/{pk}/edit` | Edit a product. |
+| `/admin/product/{pk}/delete` | Confirm and submit deletion. |
 
-The REST collection is `/v0/product`. For app-prefixed URLs, move the
-registration into `AppConfig.ready()` and use
-`self.register(Product)`. With the `products` app label, the routes are
-`/products/product` and `/v0/products/product`.
+The REST collection is `/v0/admin/product`. To use app-prefixed URLs, declare a
+resource in `AppConfig.views` and `AppConfig.apis`. With the `products` app
+label, those routes are `/products/product` and `/v0/products/product`.
 
 Generate a model migration, review it, apply it and create an administrator.
 
 ```sh
-uv run alembic revision --autogenerate -m 'add product'
-uv run alembic upgrade head
+uv run obox makemigrations products -m 'add product'
+uv run obox migrate
 uv run obox createsuperuser
 uv run uvicorn main:app --reload
 ```
@@ -61,5 +71,5 @@ uv run uvicorn main:app --reload
 For unattended setup, supply `OBOX_SUPERUSER_PASSWORD` in the environment and
 run `uv run obox createsuperuser --username admin --noinput`.
 
-Sign in at `/auth/login` and open `/product`. See [ModelResource registration](features/register-resource.md)
+Sign in at `/auth/login` and open `/admin/product`. See [ModelResource registration](features/register-resource.md)
 to add shared validation and [access control](../features/access-control.md) to assign model permissions.
