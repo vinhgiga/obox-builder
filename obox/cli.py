@@ -6,10 +6,11 @@ import argparse
 import asyncio
 import json
 import keyword
+import re
 import secrets
-import shutil
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from importlib.resources import files
+from importlib.util import find_spec
 from pathlib import Path
 
 _TEMPLATE_FILES = {
@@ -20,10 +21,25 @@ _TEMPLATE_FILES = {
 }
 
 
-def _create_project(name: str, destination: Path, *, allow_existing: bool) -> Path:
-    if not name:
-        raise ValueError("Project directory must have a name.")
+_APP_TEMPLATE_FILES = {
+    "__init__.py": "__init__.py.tmpl",
+    "apps.py": "apps.py.tmpl",
+    "models.py": "models.py.tmpl",
+}
 
+
+def _app_config_name(label: str) -> str:
+    return "".join(part.capitalize() for part in label.split("_") if part) + "Config"
+
+
+def _scaffold(
+    template_dir: str,
+    template_files: Mapping[str, str],
+    replacements: Mapping[str, str],
+    destination: Path,
+    *,
+    allow_existing: bool,
+) -> Path:
     if destination.exists():
         if not destination.is_dir():
             raise FileExistsError(f"Destination is not a directory: {destination}")
@@ -31,47 +47,56 @@ def _create_project(name: str, destination: Path, *, allow_existing: bool) -> Pa
             raise FileExistsError(f"Destination already exists and is not empty: {destination}")
         existing_files = [
             str(destination / filename)
-            for filename in _TEMPLATE_FILES
+            for filename in template_files
             if (destination / filename).exists()
         ]
         if existing_files:
-            raise FileExistsError(f"Project files already exist: {', '.join(existing_files)}")
-
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    created_directory = not destination.exists()
-    if created_directory:
-        destination.mkdir()
+            raise FileExistsError(f"Scaffold files already exist: {', '.join(existing_files)}")
 
     created_files: list[Path] = []
     created_directories: list[Path] = []
     try:
-        template_root = files("obox.conf").joinpath("app_template")
-        secret_key = secrets.token_urlsafe(48)
-        for output_name, template_name in _TEMPLATE_FILES.items():
-            content = (
-                template_root.joinpath(template_name)
-                .read_text(encoding="utf-8")
-                .replace("__PROJECT_NAME__", json.dumps(name, ensure_ascii=False))
-                .replace("__SECRET_KEY__", secret_key)
+        missing_directories = []
+        parent = destination
+        while not parent.exists():
+            missing_directories.append(parent)
+            parent = parent.parent
+        for missing_directory in reversed(missing_directories):
+            missing_directory.mkdir()
+            created_directories.append(missing_directory)
+
+        template_root = files("obox.conf").joinpath(template_dir)
+        replacement_pattern = (
+            re.compile(
+                "|".join(
+                    re.escape(placeholder)
+                    for placeholder in sorted(replacements, key=len, reverse=True)
+                )
             )
+            if replacements
+            else None
+        )
+        for output_name, template_name in template_files.items():
+            content = template_root.joinpath(template_name).read_text(encoding="utf-8")
+            if replacement_pattern is not None:
+                content = replacement_pattern.sub(lambda match: replacements[match[0]], content)
             output = destination / output_name
             missing_directories = []
             parent = output.parent
             while parent != destination and not parent.exists():
                 missing_directories.append(parent)
                 parent = parent.parent
-            output.parent.mkdir(parents=True, exist_ok=True)
-            created_directories.extend(reversed(missing_directories))
+            for missing_directory in reversed(missing_directories):
+                missing_directory.mkdir()
+                created_directories.append(missing_directory)
             with output.open("x", encoding="utf-8") as stream:
+                created_files.append(output)
                 stream.write(content)
-            created_files.append(output)
     except Exception:
         for output in created_files:
             output.unlink(missing_ok=True)
         for directory in reversed(created_directories):
             directory.rmdir()
-        if created_directory:
-            shutil.rmtree(destination)
         raise
 
     return destination
@@ -83,7 +108,46 @@ def startproject(name: str, directory: Path | None = None) -> Path:
         raise ValueError("Project name must be a valid Python identifier.")
 
     destination = (directory or Path(name)).expanduser().resolve()
-    return _create_project(name, destination, allow_existing=directory is not None)
+    replacements = {
+        "__PROJECT_NAME__": json.dumps(name, ensure_ascii=False),
+        "__SECRET_KEY__": secrets.token_urlsafe(48),
+    }
+    return _scaffold(
+        "project_template",
+        _TEMPLATE_FILES,
+        replacements,
+        destination,
+        allow_existing=directory is not None,
+    )
+
+
+def startapp(name: str, directory: Path | None = None) -> Path:
+    """Create an app package from a Python name or dotted import path."""
+    parts = name.split(".")
+    if any(not part.isidentifier() or keyword.iskeyword(part) for part in parts):
+        raise ValueError("App name must be a valid Python identifier or dotted path.")
+    if len(parts) == 1 and find_spec(name) is not None:
+        raise ValueError(f"App name {name!r} conflicts with an existing Python module.")
+
+    destination = (directory or Path(*parts)).expanduser().resolve()
+    label = parts[-1]
+    module_file = destination.parent / f"{label}.py"
+    if module_file.exists():
+        raise ValueError(f"App name {name!r} conflicts with an existing module file: {module_file}")
+
+    config_name = _app_config_name(label)
+    replacements = {
+        "__APP_NAME__": json.dumps(name, ensure_ascii=False),
+        "__APP_LABEL__": label,
+        "__APP_CONFIG__": config_name,
+    }
+    return _scaffold(
+        "app_template",
+        _APP_TEMPLATE_FILES,
+        replacements,
+        destination,
+        allow_existing=directory is not None,
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -94,6 +158,9 @@ def _parser() -> argparse.ArgumentParser:
     start = commands.add_parser("startproject", help="Create a runnable Obox project.")
     start.add_argument("name", help="Project name")
     start.add_argument("directory", nargs="?", type=Path, help="Existing project directory")
+    app = commands.add_parser("startapp", help="Create an Obox app.")
+    app.add_argument("name", help="App name or dotted path, e.g. app.products")
+    app.add_argument("directory", nargs="?", type=Path, help="Existing app directory")
     from obox.contrib.auth.cli import add_parser as add_auth_parser
     from obox.contrib.jobs.cli import add_parser
     from obox.contrib.webhooks.cli import add_parser as add_webhooks_parser
@@ -135,8 +202,25 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             asyncio.run(run_superuser(arguments))
             return 0
-        project_name = arguments.name
-        destination = startproject(project_name, arguments.directory)
+        if arguments.command == "startapp":
+            app_name = arguments.name
+            destination = startapp(app_name, arguments.directory)
+            app_label = app_name.rsplit(".", 1)[-1]
+            config_name = _app_config_name(app_label)
+            print(f"Created app {app_name!r} in {destination}")
+            print("\nNext steps:")
+            print(f'  1. Add "{app_name}.apps.{config_name}" to INSTALLED_APPS in settings.py')
+            print(f"  2. Define models in {destination / 'models.py'}")
+            print("  3. uv run obox migrate")
+            print(
+                f'  4. uv run obox makemigrations {app_label} -m "initial" && uv run obox migrate'
+            )
+            return 0
+        if arguments.command == "startproject":
+            project_name = arguments.name
+            destination = startproject(project_name, arguments.directory)
+        else:
+            parser.error(f"Unknown command: {arguments.command}")
     except (ValueError, OSError) as error:
         parser.exit(1, f"obox: error: {error}\n")
 
