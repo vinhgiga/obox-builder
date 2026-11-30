@@ -1,7 +1,8 @@
 # Command-line reference
 
-The `obox` command provides project scaffolding, database migrations, static
-asset collection, user administration, background jobs, and webhook maintenance.
+The `obox` command provides project and app scaffolding, database migrations,
+static asset collection, user administration, background jobs, and webhook
+maintenance.
 
 Use `obox COMMAND --help` or `obox jobs ACTION --help` to see the options for
 your installed version.
@@ -28,6 +29,28 @@ schema before creating an administrator:
 ```sh
 uv run obox migrate
 uv run obox createsuperuser
+```
+
+## `startapp`
+
+```text
+obox startapp NAME [DIRECTORY]
+```
+
+Create an app package for a valid Python identifier or dotted import path, such
+as `app.products`. Without `DIRECTORY`, dotted name parts become directories in
+the current working directory. Intermediate directories are namespace
+packages, and the app directory contains `__init__.py`, `apps.py`, and
+`models.py`.
+
+An explicit `DIRECTORY` may already exist. Unrelated files are preserved, and
+generated files are never overwritten. The app config is not added to
+`INSTALLED_APPS` automatically; add the printed config path yourself. The last
+name part becomes the app label, which determines the default UI and API URL
+prefixes. Use lowercase `snake_case` names for lowercase URL prefixes.
+
+```sh
+uv run obox startapp app.products
 ```
 
 ## Database migrations

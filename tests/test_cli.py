@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from obox.cli import main, startproject
+from obox.cli import main, startapp, startproject
 
 
 @pytest.mark.parametrize("name", ["bad-name", "class", "../demo"])
@@ -44,6 +44,113 @@ def test_generated_secrets_are_unique_and_template_values_are_replaced(tmp_path:
     assert "__SECRET_KEY__" not in settings[0]
     assert "__PROJECT_NAME__" not in settings[0]
     assert 'PROJECT_NAME = "one"' in settings[0]
+
+
+@pytest.mark.parametrize(
+    "name", ["bad-name", "class", "app.class", "1app", "../demo", "app..x", ".x", ""]
+)
+def test_startapp_rejects_invalid_names(name: str, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="valid Python identifier"):
+        startapp(name, tmp_path / "target")
+    assert not (tmp_path / "target").exists()
+
+
+def test_startapp_creates_expected_files(tmp_path: Path) -> None:
+    app = startapp("app.products", tmp_path / "products")
+    assert {path.name for path in app.iterdir()} == {"__init__.py", "apps.py", "models.py"}
+    for path in app.glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        compile(source, str(path), "exec")
+        assert "__APP_" not in source
+    assert 'name = "app.products"' in (app / "apps.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("name", "config_name"),
+    [
+        ("products", "ProductsConfig"),
+        ("order_items", "OrderItemsConfig"),
+        ("app.products", "ProductsConfig"),
+    ],
+)
+def test_startapp_config_class_name(name: str, config_name: str, tmp_path: Path) -> None:
+    app = startapp(name, tmp_path / "app")
+    assert f"class {config_name}(AppConfig):" in (app / "apps.py").read_text(encoding="utf-8")
+
+
+def test_startapp_dotted_name_makes_namespace_parents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    app = startapp("app.products")
+    assert not (tmp_path / "app" / "__init__.py").exists()
+    assert (app / "__init__.py").is_file()
+
+
+def test_startapp_preserves_existing_directory_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    existing = tmp_path / "products"
+    existing.mkdir()
+    marker = existing / "keep.txt"
+    marker.write_text("keep", encoding="utf-8")
+    with pytest.raises(FileExistsError, match="not empty"):
+        startapp("products")
+    assert marker.read_text(encoding="utf-8") == "keep"
+
+    app = startapp("products", existing)
+    assert marker.read_text(encoding="utf-8") == "keep"
+    assert (app / "apps.py").is_file()
+
+
+def test_startapp_refuses_existing_template_files_without_overwriting(tmp_path: Path) -> None:
+    app = tmp_path / "app"
+    app.mkdir()
+    apps_file = app / "apps.py"
+    apps_file.write_text("keep", encoding="utf-8")
+    with pytest.raises(FileExistsError, match="Scaffold files already exist"):
+        startapp("products", app)
+    assert apps_file.read_text(encoding="utf-8") == "keep"
+    assert not (app / "models.py").exists()
+
+
+def test_startapp_rejects_existing_module_names(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="existing Python module"):
+        startapp("json", tmp_path / "json")
+    assert not (tmp_path / "json").exists()
+
+    (tmp_path / "settings.py").write_text("# project settings\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"settings\.py"):
+        startapp("settings", tmp_path / "settings_app")
+    assert not (tmp_path / "settings_app").exists()
+
+
+def test_startapp_rolls_back_new_directories_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from obox import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli,
+        "_APP_TEMPLATE_FILES",
+        {"__init__.py": "__init__.py.tmpl", "apps.py": "missing-template.tmpl"},
+    )
+    with pytest.raises(FileNotFoundError):
+        startapp("app.products")
+    assert not (tmp_path / "app").exists()
+
+
+def test_startapp_command_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(["startapp", "app.products"]) == 0
+    output = capsys.readouterr().out
+    assert "Created app 'app.products'" in output
+    assert "app.products.apps.ProductsConfig" in output
+    assert (tmp_path / "app" / "products" / "apps.py").is_file()
+    assert not (tmp_path / "settings.py").exists()
+    assert not (tmp_path / "main.py").exists()
 
 
 def test_commands_write_to_expected_directories(
@@ -125,6 +232,54 @@ asyncio.run(run())
         capture_output=True,
         text=True,
     )
+
+
+def test_generated_app_runs_migrations_in_an_isolated_process(tmp_path: Path) -> None:
+    project = startproject("example", tmp_path / "example")
+    app = startapp("app.products", project / "app" / "products")
+    (app / "models.py").write_text(
+        "from obox.db import Base\n"
+        "from sqlalchemy import String\n"
+        "from sqlalchemy.orm import Mapped, mapped_column\n\n"
+        "class Product(Base):\n"
+        '    __tablename__ = "products_product"\n'
+        "    id: Mapped[int] = mapped_column(primary_key=True)\n"
+        "    name: Mapped[str] = mapped_column(String(100), unique=True)\n",
+        encoding="utf-8",
+    )
+    settings = project / "settings.py"
+    settings.write_text(
+        settings.read_text(encoding="utf-8")
+        + '\nINSTALLED_APPS.append("app.products.apps.ProductsConfig")\n',
+        encoding="utf-8",
+    )
+    main_file = project / "main.py"
+    main_file.write_text(
+        main_file.read_text(encoding="utf-8")
+        + "\nfrom app.products.models import Product\n"
+        + "obox.register(Product)\n",
+        encoding="utf-8",
+    )
+    script = """
+from obox.cli import main
+assert main(["migrate"]) == 0
+assert main(["makemigrations", "products", "-m", "initial"]) == 0
+assert main(["migrate"]) == 0
+from main import app
+from app.products.models import Product
+from obox.apps import apps
+assert app.title == "example"
+assert apps.get_model("products.product") is Product
+"""
+    subprocess.run(  # noqa: S603 - generated project in isolated test directory
+        [sys.executable, "-c", script],
+        cwd=project,
+        env={**os.environ, "OBOX_SETTINGS_MODULE": "settings"},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert list((app / "migrations").glob("*.py"))
 
 
 def test_generated_project_serves_frontend_when_dist_exists(tmp_path: Path) -> None:

@@ -2,6 +2,8 @@
 
 ## 0.1.0 — unreleased
 
+- Add `obox startapp NAME [DIRECTORY]` to scaffold an app package, including
+  support for dotted names such as `app.products`.
 - Generated HTML routes use the model class name in lowercase kebab case
   (`Product` → `/product`); REST routes use the table name under `/v0`
   (`product` → `/v0/product`). Set `slug` to override the suffix.
