@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 22:18+0700\n"
+"POT-Creation-Date: 2026-11-30 20:01+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -136,7 +136,7 @@ msgstr ""
 msgid "User not found."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:253 obox/contrib/auth/apps.py:45
+#: obox/contrib/auth/admin.py:253 obox/contrib/auth/apps.py:47
 msgid "Users"
 msgstr ""
 
@@ -181,7 +181,7 @@ msgid "At least one superuser must remain active."
 msgstr ""
 
 #: obox/contrib/auth/admin.py:469 obox/contrib/auth/admin.py:506
-#: obox/contrib/auth/admin.py:558 obox/contrib/auth/apps.py:46
+#: obox/contrib/auth/admin.py:558 obox/contrib/auth/apps.py:48
 #: obox/contrib/auth/templates/obox/auth/user_form.html:96
 #: obox/contrib/auth/templates/obox/profile.html:34
 msgid "Roles"
@@ -208,11 +208,11 @@ msgstr ""
 msgid "Role not found."
 msgstr ""
 
-#: obox/contrib/auth/apps.py:32
+#: obox/contrib/auth/apps.py:33
 msgid "Users and roles"
 msgstr ""
 
-#: obox/contrib/auth/apps.py:111
+#: obox/contrib/auth/apps.py:113
 #: obox/contrib/auth/templates/obox/auth/user_form.html:19
 #: obox/contrib/auth/templates/obox/auth/users.html:19
 #: obox/contrib/auth/templates/obox/profile.html:14

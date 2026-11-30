@@ -7,21 +7,17 @@ from pathlib import Path
 from uuid import uuid4
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from obox.db.engine import create_database_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 @asynccontextmanager
 async def database(
-    path: Path, metadata: Sequence[sa.MetaData], *, sqlite_foreign_keys: bool = False
+    path: Path, metadata: Sequence[sa.MetaData]
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine = create_async_engine(os.getenv("OBOX_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{path}"))
-    if engine.dialect.name == "sqlite" and sqlite_foreign_keys:
-
-        @sa.event.listens_for(engine.sync_engine, "connect")
-        def enforce_foreign_keys(connection: sa.pool.PoolProxiedConnection, _: object) -> None:
-            cursor = connection.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
+    engine = create_database_engine(
+        os.getenv("OBOX_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{path}")
+    )
 
     namespace = "feature_" + uuid4().hex if engine.dialect.name == "postgresql" else None
     if namespace:

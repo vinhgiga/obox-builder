@@ -7,6 +7,7 @@ import asyncio
 import csv
 import io
 import json
+import os
 import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -27,6 +28,7 @@ from obox.contrib.auth.models import User
 from obox.contrib.auth.passwords import hash_password
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
+from playwright.async_api import Browser, BrowserType, Error
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -534,6 +536,7 @@ def test_C34_C35_C36_C37_C38_C39_C40_C41_C42_C43_C44_C45_forms(run: Run) -> None
         assert (await client.post(path, data=confirm)).status_code == 404
         assert (await client.get(path)).status_code == 404
         assert (await post_form(client, f"{UI}/artist/1/delete", {})).status_code == 409
+        assert (await api_write(client, "DELETE", f"{API}/artist/1")).status_code == 409
         assert await sql(sessions, "SELECT album_id FROM album WHERE artist_id = 1")
         assert await sql(sessions, "SELECT artist_id FROM artist WHERE artist_id = 1")
 
@@ -1115,6 +1118,16 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
     run(case)
 
 
+async def launch_chromium(chromium: BrowserType) -> Browser:
+    try:
+        return await chromium.launch()
+    except Error as error:
+        if not os.getenv("CI") and "Executable doesn't exist at" in str(error):
+            pytest.skip("Install Chromium with: uv run playwright install --only-shell chromium")
+        raise
+
+
+@pytest.mark.browser
 def test_C09_C23_C25_M04_M07_browser_interactions(run: Run) -> None:
     async def case(client: Client, _sessions: Sessions, _app: FastAPI) -> None:
         from playwright.async_api import Route, async_playwright, expect
@@ -1129,7 +1142,7 @@ def test_C09_C23_C25_M04_M07_browser_interactions(run: Run) -> None:
             )
 
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch()
+            browser = await launch_chromium(playwright.chromium)
             try:
                 page = await browser.new_page()
                 await page.route("http://test/**", serve)
@@ -1193,6 +1206,7 @@ def test_C09_C23_C25_M04_M07_browser_interactions(run: Run) -> None:
     run(case)
 
 
+@pytest.mark.browser
 def test_grid_scroll_loads_and_virtualizes_pages(run: Run) -> None:
     async def case(client: Client, sessions: Sessions, _app: FastAPI) -> None:
         from playwright.async_api import Route, async_playwright, expect
@@ -1217,7 +1231,7 @@ def test_grid_scroll_loads_and_virtualizes_pages(run: Run) -> None:
             )
 
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch()
+            browser = await launch_chromium(playwright.chromium)
             try:
                 page = await browser.new_page(viewport={"width": 1024, "height": 640})
                 await page.route("http://test/**", serve)
@@ -1271,6 +1285,7 @@ def test_grid_scroll_loads_and_virtualizes_pages(run: Run) -> None:
     run(case)
 
 
+@pytest.mark.browser
 def test_grid_keeps_groups_at_page_boundaries(run: Run) -> None:
     async def case(client: Client, _sessions: Sessions, _app: FastAPI) -> None:
         from playwright.async_api import Route, async_playwright, expect
@@ -1282,7 +1297,7 @@ def test_grid_keeps_groups_at_page_boundaries(run: Run) -> None:
             )
 
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch()
+            browser = await launch_chromium(playwright.chromium)
             try:
                 page = await browser.new_page(viewport={"width": 1024, "height": 640})
                 await page.route("http://test/**", serve)

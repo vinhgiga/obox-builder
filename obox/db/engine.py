@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy import event
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
@@ -38,9 +43,32 @@ def default_session_factory() -> async_sessionmaker[AsyncSession]:
     url = database_url()
     if url not in _factories:
         options = settings.DATABASES["default"].get("OPTIONS", {})
-        engine = create_async_engine(url, connect_args=options)
+        engine = create_database_engine(url, connect_args=options)
         _factories[url] = async_sessionmaker(engine, expire_on_commit=False)
     return _factories[url]
+
+
+def create_database_engine(
+    url: URL | str, *, connect_args: Mapping[str, Any] | None = None
+) -> AsyncEngine:
+    engine = create_async_engine(url, connect_args=connect_args or {})
+    if engine.dialect.name == "sqlite":
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def enforce_foreign_keys(connection: Any, _: object) -> None:
+            cursor = connection.cursor()
+            try:
+                # With autocommit=False, sqlite3 opens a transaction at connect time.
+                in_transaction = connection.driver_connection.in_transaction
+                if in_transaction:
+                    cursor.execute("ROLLBACK")
+                cursor.execute("PRAGMA foreign_keys=ON")
+                if in_transaction:
+                    cursor.execute("BEGIN")
+            finally:
+                cursor.close()
+
+    return engine
 
 
 async def close_engines() -> None:

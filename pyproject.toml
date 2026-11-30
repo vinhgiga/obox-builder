@@ -122,6 +122,7 @@ warn_unreachable = true
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config", "--cov=obox", "--cov-branch", "--cov-report=term-missing"]
 filterwarnings = ["error"]
+markers = ["browser: requires Playwright Chromium"]
 xfail_strict = true
 
 [tool.coverage.run]

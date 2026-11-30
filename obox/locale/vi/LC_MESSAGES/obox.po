@@ -137,7 +137,7 @@ msgstr "Không được gửi trường trùng lặp."
 msgid "User not found."
 msgstr "Không tìm thấy người dùng."
 
-#: obox/contrib/auth/admin.py:253 obox/contrib/auth/apps.py:45
+#: obox/contrib/auth/admin.py:253 obox/contrib/auth/apps.py:47
 msgid "Users"
 msgstr "Người dùng"
 
@@ -182,7 +182,7 @@ msgid "At least one superuser must remain active."
 msgstr "Phải duy trì ít nhất một quản trị viên cấp cao đang hoạt động."
 
 #: obox/contrib/auth/admin.py:469 obox/contrib/auth/admin.py:506
-#: obox/contrib/auth/admin.py:558 obox/contrib/auth/apps.py:46
+#: obox/contrib/auth/admin.py:558 obox/contrib/auth/apps.py:48
 #: obox/contrib/auth/templates/obox/auth/user_form.html:96
 #: obox/contrib/auth/templates/obox/profile.html:34
 msgid "Roles"
@@ -209,11 +209,11 @@ msgstr "Hãy chọn các quyền hợp lệ."
 msgid "Role not found."
 msgstr "Không tìm thấy vai trò."
 
-#: obox/contrib/auth/apps.py:32
+#: obox/contrib/auth/apps.py:33
 msgid "Users and roles"
 msgstr "Người dùng và vai trò"
 
-#: obox/contrib/auth/apps.py:111
+#: obox/contrib/auth/apps.py:113
 #: obox/contrib/auth/templates/obox/auth/user_form.html:19
 #: obox/contrib/auth/templates/obox/auth/users.html:19
 #: obox/contrib/auth/templates/obox/profile.html:14

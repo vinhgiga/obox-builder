@@ -474,7 +474,6 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
     async with database(
         tmp_path / "chinook.sqlite3",
         (Base.metadata, AuthBase.metadata, ReceiptBase.metadata),
-        sqlite_foreign_keys=True,
     ) as sessions:
         await seed(sessions)
         app = FastAPI()
