@@ -1979,6 +1979,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "python-multipart" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "tzdata" },
 ]
 
 [package.optional-dependencies]
@@ -2030,6 +2031,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "python-multipart", specifier = ">=0.0.34,<1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.54,<2.1" },
+    { name = "tzdata", specifier = ">=2025.2" },
 ]
 provides-extras = ["postgres", "webhooks"]
 
