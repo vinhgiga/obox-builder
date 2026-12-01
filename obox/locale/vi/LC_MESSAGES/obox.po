@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 09:15+0700\n"
+"POT-Creation-Date: 2026-12-01 10:43+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -130,7 +130,7 @@ msgid "Superuser access is required."
 msgstr "Cần quyền quản trị viên cấp cao."
 
 #: obox/contrib/auth/admin.py:232 obox/contrib/auth/password_reset.py:292
-#: obox/contrib/auth/password_reset.py:332 obox/contrib/auth/views.py:200
+#: obox/contrib/auth/password_reset.py:330 obox/contrib/auth/views.py:206
 msgid "Duplicate form fields are not permitted."
 msgstr "Không được gửi trường trùng lặp."
 
@@ -138,7 +138,7 @@ msgstr "Không được gửi trường trùng lặp."
 msgid "User not found."
 msgstr "Không tìm thấy người dùng."
 
-#: obox/contrib/auth/admin.py:255 obox/contrib/auth/apps.py:48
+#: obox/contrib/auth/admin.py:255 obox/contrib/auth/apps.py:50
 msgid "Users"
 msgstr "Người dùng"
 
@@ -167,13 +167,13 @@ msgstr "Hãy chọn các vai trò hợp lệ."
 #: obox/contrib/auth/admin.py:336 obox/contrib/auth/admin.py:485
 #: obox/contrib/auth/admin.py:533 obox/contrib/auth/authorization.py:104
 #: obox/contrib/auth/password_reset.py:296
-#: obox/contrib/auth/password_reset.py:370
-#: obox/contrib/auth/password_reset.py:374 obox/contrib/auth/views.py:207
-#: obox/contrib/auth/views.py:215
+#: obox/contrib/auth/password_reset.py:368
+#: obox/contrib/auth/password_reset.py:372 obox/contrib/auth/views.py:213
+#: obox/contrib/auth/views.py:221
 msgid "This field is required."
 msgstr "Trường này là bắt buộc."
 
-#: obox/contrib/auth/admin.py:338 obox/contrib/auth/views.py:217
+#: obox/contrib/auth/admin.py:338 obox/contrib/auth/views.py:223
 msgid "Passwords do not match."
 msgstr "Mật khẩu xác nhận không khớp."
 
@@ -186,7 +186,7 @@ msgid "At least one superuser must remain active."
 msgstr "Phải duy trì ít nhất một quản trị viên cấp cao đang hoạt động."
 
 #: obox/contrib/auth/admin.py:471 obox/contrib/auth/admin.py:508
-#: obox/contrib/auth/admin.py:560 obox/contrib/auth/apps.py:49
+#: obox/contrib/auth/admin.py:560 obox/contrib/auth/apps.py:51
 #: obox/contrib/auth/templates/obox/auth/user_form.html:96
 #: obox/contrib/auth/templates/obox/profile.html:34
 msgid "Roles"
@@ -213,11 +213,11 @@ msgstr "Hãy chọn các quyền hợp lệ."
 msgid "Role not found."
 msgstr "Không tìm thấy vai trò."
 
-#: obox/contrib/auth/apps.py:34
+#: obox/contrib/auth/apps.py:36
 msgid "Users and roles"
 msgstr "Người dùng và vai trò"
 
-#: obox/contrib/auth/apps.py:157
+#: obox/contrib/auth/apps.py:163
 #: obox/contrib/auth/templates/obox/auth/user_form.html:19
 #: obox/contrib/auth/templates/obox/auth/users.html:19
 #: obox/contrib/auth/templates/obox/profile.html:14
@@ -228,11 +228,11 @@ msgstr "Tên đăng nhập"
 msgid "Enter a valid email address."
 msgstr "Hãy nhập địa chỉ email hợp lệ."
 
-#: obox/contrib/auth/password_reset.py:372 obox/contrib/auth/views.py:209
+#: obox/contrib/auth/password_reset.py:370 obox/contrib/auth/views.py:215
 msgid "Use at most 1024 characters."
 msgstr "Chỉ được dùng tối đa 1024 ký tự."
 
-#: obox/contrib/auth/password_reset.py:376
+#: obox/contrib/auth/password_reset.py:374
 msgid "The two password fields did not match."
 msgstr "Hai mật khẩu không khớp."
 
@@ -251,24 +251,24 @@ msgstr "Mật khẩu quá ngắn. Mật khẩu phải có ít nhất %(length)s 
 msgid "This password is entirely numeric."
 msgstr "Mật khẩu này chỉ chứa chữ số."
 
-#: obox/contrib/auth/views.py:80
+#: obox/contrib/auth/views.py:86
 msgid "Invalid username or password."
 msgstr "Tên đăng nhập hoặc mật khẩu không đúng."
 
 #: obox/contrib/auth/templates/obox/auth/password_reset_complete.html:6
-#: obox/contrib/auth/views.py:87 obox/templates/obox/login.html:47
+#: obox/contrib/auth/views.py:93 obox/templates/obox/login.html:47
 msgid "Sign in"
 msgstr "Đăng nhập"
 
-#: obox/contrib/auth/views.py:147
+#: obox/contrib/auth/views.py:153
 msgid "Account"
 msgstr "Tài khoản"
 
-#: obox/contrib/auth/views.py:195 obox/contrib/auth/views.py:227
+#: obox/contrib/auth/views.py:201 obox/contrib/auth/views.py:233
 msgid "Password changes are not supported by this backend."
 msgstr "Backend này không hỗ trợ đổi mật khẩu."
 
-#: obox/contrib/auth/views.py:213
+#: obox/contrib/auth/views.py:219
 msgid "Current password is incorrect."
 msgstr "Mật khẩu hiện tại không đúng."
 
@@ -449,6 +449,7 @@ msgstr "Tạo vai trò"
 
 #: obox/contrib/auth/templates/obox/auth/roles.html:86
 #: obox/contrib/auth/templates/obox/auth/user_form.html:192
+#: obox/templates/obox/generic/form.html:67
 msgid "Save"
 msgstr "Lưu"
 
@@ -528,6 +529,7 @@ msgid "Delete this user?"
 msgstr "Xoá người dùng này?"
 
 #: obox/contrib/auth/templates/obox/auth/users.html:40
+#: obox/templates/obox/generic/form.html:79
 msgid "Delete"
 msgstr "Xoá"
 
@@ -543,7 +545,7 @@ msgstr "ngừng hoạt động"
 msgid "No users found."
 msgstr "Không tìm thấy người dùng nào."
 
-#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:124
+#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:125
 msgid "Applications"
 msgstr "Ứng dụng"
 
@@ -603,6 +605,26 @@ msgstr "Hiện mật khẩu"
 #: obox/templates/obox/login.html:52
 msgid "Forgot your password?"
 msgstr "Quên mật khẩu?"
+
+#: obox/templates/obox/generic/form.html:10
+msgid "Back to grid"
+msgstr "Quay lại lưới"
+
+#: obox/templates/obox/generic/form.html:12
+msgid "Previous record"
+msgstr "Bản ghi trước"
+
+#: obox/templates/obox/generic/form.html:14
+msgid "Next record"
+msgstr "Bản ghi tiếp theo"
+
+#: obox/templates/obox/generic/form.html:72
+msgid "Save and add another"
+msgstr "Lưu và thêm mới"
+
+#: obox/templates/obox/generic/form.html:77
+msgid "Save and continue editing"
+msgstr "Lưu và tiếp tục chỉnh sửa"
 
 #: obox/templates/obox/generic/grid.html:9
 msgid "Grid view"
@@ -694,7 +716,7 @@ msgstr "Thử lại"
 msgid "Scroll records horizontally"
 msgstr ""
 
-#: obox/web/navigation.py:91
+#: obox/web/navigation.py:92
 msgid "Home"
 msgstr "Trang chủ"
 

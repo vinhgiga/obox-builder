@@ -4,11 +4,14 @@
 {% block heading %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block content %}
   <div class="record-form-panel p-0">
-    {% set routes = view.route_names|default({}) %}
-    {% if routes.get("list") %}
+    {% if back_url %}
       <nav class="d-flex gap-2 mb-4" aria-label="Form navigation">
         <a class="btn btn-outline-secondary btn-sm"
-           href="{{ request.url_for(routes['list']) }}">Back to list</a>
+           href="{{ back_url }}">{% trans %}Back to grid{% endtrans %}</a>
+        {% if previous_url %}<a class="btn btn-outline-secondary btn-sm"
+   href="{{ previous_url }}">{% trans %}Previous record{% endtrans %}</a>{% endif %}
+        {% if next_url %}<a class="btn btn-outline-secondary btn-sm"
+   href="{{ next_url }}">{% trans %}Next record{% endtrans %}</a>{% endif %}
       </nav>
     {% endif %}
     {% for error in form.non_field_errors() %}
@@ -58,9 +61,22 @@
       {% endfor %}
       {% if has_change_permission | default(true) %}
         <div class="submit-row mt-4">
-          <button class="btn btn-primary" type="submit">Save</button>
+          <button class="btn btn-primary"
+                  type="submit"
+                  name="_obox_action"
+                  value="save">{% trans %}Save{% endtrans %}</button>
+          {% if can_add_another %}
+            <button class="btn btn-outline-primary"
+                    type="submit"
+                    name="_obox_action"
+                    value="add_another">{% trans %}Save and add another{% endtrans %}</button>
+          {% endif %}
+          <button class="btn btn-outline-primary"
+                  type="submit"
+                  name="_obox_action"
+                  value="continue">{% trans %}Save and continue editing{% endtrans %}</button>
           {% if delete_url %}<a class="btn btn-outline-danger"
-   href="{{ delete_url }}">Delete</a>{% endif %}
+   href="{{ delete_url }}">{% trans %}Delete{% endtrans %}</a>{% endif %}
         </div>
       {% endif %}
     </form>

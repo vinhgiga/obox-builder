@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from csv import QUOTE_ALL, writer
 from datetime import UTC, date, datetime, time
@@ -25,6 +26,7 @@ from obox.core.pagination import Page
 from obox.db.query import CollectionQuery, OrderTerm, field_kind
 from obox.resources import ModelResource
 from obox.views.generic._model import (
+    GRID_PAGE_SIZE_PARAM,
     Column,
     ModelContextMixin,
     ModelT,
@@ -148,6 +150,8 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         columns: Sequence[str],
         groups: tuple[str, ...],
         counts: dict[tuple[Any, ...], int],
+        navigation_params: Mapping[str, str],
+        page_size: int,
     ) -> list[dict[str, Any]]:
         rows = []
         previous: tuple[Any, ...] = ()
@@ -199,7 +203,15 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                 {
                     "pk": getattr(obj, resource.pk_name),
                     "values": values,
-                    "url": url,
+                    "url": (
+                        str(
+                            URL(url).include_query_params(
+                                **navigation_params, **{GRID_PAGE_SIZE_PARAM: str(page_size)}
+                            )
+                        )
+                        if url
+                        else None
+                    ),
                     "groups": headers,
                 }
             )
@@ -357,7 +369,18 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         self.object_list = page.items
         groups = tuple(term["field"] for term in state.group)
         counts = await resource.group_counts(state, page)
-        rows = await self._rows(resource, page, columns, groups, counts)
+        navigation_params = {
+            "_obox_grid_page": str(number),
+            "_obox_grid_filter": json.dumps(state.filter, separators=(",", ":")),
+        }
+        if state.search:
+            navigation_params["_obox_grid_q"] = state.search
+        for name in ("ordering", "group"):
+            if name in params:
+                navigation_params[f"_obox_grid_{name}"] = params[name]
+        rows = await self._rows(
+            resource, page, columns, groups, counts, navigation_params, size
+        )
         summary_values = (
             await self._summary_values(resource, state, columns, page.total)
             if self.layout == "grid" and not grid_rows
@@ -393,7 +416,15 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             if self.export_csv
             else None,
             "total": page.total,
-            "add_url": None if grid_rows else await self.write_url("create", resource),
+            "add_url": (
+                str(
+                    URL(add_url).include_query_params(
+                        **navigation_params, **{GRID_PAGE_SIZE_PARAM: str(size)}
+                    )
+                )
+                if not grid_rows and (add_url := await self.write_url("create", resource))
+                else None
+            ),
             "language_url": lambda code: self._collection_url(URL(language_url(request, code))),
             "previous_url": self._collection_url(page=number - 1) if page.has_previous else None,
             "next_url": self._collection_url(page=number + 1) if page.has_next else None,
