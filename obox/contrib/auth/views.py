@@ -69,8 +69,14 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                 request=request,
             )
             if token:
+                target = safe_redirect_url(request, redirect_to)
+                principal = (
+                    await auth.backend.resolve(token, request=request)
+                    if target is None and auth.login_redirect is not None
+                    else None
+                )
                 response = RedirectResponse(
-                    safe_redirect_url(request, redirect_to) or auth.get_login_redirect_url(request),
+                    target or await auth.get_login_redirect_url(request, principal),
                     status_code=303,
                 )
                 auth.set_cookie(response, auth.cookie_name, token, auth.max_age)

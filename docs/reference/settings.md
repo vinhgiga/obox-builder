@@ -45,6 +45,13 @@ Obox also declares defaults for `MEDIA_URL` and `LANGUAGE_CODE`. Media routes
 and UI language use application configuration. Auth routes, user models, and
 backends use the Auth feature configuration.
 
+The Auth feature accepts a `login_redirect` callback in the `AUTH` dictionary.
+It receives `(request, principal)` after successful login and can return a path,
+route name, or `None` to use `LOGIN_REDIRECT_URL` (or the profile route/site root
+when that setting is unset). The callback can be synchronous or asynchronous.
+A safe same-site `next` URL takes precedence. Redirects only choose a landing
+page; protect each page with its own permission checks.
+
 ## Database configuration
 
 Configure a `default` database. When `ENGINE` is omitted, SQLite is used. The

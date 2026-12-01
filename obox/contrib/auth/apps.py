@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Callable
 from functools import partial
+from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
 
@@ -86,6 +88,7 @@ class Auth:
         session_factory: async_sessionmaker[AsyncSession] | None = None,
         *,
         backend: Backend | None = None,
+        login_redirect: Callable[[Request, Any], Any] | None = None,
         secure: bool = True,
         max_age: int = 14 * 24 * 60 * 60,
         prefix: str = "/auth",
@@ -114,9 +117,12 @@ class Auth:
             raise ValueError("email_port must be between 1 and 65535.")
         if email_use_tls and email_use_ssl:
             raise ImproperlyConfigured("Choose either email_use_tls or email_use_ssl.")
+        if login_redirect is not None and not callable(login_redirect):
+            raise ImproperlyConfigured("login_redirect must be callable.")
         if backend is None and session_factory is not None:
             backend = ModelBackend(session_factory)
         self._backend = backend
+        self.login_redirect = login_redirect
         self.api, self.api_tokens = api, api_tokens
         if api_tokens and not api:
             raise ImproperlyConfigured("API tokens require the Auth JSON API.")
@@ -228,14 +234,29 @@ class Auth:
             return f"{url}?{urlencode({self.redirect_field_name: next_url}, safe='/')}"
         return url
 
-    def get_login_redirect_url(self, request: Request) -> str:
-        target: str | None = request.app.state.obox.settings.login_redirect_url
-        if target is None:
+    async def get_login_redirect_url(
+        self, request: Request, principal: Identity | None = None
+    ) -> str:
+        if self.login_redirect is not None:
+            if principal is None:
+                raise ImproperlyConfigured("A principal is required for login_redirect.")
+            target = self.login_redirect(request, principal)
+            if isawaitable(target):
+                target = await target
+            if target is not None:
+                if not isinstance(target, str) or not target.strip():
+                    raise ImproperlyConfigured("login_redirect must return a URL or None.")
+                try:
+                    return self._url(request, target)
+                except NoMatchFound:
+                    return target
+        fallback: str | None = request.app.state.obox.settings.login_redirect_url
+        if fallback is None:
             return self.profile_url(request) or localize(request, "/")
         try:
-            return self._url(request, target)
+            return self._url(request, fallback)
         except NoMatchFound:
-            return target
+            return fallback
 
     def logout_url(self, request: Request) -> str:
         return self._url(request, self.logout_route)
