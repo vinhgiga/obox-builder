@@ -16,6 +16,17 @@ TIME_ZONE = "UTC"
 USE_TZ = True
 LOGIN_REDIRECT_URL: str | None = None
 AUTH_PASSWORD_VALIDATORS: list[dict[str, Any]] = []
+SECRET_KEY_FALLBACKS: list[str] = []
+PASSWORD_RESET_TIMEOUT = 60 * 60 * 24 * 3
+PASSWORD_RESET_BASE_URL: str | None = None
+
+EMAIL_HOST = "localhost"
+EMAIL_PORT = 25
+EMAIL_HOST_USER = ""
+EMAIL_HOST_PASSWORD = ""
+EMAIL_USE_TLS = False
+EMAIL_USE_SSL = False
+DEFAULT_FROM_EMAIL = "webmaster@localhost"
 
 CSRF_COOKIE_NAME = "csrftoken"
 CSRF_COOKIE_AGE = 31449600

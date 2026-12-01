@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 22:40+0700\n"
+"POT-Creation-Date: 2026-12-01 09:15+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -128,7 +128,8 @@ msgstr ""
 msgid "Superuser access is required."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:232 obox/contrib/auth/views.py:198
+#: obox/contrib/auth/admin.py:232 obox/contrib/auth/password_reset.py:292
+#: obox/contrib/auth/password_reset.py:332 obox/contrib/auth/views.py:200
 msgid "Duplicate form fields are not permitted."
 msgstr ""
 
@@ -136,7 +137,7 @@ msgstr ""
 msgid "User not found."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:255 obox/contrib/auth/apps.py:47
+#: obox/contrib/auth/admin.py:255 obox/contrib/auth/apps.py:48
 msgid "Users"
 msgstr ""
 
@@ -164,11 +165,14 @@ msgstr ""
 
 #: obox/contrib/auth/admin.py:336 obox/contrib/auth/admin.py:485
 #: obox/contrib/auth/admin.py:533 obox/contrib/auth/authorization.py:104
-#: obox/contrib/auth/views.py:205 obox/contrib/auth/views.py:213
+#: obox/contrib/auth/password_reset.py:296
+#: obox/contrib/auth/password_reset.py:370
+#: obox/contrib/auth/password_reset.py:374 obox/contrib/auth/views.py:207
+#: obox/contrib/auth/views.py:215
 msgid "This field is required."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:338 obox/contrib/auth/views.py:215
+#: obox/contrib/auth/admin.py:338 obox/contrib/auth/views.py:217
 msgid "Passwords do not match."
 msgstr ""
 
@@ -181,7 +185,7 @@ msgid "At least one superuser must remain active."
 msgstr ""
 
 #: obox/contrib/auth/admin.py:471 obox/contrib/auth/admin.py:508
-#: obox/contrib/auth/admin.py:560 obox/contrib/auth/apps.py:48
+#: obox/contrib/auth/admin.py:560 obox/contrib/auth/apps.py:49
 #: obox/contrib/auth/templates/obox/auth/user_form.html:96
 #: obox/contrib/auth/templates/obox/profile.html:34
 msgid "Roles"
@@ -208,15 +212,27 @@ msgstr ""
 msgid "Role not found."
 msgstr ""
 
-#: obox/contrib/auth/apps.py:33
+#: obox/contrib/auth/apps.py:34
 msgid "Users and roles"
 msgstr ""
 
-#: obox/contrib/auth/apps.py:112
+#: obox/contrib/auth/apps.py:157
 #: obox/contrib/auth/templates/obox/auth/user_form.html:19
 #: obox/contrib/auth/templates/obox/auth/users.html:19
 #: obox/contrib/auth/templates/obox/profile.html:14
 msgid "Username"
+msgstr ""
+
+#: obox/contrib/auth/password_reset.py:298
+msgid "Enter a valid email address."
+msgstr ""
+
+#: obox/contrib/auth/password_reset.py:372 obox/contrib/auth/views.py:209
+msgid "Use at most 1024 characters."
+msgstr ""
+
+#: obox/contrib/auth/password_reset.py:376
+msgid "The two password fields did not match."
 msgstr ""
 
 #: obox/contrib/auth/password_validation.py:55
@@ -234,27 +250,24 @@ msgstr ""
 msgid "This password is entirely numeric."
 msgstr ""
 
-#: obox/contrib/auth/views.py:79
+#: obox/contrib/auth/views.py:80
 msgid "Invalid username or password."
 msgstr ""
 
-#: obox/contrib/auth/views.py:86 obox/templates/obox/login.html:47
+#: obox/contrib/auth/templates/obox/auth/password_reset_complete.html:6
+#: obox/contrib/auth/views.py:87 obox/templates/obox/login.html:47
 msgid "Sign in"
 msgstr ""
 
-#: obox/contrib/auth/views.py:145
+#: obox/contrib/auth/views.py:147
 msgid "Account"
 msgstr ""
 
-#: obox/contrib/auth/views.py:193 obox/contrib/auth/views.py:225
+#: obox/contrib/auth/views.py:195 obox/contrib/auth/views.py:227
 msgid "Password changes are not supported by this backend."
 msgstr ""
 
-#: obox/contrib/auth/views.py:207
-msgid "Use at most 1024 characters."
-msgstr ""
-
-#: obox/contrib/auth/views.py:211
+#: obox/contrib/auth/views.py:213
 msgid "Current password is incorrect."
 msgstr ""
 
@@ -262,6 +275,7 @@ msgstr ""
 msgid "Password changed successfully."
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/auth/password_reset_form.html:11
 #: obox/contrib/auth/templates/obox/auth/user_form.html:30
 #: obox/contrib/auth/templates/obox/auth/users.html:20
 #: obox/contrib/auth/templates/obox/profile.html:18
@@ -304,6 +318,7 @@ msgstr ""
 msgid "Superuser"
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/auth/password_reset_confirm.html:35
 #: obox/contrib/auth/templates/obox/profile.html:55
 #: obox/contrib/auth/templates/obox/profile.html:96
 msgid "Change password"
@@ -313,6 +328,7 @@ msgstr ""
 msgid "Current password"
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/auth/password_reset_confirm.html:11
 #: obox/contrib/auth/templates/obox/auth/user_form.html:43
 #: obox/contrib/auth/templates/obox/profile.html:73
 msgid "New password"
@@ -321,6 +337,89 @@ msgstr ""
 #: obox/contrib/auth/templates/obox/auth/user_form.html:59
 #: obox/contrib/auth/templates/obox/profile.html:84
 msgid "Confirm password"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_complete.html:4
+msgid "Password reset complete"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_complete.html:5
+msgid "Your password has been set. You can sign in with your new password."
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_confirm.html:5
+msgid "Enter new password"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_confirm.html:23
+msgid "New password confirmation"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_confirm.html:38
+msgid "Password reset unsuccessful"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_confirm.html:39
+msgid ""
+"The password reset link was invalid or has expired. Request a new "
+"password reset link."
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_confirm.html:41
+msgid "Request a new link"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_done.html:4
+msgid "Password reset sent"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_done.html:5
+msgid ""
+"If an active account can be reset using that email address, password "
+"reset instructions have been sent."
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_done.html:6
+#: obox/contrib/auth/templates/obox/auth/password_reset_form.html:24
+msgid "Back to sign in"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_email.txt:1
+#, python-format
+msgid ""
+"You're receiving this email because you requested a password reset for "
+"your user account at %(site_name)s."
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_email.txt:3
+msgid "Please go to the following page and choose a new password:"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_email.txt:6
+msgid "In case you’ve forgotten, you are:"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_email.txt:8
+msgid "Thanks for using our site!"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_form.html:4
+msgid "Password reset"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_form.html:5
+msgid ""
+"Enter the email address associated with your account. If an active "
+"account can be reset, we will email instructions."
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_form.html:23
+msgid "Reset password"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/auth/password_reset_subject.txt:1
+#, python-format
+msgid "Password reset on %(site_name)s"
 msgstr ""
 
 #: obox/contrib/auth/templates/obox/auth/roles.html:51
@@ -490,6 +589,10 @@ msgstr ""
 
 #: obox/templates/obox/login.html:43
 msgid "Show password"
+msgstr ""
+
+#: obox/templates/obox/login.html:52
+msgid "Forgot your password?"
 msgstr ""
 
 #: obox/templates/obox/generic/grid.html:9

@@ -47,6 +47,11 @@
                       type="submit">{% trans %}Sign in{% endtrans %}</button>
             </p>
           </form>
+          {% if password_reset_url %}
+            <p class="text-center mt-3 mb-0">
+              <a href="{{ password_reset_url }}">{% trans %}Forgot your password?{% endtrans %}</a>
+            </p>
+          {% endif %}
         </div>
       </section>
     </main>

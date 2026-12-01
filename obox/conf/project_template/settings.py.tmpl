@@ -26,3 +26,11 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "obox.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "obox.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+PASSWORD_RESET_BASE_URL = os.getenv("OBOX_PUBLIC_URL")
+EMAIL_HOST = os.getenv("OBOX_EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.getenv("OBOX_EMAIL_PORT", "25"))
+EMAIL_HOST_USER = os.getenv("OBOX_EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("OBOX_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.getenv("OBOX_EMAIL_USE_TLS", "false").lower() in {"1", "true", "yes", "on"}
+EMAIL_USE_SSL = os.getenv("OBOX_EMAIL_USE_SSL", "false").lower() in {"1", "true", "yes", "on"}
+DEFAULT_FROM_EMAIL = os.getenv("OBOX_DEFAULT_FROM_EMAIL", "webmaster@localhost")

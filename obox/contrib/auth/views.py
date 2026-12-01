@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from obox.contrib.auth.password_reset import router as password_reset_router
 from obox.core.exceptions import BuilderValidationError, PermissionDenied
 from obox.middleware.csrf import check_csrf, get_token, rotate_token
 from obox.web.dependencies import _RoutePermission
@@ -91,6 +92,7 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                 "redirect_field_name": auth.redirect_field_name,
                 "redirect_to": redirect_to,
                 "csrf_token": get_token(request),
+                "password_reset_url": auth.password_reset_url(request),
             },
             status_code=status,
             headers={"cache-control": "no-store"},
@@ -261,4 +263,5 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
     routes.add_api_route(
         "/logout", logout, methods=["POST"], name=auth.logout_route, include_in_schema=False
     )
+    routes.include_router(password_reset_router(app, auth))
     return routes

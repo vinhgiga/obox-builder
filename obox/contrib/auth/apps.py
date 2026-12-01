@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
@@ -53,6 +54,16 @@ class AuthConfig(AppConfig):
 
         options = dict(getattr(settings, "AUTH", {}))
         options.setdefault("secure", not settings.DEBUG)
+        options.setdefault("password_reset_timeout", settings.PASSWORD_RESET_TIMEOUT)
+        options.setdefault("password_reset_base_url", settings.PASSWORD_RESET_BASE_URL)
+        options.setdefault("secret_key_fallbacks", settings.SECRET_KEY_FALLBACKS)
+        options.setdefault("email_host", settings.EMAIL_HOST)
+        options.setdefault("email_port", settings.EMAIL_PORT)
+        options.setdefault("email_host_user", settings.EMAIL_HOST_USER)
+        options.setdefault("email_host_password", settings.EMAIL_HOST_PASSWORD)
+        options.setdefault("email_use_tls", settings.EMAIL_USE_TLS)
+        options.setdefault("email_use_ssl", settings.EMAIL_USE_SSL)
+        options.setdefault("default_from_email", settings.DEFAULT_FROM_EMAIL)
         self._service_factory = partial(Auth, **options)
 
 
@@ -63,6 +74,10 @@ class Auth:
     redirect_field_name = "next"
     logout_route = "obox_logout"
     profile_route = "obox_profile"
+    password_reset_route = "obox_password_reset"  # noqa: S105
+    password_reset_done_route = "obox_password_reset_done"  # noqa: S105
+    password_reset_confirm_route = "obox_password_reset_confirm"  # noqa: S105
+    password_reset_complete_route = "obox_password_reset_complete"  # noqa: S105
     users_route = "obox_auth_users"
     roles_route = "obox_auth_roles"
 
@@ -79,9 +94,26 @@ class Auth:
         router: APIRouter | None = None,
         api: bool = True,
         api_tokens: bool = False,
+        password_reset_timeout: int = 3 * 24 * 60 * 60,
+        password_reset_base_url: str | None = None,
+        secret_key_fallbacks: tuple[str | bytes, ...] = (),
+        password_reset_email_template: str = "obox/auth/password_reset_email.txt",  # noqa: S107
+        password_reset_subject_template: str = "obox/auth/password_reset_subject.txt",  # noqa: S107
+        email_host: str = "localhost",
+        email_port: int = 25,
+        email_host_user: str = "",
+        email_host_password: str = "",
+        email_use_tls: bool = False,
+        email_use_ssl: bool = False,
+        default_from_email: str = "webmaster@localhost",
+        email_sender: Any = None,
     ) -> None:
         if max_age <= 0:
             raise ValueError("max_age must be positive.")
+        if not 1 <= email_port <= 65535:
+            raise ValueError("email_port must be between 1 and 65535.")
+        if email_use_tls and email_use_ssl:
+            raise ImproperlyConfigured("Choose either email_use_tls or email_use_ssl.")
         if backend is None and session_factory is not None:
             backend = ModelBackend(session_factory)
         self._backend = backend
@@ -94,11 +126,24 @@ class Auth:
         self._installed = False
         self._authorization: Authorization | None = None
         self.secure, self.max_age = secure, max_age
+        self.password_reset_timeout = password_reset_timeout
+        self.password_reset_base_url = password_reset_base_url
+        self.secret_key_fallbacks = tuple(secret_key_fallbacks)
+        self._secret: str | bytes | None = None
+        self.password_reset_email_template = password_reset_email_template
+        self.password_reset_subject_template = password_reset_subject_template
+        self.email_host, self.email_port = email_host, email_port
+        self.email_host_user, self.email_host_password = email_host_user, email_host_password
+        self.email_use_tls, self.email_use_ssl = email_use_tls, email_use_ssl
+        self.default_from_email, self.email_sender = default_from_email, email_sender
         self.prefix = prefix.rstrip("/")
         if not self.prefix.startswith("/") or any(char in self.prefix for char in "{}?#"):
             raise ImproperlyConfigured("Auth prefix must be a nonempty absolute URL path.")
         self.login_template = login_template
         self.cookie_name = "__Host-obox_session" if secure else "obox_session"
+        self.password_reset_cookie = (
+            "__Host-obox_password_reset" if secure else "obox_password_reset"
+        )
 
     @property
     def backend(self) -> Backend:
@@ -201,6 +246,18 @@ class Auth:
         except NoMatchFound:
             return ""
 
+    def password_reset_url(self, request: Request) -> str:
+        try:
+            return self._url(request, self.password_reset_route)
+        except NoMatchFound:
+            return ""
+
+    def password_reset_done_url(self, request: Request) -> str:
+        return self._url(request, self.password_reset_done_route)
+
+    def password_reset_complete_url(self, request: Request) -> str:
+        return self._url(request, self.password_reset_complete_route)
+
     def users_url(self, request: Request) -> str:
         return self._url(request, self.users_route)
 
@@ -226,12 +283,19 @@ class Auth:
             from obox.contrib.auth import views
 
             routes = views.router(app, self)
-        public = {self.login_route, self.logout_route}
-        if not public <= {route.name for route in iter_route_contexts(routes.routes)}:
+        required_routes = {self.login_route, self.logout_route}
+        public = required_routes | {
+            self.password_reset_route,
+            self.password_reset_done_route,
+            self.password_reset_confirm_route,
+            self.password_reset_complete_route,
+        }
+        if not required_routes <= {route.name for route in iter_route_contexts(routes.routes)}:
             raise ImproperlyConfigured(
                 "Auth routes must include the configured login and logout names."
             )
         self._backend = backend
+        self._secret = app.settings.secret_key or secrets.token_urlsafe(32)
         self._authorization = Authorization(app, self)
         self._api_prefix = app.settings.api_prefix
         if self.api_tokens:

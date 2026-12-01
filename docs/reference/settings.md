@@ -19,7 +19,7 @@ state.
 | Setting | Default | Runtime effect |
 | --- | --- | --- |
 | `DEBUG` | `False` | Used as the default for the Auth feature's secure cookie setting. |
-| `SECRET_KEY` | `""` | Signing key for Activity cursors and Analytics selectors. These features require a random key of at least 32 bytes when `DEBUG` is false. Share the key across deployed workers. |
+| `SECRET_KEY` | `""` | Signing key for CSRF, password reset links, Activity cursors, and Analytics selectors. Configure a random key of at least 32 bytes and share it across deployed workers. |
 | `API_PREFIX` | `"/v0"` | Default prefix for REST API routes, including the Auth API. |
 | `INSTALLED_APPS` | `[]` | App configuration classes loaded during Obox setup. |
 | `DATABASES` | `{}` | Database configuration. Obox supports only the `default` alias. |
@@ -28,6 +28,13 @@ state.
 | `MEDIA_ROOT` | `""` | Default root passed to the Files feature. |
 | `LOGIN_REDIRECT_URL` | `None` | Optional destination used by the Auth feature after login. When unset, Auth redirects to its profile route or the site root. |
 | `AUTH_PASSWORD_VALIDATORS` | `[]` | Password validator declarations passed to the Auth feature. |
+| `PASSWORD_RESET_TIMEOUT` | `259200` | Lifetime in seconds for password reset links. |
+| `PASSWORD_RESET_BASE_URL` | `None` | Public HTTP(S) origin used in reset emails. Set this in production to the canonical site origin. |
+| `SECRET_KEY_FALLBACKS` | `[]` | Previous signing secrets accepted while validating password reset links during key rotation. |
+| `EMAIL_HOST` / `EMAIL_PORT` | `localhost` / `25` | SMTP server used for password reset messages. |
+| `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | `""` / `""` | Optional SMTP credentials. |
+| `EMAIL_USE_TLS` / `EMAIL_USE_SSL` | `False` / `False` | Enable SMTP STARTTLS or implicit TLS; do not enable both. |
+| `DEFAULT_FROM_EMAIL` | `webmaster@localhost` | Sender address for reset emails. |
 | `TIME_ZONE` | `"UTC"` | Time zone used to interpret naive datetimes when `USE_TZ` is enabled. |
 | `USE_TZ` | `True` | Controls time-zone handling for form `DateTimeField` values. |
 
