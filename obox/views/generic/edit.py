@@ -2,10 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
-from datetime import UTC
 from typing import Any, ClassVar, Literal, cast
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from fastapi import Request
@@ -13,21 +11,18 @@ from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, TypeAdapter
 from pydantic import ValidationError as SchemaError
 from sqlalchemy.orm import Mapper
-from starlette.datastructures import URL
 
-from obox.conf import settings
 from obox.core.async_utils import invoke
 from obox.core.exceptions import (
     BuilderValidationError,
     ImproperlyConfigured,
-    InvalidQuery,
     PermissionDenied,
     ResourceConflict,
     RuleViolation,
 )
 from obox.forms import Form, JSONField
-from obox.resources import ModelResource, WriteAction
-from obox.views.generic._model import GRID_CONTEXT_PARAMS, GRID_PAGE_SIZE_PARAM, ModelT
+from obox.resources import WriteAction
+from obox.views.generic._model import ModelT
 from obox.views.generic.base import TemplateResponseMixin
 from obox.views.generic.detail import SingleObjectTemplateResponseMixin
 from obox.web.http import form_media_type
@@ -121,116 +116,8 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
 
     def get_success_url(self) -> str:
         if not self.success_url and (url := self.route_url("list")):
-            return self._list_url() or url
+            return url
         return super().get_success_url()
-
-    def _form_query_params(self, *, include_grid_page_size: bool = False) -> dict[str, str]:
-        names = set(GRID_CONTEXT_PARAMS)
-        if include_grid_page_size:
-            names.add(GRID_PAGE_SIZE_PARAM)
-        return {
-            name: values[0]
-            for name in names
-            if len(values := self.request.query_params.getlist(name)) == 1
-        }
-
-    def _list_url(self) -> str | None:
-        if (url := self.route_url("list")) is None:
-            return None
-        params = self._form_query_params()
-        return str(
-            URL(url).include_query_params(
-                **{
-                    list_name: params[form_name]
-                    for form_name, list_name in GRID_CONTEXT_PARAMS.items()
-                    if form_name in params
-                }
-            )
-        )
-
-    def _form_url(self, url: str) -> str:
-        params = self._form_query_params(include_grid_page_size=True)
-        return str(URL(url).include_query_params(**params))
-
-    async def _record_navigation(
-        self, resource: ModelResource[ModelT]
-    ) -> dict[str, str | None]:
-        if self.action != "update" or self.object is None:
-            return {"previous_url": None, "next_url": None}
-        context_names = {*GRID_CONTEXT_PARAMS, GRID_PAGE_SIZE_PARAM}
-        if any(len(self.request.query_params.getlist(name)) > 1 for name in context_names):
-            return {"previous_url": None, "next_url": None}
-        raw = self._form_query_params(include_grid_page_size=True)
-        if not {GRID_PAGE_SIZE_PARAM, "_obox_grid_page", "_obox_grid_filter"}.issubset(raw):
-            return {"previous_url": None, "next_url": None}
-        try:
-            page_number = int(raw["_obox_grid_page"])
-            page_size = int(raw[GRID_PAGE_SIZE_PARAM])
-            if not 1 <= page_number < 2**31 or not 1 <= page_size <= 100:
-                return {"previous_url": None, "next_url": None}
-            collection = resource.collection(
-                {
-                    list_name: raw[form_name]
-                    for form_name, list_name in GRID_CONTEXT_PARAMS.items()
-                    if form_name in raw and list_name != "page"
-                },
-                zone=ZoneInfo(settings.TIME_ZONE) if settings.configured else UTC,
-            )
-            current = await resource.list(
-                offset=(page_number - 1) * page_size,
-                limit=page_size,
-                collection=collection,
-            )
-        except (ValueError, BuilderValidationError, InvalidQuery, PermissionDenied):
-            return {"previous_url": None, "next_url": None}
-
-        object_id = getattr(self.object, resource.pk_name)
-        index = next(
-            (
-                i
-                for i, obj in enumerate(current.items)
-                if getattr(obj, resource.pk_name) == object_id
-            ),
-            None,
-        )
-        if index is None:
-            return {"previous_url": None, "next_url": None}
-
-        previous = current.items[index - 1] if index else None
-        previous_page = page_number
-        if previous is None and page_number > 1:
-            adjacent = await resource.list(
-                offset=(page_number - 2) * page_size,
-                limit=page_size,
-                collection=collection,
-            )
-            if adjacent.items:
-                previous = adjacent.items[-1]
-                previous_page -= 1
-
-        following = current.items[index + 1] if index + 1 < len(current.items) else None
-        next_page = page_number
-        if following is None and current.has_more:
-            adjacent = await resource.list(
-                offset=page_number * page_size,
-                limit=page_size,
-                collection=collection,
-            )
-            if adjacent.items:
-                following = adjacent.items[0]
-                next_page += 1
-
-        async def url_for(obj: ModelT | None, number: int) -> str | None:
-            if obj is None or (url := await self.write_url("update", resource, obj)) is None:
-                return None
-            params = self._form_query_params(include_grid_page_size=True)
-            params["_obox_grid_page"] = str(number)
-            return str(URL(url).include_query_params(**params))
-
-        return {
-            "previous_url": await url_for(previous, previous_page),
-            "next_url": await url_for(following, next_page),
-        }
 
     async def get_form(self) -> Form[Any]:
         resource = self.bound_resource()
@@ -319,14 +206,14 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
             and self.submit_action == "add_another"
             and (url := await self.write_url("create", resource))
         ):
-            return RedirectResponse(self._form_url(url), status_code=303)
+            return RedirectResponse(url, status_code=303)
         if (
             self.action != "delete"
             and self.submit_action == "continue"
             and self.object is not None
             and (url := await self.write_url("update", resource, self.object))
         ):
-            return RedirectResponse(self._form_url(url), status_code=303)
+            return RedirectResponse(url, status_code=303)
         return await super().form_valid(form)
 
     async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -339,13 +226,7 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
             if self.action != "delete"
             else False
         )
-        context.update(
-            {
-                "back_url": self._list_url(),
-                "can_add_another": can_add_another,
-                **await self._record_navigation(resource),
-            }
-        )
+        context["can_add_another"] = can_add_another
         form = context["form"]
         readonly = {
             name: getattr(self.object, name, "") if self.object is not None else ""

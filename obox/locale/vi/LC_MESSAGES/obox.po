@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 10:43+0700\n"
+"POT-Creation-Date: 2026-12-01 11:24+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -449,7 +449,7 @@ msgstr "Tạo vai trò"
 
 #: obox/contrib/auth/templates/obox/auth/roles.html:86
 #: obox/contrib/auth/templates/obox/auth/user_form.html:192
-#: obox/templates/obox/generic/form.html:67
+#: obox/templates/obox/generic/form.html:57
 msgid "Save"
 msgstr "Lưu"
 
@@ -529,7 +529,7 @@ msgid "Delete this user?"
 msgstr "Xoá người dùng này?"
 
 #: obox/contrib/auth/templates/obox/auth/users.html:40
-#: obox/templates/obox/generic/form.html:79
+#: obox/templates/obox/generic/form.html:69
 msgid "Delete"
 msgstr "Xoá"
 
@@ -606,23 +606,11 @@ msgstr "Hiện mật khẩu"
 msgid "Forgot your password?"
 msgstr "Quên mật khẩu?"
 
-#: obox/templates/obox/generic/form.html:10
-msgid "Back to grid"
-msgstr "Quay lại lưới"
-
-#: obox/templates/obox/generic/form.html:12
-msgid "Previous record"
-msgstr "Bản ghi trước"
-
-#: obox/templates/obox/generic/form.html:14
-msgid "Next record"
-msgstr "Bản ghi tiếp theo"
-
-#: obox/templates/obox/generic/form.html:72
+#: obox/templates/obox/generic/form.html:62
 msgid "Save and add another"
 msgstr "Lưu và thêm mới"
 
-#: obox/templates/obox/generic/form.html:77
+#: obox/templates/obox/generic/form.html:67
 msgid "Save and continue editing"
 msgstr "Lưu và tiếp tục chỉnh sửa"
 
@@ -1054,3 +1042,6 @@ msgstr "Dữ liệu nhập không hợp lệ."
 
 #~ msgid "None"
 #~ msgstr "Không"
+
+#~ msgid "Back to grid"
+#~ msgstr "Quay lại lưới"

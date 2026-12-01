@@ -4,16 +4,6 @@
 {% block heading %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block content %}
   <div class="record-form-panel p-0">
-    {% if back_url %}
-      <nav class="d-flex gap-2 mb-4" aria-label="Form navigation">
-        <a class="btn btn-outline-secondary btn-sm"
-           href="{{ back_url }}">{% trans %}Back to grid{% endtrans %}</a>
-        {% if previous_url %}<a class="btn btn-outline-secondary btn-sm"
-   href="{{ previous_url }}">{% trans %}Previous record{% endtrans %}</a>{% endif %}
-        {% if next_url %}<a class="btn btn-outline-secondary btn-sm"
-   href="{{ next_url }}">{% trans %}Next record{% endtrans %}</a>{% endif %}
-      </nav>
-    {% endif %}
     {% for error in form.non_field_errors() %}
       <div class="alert alert-danger" role="alert">{{ error }}</div>
     {% endfor %}

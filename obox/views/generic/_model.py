@@ -13,14 +13,6 @@ from obox.resources import ModelResource, WriteAction
 from obox.views.generic.base import TemplateResponseMixin, View
 
 ModelT = TypeVar("ModelT", default=Any)
-GRID_CONTEXT_PARAMS = {
-    "_obox_grid_page": "page",
-    "_obox_grid_q": "q",
-    "_obox_grid_filter": "filter",
-    "_obox_grid_ordering": "ordering",
-    "_obox_grid_group": "group",
-}
-GRID_PAGE_SIZE_PARAM = "_obox_grid_page_size"
 
 
 class Column(TypedDict):

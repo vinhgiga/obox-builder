@@ -4,13 +4,10 @@ from typing import Any
 
 from fastapi import Request
 from fastapi.responses import Response
-from starlette.datastructures import URL
 
 from obox.core.async_utils import invoke
 from obox.core.exceptions import NotFound
 from obox.views.generic._model import (
-    GRID_CONTEXT_PARAMS,
-    GRID_PAGE_SIZE_PARAM,
     ModelContextMixin,
     ModelT,
     ModelTemplateMixin,
@@ -58,21 +55,8 @@ class DetailView(SingleObjectTemplateResponseMixin[ModelT]):
                     **kwargs,
                     "title": resource.model.__name__,
                     "values": values,
-                    "change_url": self._preserve_form_context(
-                        await self.write_url("update", resource, obj)
-                    ),
+                    "change_url": await self.write_url("update", resource, obj),
                     "delete_url": await self.write_url("delete", resource, obj),
                 },
             )
         )
-
-    def _preserve_form_context(self, url: str | None) -> str | None:
-        if url is None:
-            return None
-        names = {*GRID_CONTEXT_PARAMS, GRID_PAGE_SIZE_PARAM}
-        params = {
-            name: values[0]
-            for name in names
-            if len(values := self.request.query_params.getlist(name)) == 1
-        }
-        return str(URL(url).include_query_params(**params))

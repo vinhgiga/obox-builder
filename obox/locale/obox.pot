@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 10:43+0700\n"
+"POT-Creation-Date: 2026-12-01 11:24+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -440,7 +440,7 @@ msgstr ""
 
 #: obox/contrib/auth/templates/obox/auth/roles.html:86
 #: obox/contrib/auth/templates/obox/auth/user_form.html:192
-#: obox/templates/obox/generic/form.html:67
+#: obox/templates/obox/generic/form.html:57
 msgid "Save"
 msgstr ""
 
@@ -520,7 +520,7 @@ msgid "Delete this user?"
 msgstr ""
 
 #: obox/contrib/auth/templates/obox/auth/users.html:40
-#: obox/templates/obox/generic/form.html:79
+#: obox/templates/obox/generic/form.html:69
 msgid "Delete"
 msgstr ""
 
@@ -597,23 +597,11 @@ msgstr ""
 msgid "Forgot your password?"
 msgstr ""
 
-#: obox/templates/obox/generic/form.html:10
-msgid "Back to grid"
-msgstr ""
-
-#: obox/templates/obox/generic/form.html:12
-msgid "Previous record"
-msgstr ""
-
-#: obox/templates/obox/generic/form.html:14
-msgid "Next record"
-msgstr ""
-
-#: obox/templates/obox/generic/form.html:72
+#: obox/templates/obox/generic/form.html:62
 msgid "Save and add another"
 msgstr ""
 
-#: obox/templates/obox/generic/form.html:77
+#: obox/templates/obox/generic/form.html:67
 msgid "Save and continue editing"
 msgstr ""
 
