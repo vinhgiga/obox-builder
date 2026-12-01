@@ -24,10 +24,12 @@
     <td class="row-number"><span class="row-index">{{ number }}</span></td>
     {% for field in columns %}
       {% set value = row["values"][loop.index0] %}
-      <td{% if field.kind == "number" %} class="numeric-cell"{% endif %}>
+      <td {% if field.custom %} class="grid-display-cell"{% elif field.kind == "number" %} class="numeric-cell"{% endif %}>
         <div class="cell-value">
           {% if field.primary and row.url and value is not none %}
             <a class="collection-open" href="{{ row.url }}">{{ value|striptags }}</a>
+          {% elif field.custom and value is not none %}
+            {{ value }}
           {% elif field.kind == "choice" and value is not none %}
             <span class="badge bg-azure-lt">{{ value.value|default(value) }}</span>
           {% elif value is not none %}

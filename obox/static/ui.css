@@ -1273,8 +1273,8 @@ button.filter-add:disabled {
   font-family: monospace;
   text-align: right;
 }
-.table.record-grid th:nth-child(2),
-.table.record-grid td:nth-child(2) {
+.table.record-grid th:nth-child(2):not(.grid-display-cell),
+.table.record-grid td:nth-child(2):not(.grid-display-cell) {
   width: 6rem;
   min-width: 6rem;
   max-width: 10rem;
@@ -1290,6 +1290,17 @@ button.filter-add:disabled {
 }
 .grid-virtualized .cell-value {
   height: 1.25rem;
+}
+.table.record-grid td.grid-display-cell {
+  padding-block: 0;
+}
+.grid-display-cell .cell-value {
+  height: auto;
+  max-height: calc(2rem - 1px);
+}
+.grid-display-cell .btn-sm {
+  min-height: 0;
+  padding-block: 0.3125rem;
 }
 .grid-virtualized .group-toggle {
   max-width: 100%;

@@ -263,13 +263,19 @@
                          role="img"
                          aria-label="{% trans %}No image{% endtrans %}"></div>
                   {% endif %}
-                  {% if row.url %}
-                    <a href="{{ row.url }}">{{ row["values"][0] if row["values"] else row.pk }}</a>
-                  {% elif row["values"] %}
-                    <span>{{ row["values"][0] }}</span>
-                  {% endif %}
-                  {% for value in row["values"][1:] if value is not none %}
-                    <span class="text-secondary">{{ value }}</span>
+                  {% for field in columns %}
+                    {% set value = row["values"][loop.index0] %}
+                    {% if field.primary and row.url %}
+                      <a href="{{ row.url }}">{{ value }}</a>
+                    {% elif field.primary %}
+                      <span>{{ value }}</span>
+                    {% elif field.custom and value is not none %}
+                      <div>{{ value }}</div>
+                    {% elif value is not none %}
+                      <span class="text-secondary">{{ value }}</span>
+                    {% endif %}
+                  {% else %}
+                    {% if row.url %}<a href="{{ row.url }}">{{ row.pk }}</a>{% endif %}
                   {% endfor %}
                 </div>
               </li>
@@ -292,7 +298,7 @@
                 <th scope="col" class="row-number"><span aria-hidden="true">#</span></th>
                 {% for field in columns %}
                   <th scope="col"
-                      {% if field.kind == "number" %} class="numeric-cell"{% endif %}
+                      {% if field.custom %} class="grid-display-cell"{% elif field.kind == "number" %} class="numeric-cell"{% endif %}
                       {% if sorted_column and sorted_column.field == field.name %} aria-sort="{{ 'descending' if sorted_column.descending else 'ascending' }}" {% endif %}>
                     <span class="field-type-icon" aria-hidden="true">{{ {"number": "#", "choice": "⊙", "boolean": "⊙", "date": "▦", "datetime": "▦", "time": "▦"}.get(field.kind, "≡") }}</span>
                     {{ field.label }}

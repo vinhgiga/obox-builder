@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from csv import QUOTE_ALL, writer
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from functools import cached_property
 from hashlib import sha256
+from inspect import getmembers_static, isfunction
 from io import StringIO
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
@@ -63,6 +66,26 @@ _SUMMARY_METRICS = frozenset(
     }
 )
 _NUMERIC_SUMMARIES = frozenset({"sum", "average", "minimum", "maximum"})
+_DisplayMethod = TypeVar("_DisplayMethod", bound=Callable[..., object])
+
+
+@dataclass(frozen=True)
+class _Display:
+    name: str | None
+    label: str | None
+    empty_value: str | None
+
+
+def display(
+    *, name: str | None = None, label: str | None = None, empty_value: str | None = None
+) -> Callable[[_DisplayMethod], _DisplayMethod]:
+    """Register a GridView method as a renderer for a column in fields."""
+
+    def decorate(method: _DisplayMethod) -> _DisplayMethod:
+        vars(method)["_obox_grid_display"] = _Display(name, label, empty_value)
+        return method
+
+    return decorate
 
 
 def _sort_term(resource: ModelResource[Any], term: Any) -> OrderTerm | None:
@@ -106,6 +129,18 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
     summaries: Mapping[str, SummaryMetric] = {}
     object_list: Sequence[ModelT]
 
+    @cached_property
+    def _display_methods(self) -> dict[str, tuple[str, _Display]]:
+        methods: dict[str, tuple[str, _Display]] = {}
+        for attr, method in getmembers_static(type(self), isfunction):
+            options = getattr(method, "_obox_grid_display", None)
+            if isinstance(options, _Display):
+                name = options.name if options.name is not None else attr
+                if name in methods:
+                    raise ImproperlyConfigured(f"Multiple grid renderers for {name!r}.")
+                methods[name] = (attr, options)
+        return methods
+
     def check(self) -> None:
         super().check()
         if not isinstance(self.view, ViewConfig):
@@ -121,6 +156,9 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         configured_resource = self.resource
         if isinstance(configured_resource, type):
             configured_resource = configured_resource()
+        for name in self._display_methods:
+            if name in configured_resource.specs and name not in configured_resource.readable:
+                raise ImproperlyConfigured(f"Grid display field {name!r} must be readable.")
         visible_fields = set(configured_resource.readable if self.fields is None else self.fields)
         for name, metric in self.summaries.items():
             if name not in configured_resource.specs or name not in visible_fields:
@@ -154,6 +192,11 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
         zone = ZoneInfo(settings.TIME_ZONE) if settings.configured else UTC
         use_tz = settings.USE_TZ if settings.configured else True
         language = resolve_language(self.request)
+        renderers = {
+            name: (getattr(self, method), options.empty_value)
+            for name, (method, options) in self._display_methods.items()
+            if name in columns
+        }
         for obj in page.items:
             url = None
             if "detail" in self.route_names and self.has_model_permission(resource.model, "view"):
@@ -191,7 +234,13 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             previous = keys
             values = []
             for name in columns:
-                value = self.display_value(obj, name)
+                if name in renderers:
+                    method, empty_value = renderers[name]
+                    value = await invoke(method, obj)
+                    if value is None or (isinstance(value, str) and not value):
+                        value = empty_value
+                else:
+                    value = self.display_value(obj, name)
                 if isinstance(value, (date, datetime, time)):
                     value = format_temporal_value(value, language, zone, use_tz=use_tz)
                 values.append(value)
@@ -342,12 +391,33 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                 if (display_term := _sort_term(resource, term)) is not None
             ]
         fields = await invoke(self.get_columns, resource)
-        selected = resource.readable if self.fields is None else self.fields
-        columns = tuple(name for name in dict.fromkeys(selected) if name in fields)
+        selected = dict.fromkeys(resource.readable if self.fields is None else self.fields)
         if params.get("format") == "csv":
-            return await self._csv(resource, state, [fields[name] for name in columns])
+            return await self._csv(
+                resource,
+                state,
+                [fields[name] for name in selected if name in fields and name in resource.readable],
+            )
         if "format" in params:
             raise NotFound("Invalid format.")
+        display_fields = dict(fields)
+        for name, (_, options) in self._display_methods.items():
+            if name not in selected:
+                continue
+            if name not in fields and name not in resource.specs:
+                display_fields[name] = Column(
+                    name=name,
+                    label=name.replace("_", " ").capitalize(),
+                    kind="display",
+                    choices=[],
+                    operators=[],
+                    nullable=True,
+                    required=False,
+                )
+            if name in display_fields and options.label is not None:
+                display_fields[name] = {**display_fields[name], "label": options.label}
+        columns = tuple(name for name in selected if name in display_fields)
+        primary = next((name for name in columns if name not in self._display_methods), None)
         try:
             number = int(params.get("page", "1"))
         except ValueError as exc:
@@ -369,7 +439,12 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             "object_list": self.object_list,
             "page": page,
             "columns": [
-                {**fields[name], "primary": index == 0} for index, name in enumerate(columns)
+                {
+                    **display_fields[name],
+                    "primary": name == primary,
+                    "custom": name in self._display_methods,
+                }
+                for name in columns
             ],
             "query": {
                 "filter": state.filter,
