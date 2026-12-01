@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
+from fastapi.routing import iter_route_contexts
 from starlette._utils import get_route_path
 
 from obox.core.exceptions import NotAuthenticated, NotFound
@@ -80,7 +81,7 @@ async def navigation(obox: _Runtime, request: Request, ctx: Context) -> list[dic
         None,
     )
     request.state.obox_catalog = {
-        "home_url": localize(request, "/"),
+        "home_url": localize(request, "/admin"),
         "apps": applications,
         "current": current,
     }
@@ -129,9 +130,15 @@ def build_catalog(obox: _Runtime) -> APIRouter:
             ),
         )
 
-    @router.get("/", name="obox_index")
-    async def index(request: Request, ctx: Context = dependency) -> HTMLResponse:
-        return await render(request, ctx)
+    has_admin_get = any(
+        route.path_format == "/admin" and "GET" in (route.methods or ())
+        for route in iter_route_contexts(obox.app.routes)
+    )
+    if not has_admin_get:
+
+        @router.get("/admin", name="obox_index")
+        async def index(request: Request, ctx: Context = dependency) -> HTMLResponse:
+            return await render(request, ctx)
 
     def app_home(label: str) -> Any:
         async def home(request: Request, ctx: Context = dependency) -> HTMLResponse:
