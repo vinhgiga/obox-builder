@@ -21,6 +21,7 @@ from obox.forms.fields import (
     FileField,
     JSONField,
 )
+from obox.forms.tree import TreeChoiceField
 
 S = TypeVar("S", bound=BaseModel, default=BaseModel)
 
@@ -54,6 +55,16 @@ class BoundField:
             attrs["disabled"] = True
         if isinstance(self.field, ChoiceField):
             self.field.widget.choices = self.field.choices
+        if self.renders_label:
+            attrs["label"] = self.label
+            descriptions = []
+            if self.field.help_text:
+                descriptions.append(f"{self.id_for_label}-hint")
+            if self.errors:
+                attrs["aria-invalid"] = "true"
+                descriptions.append(f"{self.id_for_label}-errors")
+            if descriptions:
+                attrs["aria-describedby"] = " ".join(descriptions)
         value = self.value()
         if isinstance(self.field, JSONField) and (
             not self.form.is_bound or self.field.disabled or not isinstance(value, str)
@@ -69,6 +80,10 @@ class BoundField:
     @property
     def is_hidden(self) -> bool:
         return bool(self.field.widget.input_type == "hidden")
+
+    @property
+    def renders_label(self) -> bool:
+        return isinstance(self.field, TreeChoiceField)
 
 
 class Form(Generic[S]):
@@ -131,7 +146,12 @@ class Form(Generic[S]):
         getlist = getattr(self.data, "getlist", None)
         if field.widget.allow_multiple_selected and getlist is not None:
             return getlist(key)
+        if isinstance(field, TreeChoiceField):
+            return self.data.get(key, [])
         return self.data.get(key, MISSING)
+
+    def has_tree_choices(self) -> bool:
+        return any(isinstance(field, TreeChoiceField) for field in self.fields.values())
 
     def is_multipart(self) -> bool:
         return any(
@@ -161,6 +181,8 @@ class Form(Generic[S]):
             try:
                 if isinstance(field, FileField):
                     value = await field.clean(value)
+                elif isinstance(field, TreeChoiceField) and not field.disabled:
+                    value = field.clean(value)
                 if value == "" and kind(self._schema.model_fields[name].annotation)[1]:
                     value = None
                 if isinstance(field, JSONField) and isinstance(value, str):

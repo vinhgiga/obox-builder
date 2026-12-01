@@ -147,6 +147,15 @@
       </main>
     </div>
     {% block scripts %}{% endblock %}
+    {% if form is defined and form.has_tree_choices is defined and form.has_tree_choices() %}
+      <script type="module"
+              id="obox-tree-select-script"
+              src="{{ request.url_for('obox_static', path='tree-select.js') }}"
+              data-search="{{ _('Search') }}"
+              data-placeholder="{{ _('Select options') }}"
+              data-empty="{{ _('No matching options') }}"
+              data-remove="{{ _('Remove') }}"></script>
+    {% endif %}
     {% if component_assets is defined and component_assets.get("analytics") %}
       <script type="module"
               src="{{ request.url_for('obox_analytics_components_static', path='analytics.js') }}"></script>

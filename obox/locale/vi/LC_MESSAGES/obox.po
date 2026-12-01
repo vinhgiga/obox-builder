@@ -80,6 +80,14 @@ msgstr "Tất cả bản ghi"
 msgid "Search"
 msgstr "Tìm kiếm"
 
+#: obox/templates/obox/base.html
+msgid "Select options"
+msgstr "Chọn mục"
+
+#: obox/templates/obox/base.html
+msgid "No matching options"
+msgstr "Không tìm thấy mục phù hợp"
+
 #: obox/contrib/analytics/templates/obox_analytics/components.html:98
 msgid "Filter"
 msgstr "Lọc"

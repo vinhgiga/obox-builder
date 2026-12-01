@@ -2,6 +2,20 @@
 {% set form_title = title|default("Form", true) %}
 {% block title %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block heading %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
+{% macro render_field(field) %}
+  {% if not field.is_hidden and not field.renders_label %}
+    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {% endif %}
+  {{ field }}
+  {% if field.field.help_text %}
+    <div id="{{ field.id_for_label }}-hint" class="form-hint">{{ field.field.help_text }}</div>
+  {% endif %}
+  {% if field.errors %}
+    <div id="{{ field.id_for_label }}-errors">
+      {% for error in field.errors %}<div class="invalid-feedback d-block" role="alert">{{ error }}</div>{% endfor %}
+    </div>
+  {% endif %}
+{% endmacro %}
 {% block content %}
   <div class="record-form-panel p-0">
     {% for error in form.non_field_errors() %}
@@ -25,12 +39,7 @@
               </div>
             {% else %}
               <div class="mb-3">
-                <label class="form-label"
-                       for="{{ form[name].id_for_label }}">{{ form[name].label }}</label>
-                {{ form[name] }}
-                {% if form[name].field.help_text %}<div class="form-hint">{{ form[name].field.help_text }}</div>{% endif %}
-                {% for error in form[name].errors %}<div class="invalid-feedback d-block"
-     role="alert">{{ error }}</div>{% endfor %}
+                {{ render_field(form[name]) }}
               </div>
             {% endif %}
           {% endfor %}
@@ -39,12 +48,7 @@
         <div class="generic-form-fields">
           {% for field in form %}
             <div class="mb-3" data-record-field>
-              {% if not field.is_hidden %}<label class="form-label"
-       for="{{ field.id_for_label }}">{{ field.label }}</label>{% endif %}
-              {{ field }}
-              {% if field.field.help_text %}<div class="form-hint">{{ field.field.help_text }}</div>{% endif %}
-              {% for error in field.errors %}<div class="invalid-feedback d-block"
-     role="alert">{{ error }}</div>{% endfor %}
+              {{ render_field(field) }}
             </div>
           {% endfor %}
         </div>

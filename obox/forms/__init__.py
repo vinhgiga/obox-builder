@@ -9,6 +9,7 @@ from obox.forms.fields import (
     JSONField,
 )
 from obox.forms.forms import BoundField, Form
+from obox.forms.tree import TreeChoiceField, TreeGroup, TreeOption
 from obox.forms.widgets import (
     CheckboxInput,
     FileInput,
@@ -39,6 +40,9 @@ __all__ = [
     "SelectMultiple",
     "TextInput",
     "Textarea",
+    "TreeChoiceField",
+    "TreeGroup",
+    "TreeOption",
     "ValidationError",
     "Widget",
 ]

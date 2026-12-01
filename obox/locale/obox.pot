@@ -79,6 +79,14 @@ msgstr ""
 msgid "Search"
 msgstr ""
 
+#: obox/templates/obox/base.html
+msgid "Select options"
+msgstr ""
+
+#: obox/templates/obox/base.html
+msgid "No matching options"
+msgstr ""
+
 #: obox/contrib/analytics/templates/obox_analytics/components.html:98
 msgid "Filter"
 msgstr ""
