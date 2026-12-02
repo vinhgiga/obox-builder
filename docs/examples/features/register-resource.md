@@ -8,8 +8,8 @@ obox.register(Product)
 
 ## REST detail response
 
-The default REST prefix is `/v0`. A directly registered model uses its SQLAlchemy
-table name for the API route. For example, map Chinook's `album` table and register it:
+The default REST prefix is `/v0`. A directly registered model uses its class
+name in `snake_case` under `/v0/admin`. For example, map Chinook's `album` table:
 
 ```python
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -30,7 +30,7 @@ class Album(Base):
 obox.register(Album)
 ```
 
-`GET /v0/album/1` returns one detail record with camelCase JSON keys:
+`GET /v0/admin/album/1` returns one detail record with camelCase JSON keys:
 
 ```json
 {
@@ -83,15 +83,13 @@ class ProductsConfig(AppConfig):
     name = "app.products"
     label = "catalog"
 
-    def ready(self):
+    def ready(self) -> None:
         self.register(ProductResource)
 ```
 
 The app-prefixed collections are `/catalog/product` and
-`/v0/catalog/product`. The HTML suffix defaults to the model class name in
-lowercase kebab case; the API suffix defaults to the SQLAlchemy table name.
-Pass `api=False` or `views=False` to publish a single
-surface.
+`/v0/catalog/product`. Both use the model class name in `snake_case` by
+default. Pass `api=None` or `views=None` to publish a single surface.
 
 Customize the generated HTML with view subclasses and the REST adapter with a
 `ModelApi` subclass.
@@ -120,8 +118,11 @@ class ProductPages(ModelViewSet[Product]):
 
 
 class ProductsConfig(AppConfig):
-    views = [ProductPages]
-    apis = [ProductApi]
+    name = "app.products"
+    label = "catalog"
+
+    def ready(self) -> None:
+        self.register(ProductResource, views=ProductPages, api=ProductApi)
 ```
 
 For direct registration, pass `views=ProductPages` and `api=ProductApi`.

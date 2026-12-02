@@ -31,7 +31,7 @@ class ProductResource(ModelResource[Product]):
     ordering = ["name"]
 ```
 
-Use `ModelViewSet` to attach custom HTML views to a resource in `AppConfig.views`.
+Use `ModelViewSet` to attach custom HTML views to a resource.
 
 ```python
 from obox.views.generic import GridView, ModelViewSet
@@ -53,12 +53,11 @@ class ProductPages(ModelViewSet[Product]):
 Use `obox.register(ProductResource, views=ProductPages)` to select a custom
 viewset directly. `GridView` accepts `fields`, `page_size`, `view` and
 `template_name`. Edit views accept `fieldsets` and `form_class`. Pass
-`api=ProductApi` to customize REST, or set `views=False` or `api=False`
+`api=ProductApi` to customize REST, or set `views=None` or `api=None`
 to publish a single surface.
 
-Register from `AppConfig.ready()` for app-prefixed routes. `AppConfig.views` and
-`AppConfig.apis` also accept `ModelResource` classes, `ModelViewSet`/`ModelApi`
-subclasses, or dotted paths for declarative registration.
+Call `self.register(ProductResource, views=ProductPages)` in `AppConfig.ready()`
+for app-prefixed routes and permissions such as `catalog.product.list`.
 
 See the [registration example](../examples/features/register-resource.md),
 [list customization](../examples/views/list-and-filters.md) and

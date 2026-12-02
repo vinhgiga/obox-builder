@@ -59,10 +59,11 @@ See [File forms](examples/views/index.md#file-forms) for routing and list integr
 Register a mapped class or a `ModelResource` on `Obox` or in `AppConfig.ready()`.
 The registration builds the selected HTML and REST routes on FastAPI. The shared
 resource owns visibility, input validation and write policy. Pass a `ModelViewSet` subclass as `views` and a `ModelApi` subclass as `api`
-to customize the adapters. `AppConfig.views`
-and `AppConfig.apis` support the same choices declaratively. See
+to customize the adapters. In an installed app, call `self.register(...)` in
+`ready()` with the same arguments. Use `None` to disable either adapter. See
 [ModelResource registration](examples/features/register-resource.md).
 
-Startup checks that routes have a permission policy. Model operations use
-`app_label.view_model`, `add_model`, `change_model` and `delete_model`.
+Startup checks that routes have a permission policy. Generated CRUD uses
+`service.resource.action`, where `service` is the installed app label or `admin`
+for direct registration. HTML and REST use the same resource slug.
 See [access control](features/access-control.md) for custom routes and role setup.

@@ -9,14 +9,16 @@ HTML and native FastAPI REST routes.
    default admin routes or declare resources on `AppConfig` for app-prefixed
    routes. Attach custom views and routers to FastAPI with a named permission.
 2. Put shared validation, field selection and visibility on a `ModelResource`.
-   Attach HTML customizations through `ModelViewSet` in `AppConfig.views` and
-   REST customizations through `AppConfig.apis`.
-3. Choose a surface using `views=None` or `api=None`. Direct registration
-   uses the model class name under `/admin` and the table name under `/v0/admin`.
-   A `Product` with table `product` uses `/admin/product` and `/v0/admin/product`.
+   Replace `AppConfig.views` and `AppConfig.apis` with one
+   `self.register(Resource, views=ProductPages, api=ProductApi)` call in `ready()`.
+3. Choose a surface using `views=None` or `api=None`. Both adapters use the
+   same slug, defaulting to the model class name in `snake_case`. A `Product`
+   registered directly uses `/admin/product` and `/v0/admin/product`.
    Declare `write_schema` once for both create and PATCH.
-4. Replace staff checks with operation permissions assigned through roles.
-   The current superuser flag supplies administrator access.
+4. Assign generated CRUD permissions through roles using `service.resource.action`.
+   Installed apps use their label, for example `shop.product.list`. Direct
+   registration uses `admin`. Review existing role grants and token scopes as
+   part of upgrading, especially when multiple apps used the same old grant.
 5. The project scaffold serves `/docs`, `/redoc`, and `/openapi.json` only while
    `DEBUG` is enabled. Obox protects FastAPI's generated docs routes with
    `site.view_api_docs` by default; pass `docs_permission=` to `Obox` to choose

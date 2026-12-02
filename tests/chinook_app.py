@@ -31,6 +31,7 @@ from obox.db.filters import FilterGroup, FilterTerm
 from obox.forms import ChoiceField, Field, Form, Widget
 from obox.resources import ModelResource
 from obox.runtime.config import RuntimeConfig
+from obox.views import HomeView
 from obox.views.generic import (
     CreateView,
     DetailView,
@@ -321,6 +322,7 @@ class AlbumGallery(AlbumGrid):
             .group_by(Track.album_id)
         )
         totals = dict(counts.tuples().all())
+        kwargs["columns"].append({"primary": False})
         for row in kwargs["rows"]:
             row["values"].append(f"{totals.get(row['pk'], 0)} tracks")
         return cast(dict[str, Any], super().get_context_data(**kwargs))
@@ -337,6 +339,7 @@ class PlaylistList(ChinookGrid):
             .group_by(PlaylistTrack.playlist_id)
         )
         totals = dict(counts.tuples().all())
+        kwargs["columns"].append({"primary": False})
         for row in kwargs["rows"]:
             row["values"].append(f"{totals.get(row['pk'], 0)} tracks")
         return cast(dict[str, Any], super().get_context_data(**kwargs))
@@ -397,28 +400,6 @@ class ChinookConfig(AppConfig):
     verbose_name = "Chinook"
     ui_prefix = UI
     api_prefix = API
-    apis = list(RESOURCES.values())
-    views = [
-        type(
-            f"{model.__name__}Views",
-            (ModelViewSet,),
-            {
-                "slug": alias(model),
-                "resource": resource,
-                "list_view": {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
-                    model, ChinookGrid
-                ),
-                "detail_view": RecordDetail if model in CHILD else None,
-                "create_view": {
-                    Artist: ArtistCreate,
-                    Customer: CustomerCreate,
-                    Employee: EmployeeCreate,
-                }.get(model, Create),
-                "update_view": EmployeeUpdate if model is Employee else Update,
-            },
-        )
-        for model, resource in RESOURCES.items()
-    ]
     components = [
         Pivot(
             name="revenue",
@@ -428,6 +409,34 @@ class ChinookConfig(AppConfig):
             values=[Measure(), Measure("sum", "total")],
         ),
     ]
+
+    def ready(self) -> None:
+        for model, resource in RESOURCES.items():
+            views = type(
+                f"{model.__name__}Views",
+                (ModelViewSet,),
+                {
+                    "list_view": {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
+                        model, ChinookGrid
+                    ),
+                    "detail_view": RecordDetail if model in CHILD else None,
+                    "create_view": {
+                        Artist: ArtistCreate,
+                        Customer: CustomerCreate,
+                        Employee: EmployeeCreate,
+                    }.get(model, Create),
+                    "update_view": EmployeeUpdate if model is Employee else Update,
+                },
+            )
+            self.register(resource, slug=alias(model), views=views)
+
+
+class ChinookHome(HomeView):
+    template_name = "obox/index.html"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        kwargs["applications"] = self.request.state.obox_catalog["apps"]
+        return cast(dict[str, Any], super().get_context_data(**kwargs))
 
 
 async def seed(sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -477,6 +486,7 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
     ) as sessions:
         await seed(sessions)
         app = FastAPI()
+        app.add_api_route("/", ChinookHome.as_view(), methods=["GET"], include_in_schema=False)
         auth = Auth(secure=False)
 
         async def principal(request: Request) -> Identity:
@@ -501,6 +511,8 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
         async def existing() -> dict[str, bool]:
             return {"existing": True}
 
+        config = ChinookConfig("tests")
+        config.ready()
         runtime = build_runtime(
             app,
             RuntimeConfig(
@@ -508,7 +520,7 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
                 principal_dependency=principal,
                 template_dirs=[FIXTURES / "chinook_templates"],
             ),
-            app_configs=[ChinookConfig("tests")],
+            app_configs=[config],
             features=[auth, Idempotency(), Analytics()],
         )
         router = APIRouter(include_in_schema=False)

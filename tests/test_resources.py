@@ -1,6 +1,6 @@
 import asyncio
 from decimal import Decimal
-from typing import Annotated, Any, ClassVar, Self
+from typing import Annotated, Any, Self
 
 import httpx
 import pytest
@@ -103,7 +103,7 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
         async with configured():
             app = authenticated_app()
             Obox(app).register(Items)
-            api_path = "/v0/admin/v01_form_items"
+            api_path = "/v0/admin/item"
             item_path = f"{api_path}/1"
             delete_path = item_path
             schema = app.openapi()
@@ -304,8 +304,9 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
     class Inventory(AppConfig):
         name = "tests"
         label = "tests"
-        views: ClassVar[list[Any]] = [ItemPages]
-        apis: ClassVar[list[Any]] = [ItemApi]
+
+        def ready(self) -> None:
+            self.register(Items, views=ItemPages, api=ItemApi)
 
     async def scenario() -> None:
         async with configured():

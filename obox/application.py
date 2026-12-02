@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, Unpack
 
 from fastapi import FastAPI
 
-from obox.api import ModelApi
 from obox.apps import apps
 from obox.conf import settings
-from obox.views.generic import ModelViewSet
+
+if TYPE_CHECKING:
+    from obox.apps import _ResourceOptions
+    from obox.resources import ModelResource
 
 T = TypeVar("T")
 
@@ -44,13 +46,8 @@ class Obox:
         app.router.lifespan_context = managed
 
     def register(
-        self,
-        target: type[Any],
-        *,
-        slug: str | None = None,
-        api: type[ModelApi[T]] | None = ModelApi,
-        views: type[ModelViewSet[T]] | None = ModelViewSet,
+        self, target: type[T] | type[ModelResource[T]], **options: Unpack[_ResourceOptions[T]]
     ) -> None:
         from obox.runtime.registration import mount_resource
 
-        mount_resource(self._runtime, target, slug=slug, api=api, views=views)
+        mount_resource(self._runtime, target, **options)

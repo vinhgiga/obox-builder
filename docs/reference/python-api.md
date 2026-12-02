@@ -16,19 +16,14 @@ registration signatures.
 | `from obox import forms` | Typed HTML forms, fields and widgets |
 | `from obox.db import atomic` | Async transaction boundary |
 
-`Obox.register(target, *, slug=None, api=True, views=True)`
-registers a mapped SQLAlchemy class or a `ModelResource` subclass. `api` accepts
-`True`, `False` or a `ModelApi` subclass. `views` accepts `True`, `False` or a
-`ModelViewSet` subclass. `AppConfig.register()` accepts the
-same arguments from `ready()` and prefixes URLs with the app's label. By
-default, HTML uses the model class name in lowercase kebab case, while REST
-uses the SQLAlchemy table name under `API_PREFIX`. `slug` overrides the route
-suffix; adapter `prefix` attributes can override it per surface.
-
-`AppConfig` also declares `views` and `apis` sequences containing `ModelResource`
-classes, `ModelViewSet`/`ModelApi` subclasses, or dotted paths. `components`,
-`routes`, `routers`, `requires`, `ui_prefix`, `view_prefix` and `api_prefix`
-configure the rest of the application.
+`Obox.register(target, *, slug=None, api=ModelApi, views=ModelViewSet)`
+registers a mapped SQLAlchemy class or a `ModelResource` subclass. Pass a subclass
+to customize an adapter, or `None` to disable it. `AppConfig.register()` accepts
+the same arguments from `ready()` and uses the app label as its service name.
+Both adapters default to the model class name in `snake_case`. Use `slug` to
+override the shared suffix. Hyphens in URL slugs become underscores in permission
+names. `components`, `routes`, `routers`, `ui_prefix` and `api_prefix` configure
+the rest of the application.
 
 `ModelResource` accepts a mapped `model`, optional Pydantic `write_schema`,
 `fields`, `readonly_fields`, `ordering`, `page_size`, `lookup_field` and
@@ -37,7 +32,7 @@ configure the rest of the application.
 `get_queryset()` for scoped reads and `can()` and `get_writable_fields()` for
 write policy. `prepare_write()` can supply trusted values after validation.
 
-`ModelViewSet` groups a `resource` with `slug`, `prefix` and custom
+`ModelViewSet` groups a `resource` with `slug` and custom
 `list_view`, `detail_view`, `create_view`, `update_view` and `delete_view` classes.
 `GridView` accepts `fields`, `page_size`, and `view`. Use `template_name` for
 a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldsets`.

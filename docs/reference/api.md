@@ -6,18 +6,19 @@ model or Resource with `obox.register()`, or mount a custom adapter with
 
 ## Generated routes
 
-`obox.register(Product)` uses the table name under `API_PREFIX`, which defaults
-to `/v0`. For a table named `product`, the collection is `/v0/product`. Set
-`slug` to choose another suffix.
+`obox.register(Product)` exposes `/v0/admin/product`. Registration in an app's
+`ready()` uses the app label in place of `admin`. Set `slug` to choose the
+suffix shared by REST and HTML.
 
-| Action | Method and path | Success | Model permission |
+| Action | Method and path | Success | Permission |
 | --- | --- | --- | --- |
-| `list` | `GET /v0/product` | 200 | `view` |
-| `list` (groups) | `GET /v0/product:groups` | 200 | `view` |
-| `retrieve` | `GET /v0/product/{id}` | 200 | `view` |
-| `create` | `POST /v0/product` | 201 | `add` |
-| `patch` | `PATCH /v0/product/{id}` | 200 | `change` |
-| `delete` | `DELETE /v0/product/{id}` | 204 | `delete` |
+| `list` | `GET /v0/admin/product` | 200 | `admin.product.list` |
+| `list` (groups) | `GET /v0/admin/product:groups` | 200 | `admin.product.list` |
+| `retrieve` | `GET /v0/admin/product/{id}` | 200 | `admin.product.read` |
+| `create` | `POST /v0/admin/product` | 201 | `admin.product.create` |
+| `put` | `PUT /v0/admin/product/{id}` | 200 | `admin.product.update` |
+| `patch` | `PATCH /v0/admin/product/{id}` | 200 | `admin.product.patch` |
+| `delete` | `DELETE /v0/admin/product/{id}` | 204 | `admin.product.delete` |
 
 Response objects and request body fields use camelCase. Set `write_schema` on
 the Resource to customize creation and patch validation. PATCH combines the

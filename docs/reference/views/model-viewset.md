@@ -1,11 +1,10 @@
 # `ModelViewSet`
 
 `ModelViewSet` binds one shared `ModelResource` to its HTML routes. Declare a
-`ModelViewSet` subclass in an installed app's `views` sequence.
+`ModelViewSet` subclass when you call `self.register()` in an app's `ready()`.
 
-Without a `slug` or `prefix` override, the HTML suffix comes from the model
-class name in lowercase kebab case, so `Product` uses `/product`. The REST
-suffix defaults to the SQLAlchemy table name.
+The shared HTML and REST suffix defaults to the model class name in
+`snake_case`, so `Product` uses `/product`.
 
 ```python
 from obox.apps import AppConfig
@@ -27,7 +26,9 @@ class ProductPages(ModelViewSet[Product]):
 
 class CatalogConfig(AppConfig):
     name = "catalog"
-    views = [ProductPages]
+
+    def ready(self) -> None:
+        self.register(Products, views=ProductPages, api=None)
 ```
 
 Here, `slug = "products"` explicitly chooses the plural suffix. Remove it to
@@ -39,7 +40,6 @@ use `/catalog/product` for the default `Product` route.
 | --- | --- | --- |
 | `resource` | required | `ModelResource` class whose query and write policy is shared by these routes. |
 | `slug` | `None` | URL suffix used for the registered model routes. |
-| `prefix` | `None` | Alternate URL suffix. If both `prefix` and `slug` are set, `prefix` takes precedence. |
 | `list_view` | `None` | Primary collection view. Defaults to the built-in `GridView`. |
 | `detail_view` | `None` | `DetailView` subclass for the record page. |
 | `create_view` | `None` | `CreateView` subclass for the create page. |
@@ -48,5 +48,5 @@ use `/catalog/product` for the default `Product` route.
 
 The Grid is at `/<prefix>`. The runtime applies the configured app and UI
 prefixes. For direct registration, use
-`obox.register(Products, views=ProductPages)`. Set `views=False` to publish
+`obox.register(Products, views=ProductPages)`. Set `views=None` to publish
 only REST.

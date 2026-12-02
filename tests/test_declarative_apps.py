@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 import httpx
 import pytest
@@ -20,14 +20,15 @@ from tests.test_auth_api import PASSWORD, issue, login
 from tests.test_forms_integration import Item, configured
 from tests.test_resources import Items, authenticated_app
 
-INVENTORY_API = "/v0/inventory/v01_form_items"
+INVENTORY_API = "/v0/inventory/item"
 
 
 class InventoryConfig(AppConfig):
     name = "tests"
     label = "inventory"
-    views: ClassVar[list[type[Items]]] = [Items]
-    apis: ClassVar[list[type[Items]]] = [Items]
+
+    def ready(self) -> None:
+        self.register(Items)
 
 
 class ItemViews(ModelViewSet[Item]):
@@ -82,8 +83,11 @@ def test_installed_app_exposes_shared_resource_views_and_api() -> None:
 def test_app_declarations_enable_each_surface_independently(html: bool) -> None:
     class Inventory(AppConfig):
         label = "inventory"
-        views: ClassVar[list[type[Items]]] = [Items] if html else []
-        apis: ClassVar[list[type[Items]]] = [] if html else [Items]
+
+        def ready(self) -> None:
+            self.register(
+                Items, views=ModelViewSet if html else None, api=None if html else ModelApi
+            )
 
     async def scenario() -> None:
         async with configured():
@@ -122,9 +126,10 @@ def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None
         label = "inventory"
         ui_prefix = "/manage/inventory"
         api_prefix = "/service/inventory"
-        views: ClassVar[list[type[StockViews]]] = [StockViews]
-        apis: ClassVar[list[type[ItemApi]]] = [ItemApi]
         routers: list[APIRouter] = [router]
+
+        def ready(self) -> None:
+            self.register(Items, views=StockViews, api=ItemApi)
 
     async def scenario() -> None:
         async with configured():
@@ -176,15 +181,23 @@ def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
     class Inventory(AppConfig):
         ui_prefix = "/inventory/html"
         api_prefix = "/inventory"
-        views: ClassVar[list[type[Items]]] = [Items]
-        apis: ClassVar[list[type[Items]]] = [Items]
         routers: list[APIRouter] = [router]
+
+        def ready(self) -> None:
+            self.register(Items)
+
+    class Shop(AppConfig):
+        label = "shop"
+
+        def ready(self) -> None:
+            self.register(Items)
 
     async def scenario() -> None:
         async with configured():
             settings.INSTALLED_APPS = [
                 "obox.contrib.auth.apps.AuthConfig",
                 Inventory("tests"),
+                Shop("obox"),
             ]
             settings.AUTH = {"api_tokens": True, "secure": False}
             app = FastAPI(openapi_url=None)
@@ -205,14 +218,15 @@ def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
                 transport = httpx.ASGITransport(app=app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                     await login(client)
-                    token = (await issue(client, ["tests.view_item", "admin.item.list"]))["token"]
+                    token = (await issue(client, ["tests.view_item", "tests.item.list"]))["token"]
                 async with httpx.AsyncClient(
                     transport=transport,
                     base_url="http://test",
                     headers={"authorization": f"Bearer {token}"},
                 ) as bearer:
-                    api_path = "/inventory/v01_form_items"
+                    api_path = "/inventory/item"
                     assert (await bearer.get(api_path)).status_code == 200
+                    assert (await bearer.get("/v0/shop/item")).status_code == 403
                     assert (await bearer.get("/inventory/status")).status_code == 200
                     assert (await bearer.get("/inventory/html/item")).status_code == 401
                     assert (await bearer.get("/inventory/raw")).status_code == 401
@@ -228,10 +242,10 @@ class ModelOnlyApi(ModelApi[Item]):
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
-        ({"views": [Items, ItemViews]}, "declared twice"),
-        ({"views": [GridView]}, "ModelResource or ModelViewSet"),
-        ({"apis": "tests.test_resources.Items"}, "declarations must be classes"),
-        ({"views": ["tests.test_resources.Unknown"]}, "declarations must be classes"),
+        ({"views": [Items, ItemViews]}, "AppConfig.register"),
+        ({"ready": lambda config: config.register(Items, views=GridView)}, "ModelViewSet subclass"),
+        ({"ready": lambda config: config.register("tests.test_resources.Items")}, "mapped model"),
+        ({"apis": [Items]}, "AppConfig.register"),
         ({"ui_prefix": "manage"}, "ui_prefix must be an absolute URL path"),
         ({"api_prefix": "/{app}"}, "api_prefix must be an absolute URL path"),
     ],

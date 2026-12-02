@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 import sys
 from decimal import Decimal
@@ -27,7 +28,7 @@ from tests.test_resources import Items
 ARCHIVE = "catalog.item.archive"
 SYNC = "catalog.item.sync"
 RUN_SYNC = "catalog.item.run_sync"
-ITEMS = "/v0/admin/v01_form_items"
+ITEMS = "/v0/admin/item"
 
 
 def resolve(request: Request) -> Principal:
@@ -427,6 +428,7 @@ async def run(ctx: Context, resource: ModelResource[int]) -> None:
     )
     result = subprocess.run([*command, str(source)], capture_output=True, text=True, check=False)  # noqa: S603
     assert result.returncode != 0
+    diagnostics = os.path.normcase(result.stdout)
     first_invalid_line = example.count("\n") + 1
     for line in range(first_invalid_line, first_invalid_line + 3):
-        assert f"{source}:{line}:" in result.stdout, result.stdout
+        assert os.path.normcase(f"{source}:{line}:") in diagnostics, result.stdout

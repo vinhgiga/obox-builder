@@ -8,16 +8,27 @@ from importlib import import_module
 from importlib.resources import files
 from importlib.util import find_spec
 from threading import RLock
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Generic, TypedDict, TypeVar, Unpack
 
 from obox.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 
 if TYPE_CHECKING:
     from fastapi import Request
 
+    from obox.api import ModelApi
+    from obox.resources import ModelResource
     from obox.runtime.config import RuntimeConfig
     from obox.runtime.context import Context
     from obox.runtime.runtime import _Runtime
+    from obox.views.generic import ModelViewSet
+
+T = TypeVar("T")
+
+
+class _ResourceOptions(TypedDict, Generic[T], total=False):
+    slug: str | None
+    api: type[ModelApi[T]] | None
+    views: type[ModelViewSet[T]] | None
 
 
 def validate_app_prefix(value: str | None, field: str) -> None:
@@ -44,6 +55,7 @@ class AppConfig:
         self.verbose_name = getattr(self, "verbose_name", self.label.replace("_", " ").title())
         self.models: dict[str, type[Any]] = {}
         self.apps: Apps
+        self._resource_declarations: list[tuple[type[Any], _ResourceOptions[Any]]] = []
         self._registered_resources: list[dict[str, str]] = []
 
     @classmethod
@@ -75,6 +87,14 @@ class AppConfig:
 
     def ready(self) -> None:
         pass
+
+    def register(
+        self, target: type[T] | type[ModelResource[T]], **options: Unpack[_ResourceOptions[T]]
+    ) -> None:
+        """Declare a resource for this app without mounting routes during setup."""
+        if getattr(self, "apps", None) is not None and self.apps.ready:
+            raise ImproperlyConfigured("Declare app resources before the app registry is ready.")
+        self._resource_declarations.append((target, options))
 
     def ui_path(self) -> str:
         ui_prefix = getattr(self, "ui_prefix", None)

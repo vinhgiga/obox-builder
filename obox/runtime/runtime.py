@@ -190,7 +190,7 @@ class _Runtime:
         self._features: dict[str, Any] = {}
         self._enforce_permissions = enforce_permissions
         self._public_routes: set[int] = set()
-        self._resources: dict[tuple[str | None, type[Any]], type[Any]] = {}
+        self._resources: dict[tuple[str, str], type[Any]] = {}
         self._resource_metadata: list[ResourceMetadata] = []
         self._apps: dict[str, AppConfig] = {}
         self._routes: dict[tuple[str, str], Route] = {}
@@ -235,11 +235,12 @@ class _Runtime:
             if factory is not None and (feature := factory()) is not None:
                 self.activate(feature)
         from obox.components.binding import bind_templates
-        from obox.runtime.registration import mount_resources
+        from obox.runtime.registration import mount_resource
 
         self.finish_apps()
         for config in self._apps.values():
-            mount_resources(self, config)
+            for target, options in config._resource_declarations:
+                mount_resource(self, target, app=config, **options)
         bind_templates(self)
         if any(config.routes or config._registered_resources for config in self._apps.values()):
             from obox.web.navigation import build_catalog
@@ -303,6 +304,8 @@ class _Runtime:
 
     def add_app(self, config: AppConfig) -> None:
         self.check_mutable()
+        if hasattr(config, "views") or hasattr(config, "apis"):
+            raise ImproperlyConfigured("Replace views and apis with AppConfig.register().")
         config = copy(config)
         config._registered_resources = []
         if (

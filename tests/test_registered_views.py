@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from datetime import UTC, date, datetime, time
-from typing import Any, ClassVar
+from typing import Any
 
 import httpx
 import pytest
@@ -39,7 +39,8 @@ class Actors:
 
 def install_views(viewset: type[ModelViewSet[Any]]) -> None:
     class TestConfig(AppConfig):
-        views: ClassVar[list[Any]] = [viewset]
+        def ready(self) -> None:
+            self.register(viewset.resource, views=viewset, api=None)
 
     settings.INSTALLED_APPS = [TestConfig("tests")]
 
@@ -142,7 +143,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                assert (await client.get("/v0/tests/v01_form_items")).status_code == 404
+                assert (await client.get("/v0/tests/item")).status_code == 404
                 page = await client.get("/tests/item/new")
                 assert page.status_code == 200
                 assert "Details" in page.text
@@ -218,7 +219,7 @@ def test_registered_api_separates_list_and_read_permissions() -> None:
             app = FastAPI(openapi_url=None)
             app.add_middleware(HeaderActors)
             Obox(app).register(ItemResource, views=None)
-            collection = f"/v0/admin/{Item.__tablename__}"
+            collection = "/v0/admin/item"
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(

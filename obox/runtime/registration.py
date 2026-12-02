@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import sqlalchemy as sa
@@ -21,38 +20,6 @@ if TYPE_CHECKING:
     from obox.runtime.runtime import _Runtime
 
 T = TypeVar("T")
-Adapter = TypeVar("Adapter", bound=ModelApi[Any] | ModelViewSet[Any])
-
-
-def mount_resources(runtime: _Runtime, app: AppConfig) -> None:
-    views = _bindings(getattr(app, "views", ()), ModelViewSet)
-    apis = _bindings(getattr(app, "apis", ()), ModelApi)
-    for resource in dict.fromkeys([*views, *apis]):
-        mount_resource(
-            runtime, resource, api=apis.get(resource), views=views.get(resource), app=app
-        )
-
-
-def _bindings(
-    declarations: Sequence[type[ModelResource[Any]] | type[Adapter]], default: type[Adapter]
-) -> dict[type[ModelResource[Any]], type[Adapter]]:
-    bindings: dict[type[ModelResource[Any]], type[Adapter]] = {}
-    for declaration in declarations:
-        resource: Any
-        if not isinstance(declaration, type):
-            raise ImproperlyConfigured("Resource declarations must be classes.")
-        if issubclass(declaration, ModelResource):
-            resource, adapter = declaration, default
-        elif issubclass(declaration, default):
-            resource, adapter = getattr(declaration, "resource", None), declaration
-        else:
-            raise ImproperlyConfigured(f"Declare a ModelResource or {default.__name__} subclass.")
-        if not isinstance(resource, type) or not issubclass(resource, ModelResource):
-            raise ImproperlyConfigured(f"{adapter.__name__} must declare a ModelResource class.")
-        if resource in bindings:
-            raise ImproperlyConfigured(f"{resource.__name__} is declared twice.")
-        bindings[resource] = adapter
-    return bindings
 
 
 def mount_resource(
@@ -68,31 +35,31 @@ def mount_resource(
     if api is None and views is None:
         raise ImproperlyConfigured("Choose at least one resource adapter.")
     target = _resource_class(target)
-    if api is not None and not issubclass(api, ModelApi):
+    if api is not None and (not isinstance(api, type) or not issubclass(api, ModelApi)):
         raise ImproperlyConfigured("Use a ModelApi subclass.")
-    if views is not None and not issubclass(views, ModelViewSet):
+    if views is not None and (not isinstance(views, type) or not issubclass(views, ModelViewSet)):
         raise ImproperlyConfigured("Use a ModelViewSet subclass.")
     resource = target()
     model = resource.model
     auth_model = getattr(getattr(runtime.auth, "backend", None), "user_model", None)
     if model is auth_model or model.__module__ == "obox.contrib.auth.models":
         raise ImproperlyConfigured("Authentication models use the dedicated account routes.")
-    identity = (app.label if app else None), model
-    if identity in runtime._resources:
-        raise ImproperlyConfigured(f"{model.__name__} is already registered.")
-
     slug = slug or getattr(views, "slug", None) or getattr(api, "slug", None)
     resource_slug = _slug(slug or _model_slug(model.__name__))
-    permission_prefix = f"admin.{resource_slug.replace('-', '_')}"
+    service = app.label if app else "admin"
+    resource_name = resource_slug.replace("-", "_")
+    identity = service, resource_name
+    permission_prefix = f"{service}.{resource_name}"
+    if identity in runtime._resources:
+        raise ImproperlyConfigured(f"Resource {permission_prefix!r} is already registered.")
     ui = api_router = None
     if views is not None:
         view_path = (app.ui_path() if app else "/admin") + "/" + resource_slug
         ui = views.build_router(view_path, resource, permission_prefix=permission_prefix)
     if api is not None:
-        api_slug = slug or resource.pk.table.name
         base = app.api_path(runtime.settings) if app else runtime.settings.api_prefix + "/admin"
         api_router = api().build_resource_router(
-            f"{base}/{_slug(api_slug)}", resource, permission_prefix=permission_prefix
+            f"{base}/{resource_slug}", resource, permission_prefix=permission_prefix
         )
 
     if ui is not None:
@@ -141,11 +108,11 @@ def _resource_class(target: type[Any]) -> type[ModelResource[Any]]:
 
 
 def _slug(name: str) -> str:
-    if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
-        raise ImproperlyConfigured("Use a resource slug containing letters, numbers, _ or -.")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
+        raise ImproperlyConfigured("Use a resource slug starting with a lowercase letter.")
     return name
 
 
 def _model_slug(name: str) -> str:
-    words = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1-\2", name)
-    return re.sub(r"([a-z0-9])([A-Z])", r"\1-\2", words).replace("_", "-").lower()
+    words = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", words).lower()

@@ -21,7 +21,6 @@ class ProductApi(ModelApi[Product]):
         return SyncResult(job_id=task.id)
 ```
 
-Enable the jobs app and register the `products.sync` task. Declare
-`ProductApi` in `AppConfig.apis` or pass it as `api=ProductApi` when
-registering `Products` with Obox. The permission `products.product.sync`
-is available to assign to roles.
+Enable the jobs app and register the `products.sync` task. Pass `api=ProductApi`
+when registering `Products`, either in `AppConfig.ready()` or directly on
+`Obox`. You can assign `products.product.sync` to roles.

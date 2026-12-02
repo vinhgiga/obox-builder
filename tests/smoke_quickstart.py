@@ -12,6 +12,9 @@ from tempfile import TemporaryDirectory
 
 import httpx
 
+PRODUCTS = "/products/product"
+API_PRODUCTS = f"/v0{PRODUCTS}"
+
 
 def run(project: Path, *args: str, env: dict[str, str] | None = None) -> None:
     subprocess.run(args, cwd=project, env=env, check=True)  # noqa: S603
@@ -20,7 +23,7 @@ def run(project: Path, *args: str, env: dict[str, str] | None = None) -> None:
 def check_http(url: str, password: str) -> None:
     with httpx.Client(base_url=url) as client:
         home = client.get("/")
-        collection = client.get("/admin/product")
+        collection = client.get(PRODUCTS)
         for response in (home, collection):
             assert response.status_code == 303, response.text
             assert response.headers["location"].startswith("/auth/login?")
@@ -37,11 +40,11 @@ def check_http(url: str, password: str) -> None:
         )
         assert session.status_code == 303, session.text
 
-        form = client.get("/admin/product/new")
+        form = client.get(f"{PRODUCTS}/new")
         assert form.status_code == 200
         masked = re.search(r'name="csrfmiddlewaretoken"\s+value="([^"]+)"', form.text)
         assert masked is not None
-        invalid = client.post("/admin/product/new", data={"csrfmiddlewaretoken": masked[1]})
+        invalid = client.post(f"{PRODUCTS}/new", data={"csrfmiddlewaretoken": masked[1]})
         assert invalid.status_code == 422, invalid.text
         stylesheet = re.search(r'href="([^"]+tabler\.min\.css)"', page.text)
         assert stylesheet is not None
@@ -51,21 +54,20 @@ def check_http(url: str, password: str) -> None:
 
         client.headers["X-CSRFToken"] = masked[1]
         client.cookies.set("lang_pref", "vi")
-        product = client.post("/v0/admin/product", json={"name": "Desk lamp", "price": "12.00"})
+        product = client.post(API_PRODUCTS, json={"name": "Desk lamp", "price": "12.00"})
         assert product.status_code == 201, product.text
         pk = product.json()["id"]
-        assert client.get(f"/admin/product/{pk}").headers["location"] == (
-            f"/admin/product/{pk}/edit"
-        )
-        assert client.get(f"/admin/product/{pk}/edit").status_code == 200
-        assert client.get(f"/admin/product/{pk}/delete").status_code == 200
-        assert client.get(f"/v0/admin/product/{pk}").json()["name"] == "Desk lamp"
+        detail = f"{PRODUCTS}/{pk}"
+        assert client.get(detail).headers["location"] == f"{detail}/edit"
+        assert client.get(f"{detail}/edit").status_code == 200
+        assert client.get(f"{detail}/delete").status_code == 200
+        assert client.get(f"{API_PRODUCTS}/{pk}").json()["name"] == "Desk lamp"
         assert client.get("/v0/products").status_code == 404
         assert client.get("/api/products").status_code == 404
         csrf = client.get("/v0/auth/csrf")
         csrf.raise_for_status()
         client.headers["X-CSRFToken"] = csrf.json()["csrfToken"]
-        assert client.delete(f"/v0/admin/product/{pk}").status_code == 204
+        assert client.delete(f"{API_PRODUCTS}/{pk}").status_code == 204
 
 
 def main() -> None:
@@ -82,16 +84,10 @@ def main() -> None:
         run(project, obox, "startapp", "products", "app/products")
         products = project / "app" / "products"
         (products / "models.py").write_text(model, encoding="utf-8")
-        for path, code in (
-            (
-                project / "settings.py",
-                '\nINSTALLED_APPS.append("app.products.apps.ProductsConfig")\n'
-                f"STATIC_ROOT = {str(root / 'static')!r}\n",
-            ),
-            (project / "main.py", "\n" + registration),
-        ):
-            with path.open("a", encoding="utf-8") as file:
-                file.write(code)
+        (products / "apps.py").write_text(registration, encoding="utf-8")
+        with (project / "settings.py").open("a", encoding="utf-8") as file:
+            file.write('\nINSTALLED_APPS.append("app.products.apps.ProductsConfig")\n')
+            file.write(f"STATIC_ROOT = {str(root / 'static')!r}\n")
         run(project, obox, "makemigrations", "products", "-m", "product")
         run(project, obox, "migrate")
         run(

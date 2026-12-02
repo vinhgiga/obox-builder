@@ -27,28 +27,33 @@ class Product(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
 ```
 
-In the generated `main.py`, import the model and add the registration after
-`Obox(app)`.
+In `app/products/apps.py`, register the model in `ready()`.
 
 ```python
-from app.products.models import Product
+from obox.apps import AppConfig
 
-obox.register(Product)
+
+class ProductsConfig(AppConfig):
+    name = "app.products"
+
+    def ready(self) -> None:
+        from .models import Product
+
+        self.register(Product)
 ```
 
 The registration exposes these HTML routes.
 
 | Path | Purpose |
 | --- | --- |
-| `/admin/product` | Browse products. |
-| `/admin/product/new` | Add a product. |
-| `/admin/product/{pk}` | Open the product's edit page. |
-| `/admin/product/{pk}/edit` | Edit a product. |
-| `/admin/product/{pk}/delete` | Confirm and submit deletion. |
+| `/products/product` | Browse products. |
+| `/products/product/new` | Add a product. |
+| `/products/product/{pk}` | Open the product's edit page. |
+| `/products/product/{pk}/edit` | Edit a product. |
+| `/products/product/{pk}/delete` | Confirm and submit deletion. |
 
-The REST collection is `/v0/admin/product`. To use app-prefixed URLs, declare a
-resource in `AppConfig.views` and `AppConfig.apis`. With the `products` app
-label, those routes are `/products/product` and `/v0/products/product`.
+The REST collection is `/v0/products/product`. Generated permissions use the
+same app label and resource name, for example `products.product.list`.
 
 Generate a model migration, review it, apply it and create an administrator.
 
@@ -65,5 +70,5 @@ models with the development database.
 For unattended setup, supply `OBOX_SUPERUSER_PASSWORD` in the environment and
 run `uv run obox createsuperuser --username admin --noinput`.
 
-Sign in at `/auth/login` and open `/admin/product`. See [ModelResource registration](features/register-resource.md)
+Sign in at `/auth/login` and open `/products/product`. See [ModelResource registration](features/register-resource.md)
 to add shared validation and [access control](../features/access-control.md) to assign model permissions.

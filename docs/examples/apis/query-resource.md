@@ -20,7 +20,7 @@ class ProductApi(ModelApi[Product]):
     actions = ["list", "retrieve"]
 
 
-obox.register(Products, api=ProductApi, views=False)
+obox.register(Products, api=ProductApi, views=None)
 ```
 
 The collection is `/v0/product` for a table named `product`. Append

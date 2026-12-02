@@ -808,8 +808,9 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
         class Prefixed(AppConfig):
             label = "records"
             ui_prefix = "/operations"
-            views = [RESOURCES[Artist]]
-            apis = [RESOURCES[Artist]]
+
+            def ready(self) -> None:
+                self.register(RESOURCES[Artist])
 
         host = FastAPI()
 
@@ -817,6 +818,8 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
         async def existing_route() -> dict[str, bool]:
             return {"ready": True}
 
+        config = Prefixed("tests")
+        config.ready()
         build_runtime(
             host,
             RuntimeConfig(
@@ -826,7 +829,7 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
                     id=1, is_authenticated=True, is_superuser=True
                 ),
             ),
-            app_configs=[Prefixed("tests")],
+            app_configs=[config],
         )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=host), base_url="http://test"
