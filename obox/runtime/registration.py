@@ -25,8 +25,8 @@ Adapter = TypeVar("Adapter", bound=ModelApi[Any] | ModelViewSet[Any])
 
 
 def mount_resources(runtime: _Runtime, app: AppConfig) -> None:
-    views = _bindings(app.views, ModelViewSet)
-    apis = _bindings(app.apis, ModelApi)
+    views = _bindings(getattr(app, "views", ()), ModelViewSet)
+    apis = _bindings(getattr(app, "apis", ()), ModelApi)
     for resource in dict.fromkeys([*views, *apis]):
         mount_resource(
             runtime, resource, api=apis.get(resource), views=views.get(resource), app=app
@@ -108,7 +108,10 @@ def mount_resource(
                 }
             )
     if api_router is not None:
-        runtime.include_router(api_router, app_api=app is not None and app.api_prefix is not None)
+        runtime.include_router(
+            api_router,
+            app_api=app is not None and getattr(app, "api_prefix", None) is not None,
+        )
         # Custom dependencies can further restrict listing outside the shared permission policy.
         if (
             api is not None

@@ -64,7 +64,7 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
                     "label": config.label,
                     "title": translate(request, config.verbose_name),
                     "url": localize(request, config.ui_path()),
-                    "tab_bar_color": config.tab_bar_color,
+                    "tab_bar_color": getattr(config, "tab_bar_color", "#f3f4f6"),
                     "entries": entries,
                 }
             )

@@ -8,24 +8,16 @@ from importlib import import_module
 from importlib.resources import files
 from importlib.util import find_spec
 from threading import RLock
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 from obox.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 
 if TYPE_CHECKING:
-    from fastapi import APIRouter, Request
-    from sqlalchemy import Table
+    from fastapi import Request
 
-    from obox.api import ModelApi
-    from obox.components.declarations import Component
-    from obox.resources import ModelResource
-    from obox.routes import Route
     from obox.runtime.config import RuntimeConfig
     from obox.runtime.context import Context
     from obox.runtime.runtime import _Runtime
-    from obox.views.generic import (
-        ModelViewSet,
-    )
 
 
 def validate_app_prefix(value: str | None, field: str) -> None:
@@ -36,18 +28,8 @@ def validate_app_prefix(value: str | None, field: str) -> None:
 
 
 class AppConfig:
-    migration_tables: ClassVar[Sequence[Table]] = []
-    views: ClassVar[Sequence[type[ModelResource[Any]] | type[ModelViewSet[Any]]]] = ()
-    apis: ClassVar[Sequence[type[ModelResource[Any]] | type[ModelApi[Any]]]] = ()
-    routers: Sequence[APIRouter] = ()
-    components: Sequence[type[Component] | Component] = ()
-    routes: Sequence[Route] = ()
-    tab_bar_color = "#f3f4f6"
-    ui_prefix: str | None = None
-    api_prefix: str | None = None
-
     name: str
-    path: str
+    routes: Sequence[Any] = ()
 
     def __init__(self, app_name: str) -> None:
         self.name = app_name
@@ -95,13 +77,15 @@ class AppConfig:
         pass
 
     def ui_path(self) -> str:
-        validate_app_prefix(self.ui_prefix, "ui_prefix")
-        return self.ui_prefix or f"/{self.label}"
+        ui_prefix = getattr(self, "ui_prefix", None)
+        validate_app_prefix(ui_prefix, "ui_prefix")
+        return ui_prefix or f"/{self.label}"
 
     def api_path(self, settings: RuntimeConfig) -> str:
+        api_prefix = getattr(self, "api_prefix", None)
         return (
-            self.api_prefix
-            if self.api_prefix is not None
+            api_prefix
+            if api_prefix is not None
             else f"{settings.api_prefix}/{self.label}"
         )
 

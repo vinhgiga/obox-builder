@@ -311,11 +311,12 @@ class _Runtime:
             or config.label in LANGUAGES
         ):
             raise ImproperlyConfigured("Application labels must be lowercase identifiers.")
-        if not re.fullmatch(r"#[\da-fA-F]{6}", config.tab_bar_color):
+        tab_bar_color = getattr(config, "tab_bar_color", "#f3f4f6")
+        if not re.fullmatch(r"#[\da-fA-F]{6}", tab_bar_color):
             raise ImproperlyConfigured("AppConfig.tab_bar_color must be a six-digit hex color.")
-        if any(not isinstance(router, APIRouter) for router in config.routers):
+        if any(not isinstance(router, APIRouter) for router in getattr(config, "routers", ())):
             raise ImproperlyConfigured("AppConfig.routers must contain APIRouter instances.")
-        validate_app_prefix(config.api_prefix, "api_prefix")
+        validate_app_prefix(getattr(config, "api_prefix", None), "api_prefix")
         if config.label in self._apps or any(c.name == config.name for c in self._apps.values()):
             raise ImproperlyConfigured(f"Application {config.label!r} is already installed.")
         self._apps[config.label] = config
@@ -339,7 +340,10 @@ class _Runtime:
             raise ImproperlyConfigured("Application UI prefixes must not overlap.")
         self.templates = create_templates(self.settings, tuple(self._apps.values()))
         for config in self._apps.values():
-            for declaration in config.components:
+            components = getattr(config, "components", ())
+            routers = getattr(config, "routers", ())
+            api_prefix = getattr(config, "api_prefix", None)
+            for declaration in components:
                 service = ComponentService.bind(self, declaration, app_label=config.label)
                 key = config.label, service.name
                 if key in self._components:
@@ -347,16 +351,16 @@ class _Runtime:
                         "Component names must be unique within an application."
                     )
                 self._components[key] = service
-            if config.components:
+            if components:
                 self.include_router(
                     build_component_api(self, config.label),
                     permission=f"{config.label}.components.access",
                 )
-            for router in config.routers:
+            for router in routers:
                 self.include_router(
                     router,
                     prefix=config.api_path(self.settings),
-                    app_api=config.api_prefix is not None,
+                    app_api=api_prefix is not None,
                 )
             if config.has_directory("static"):
                 route = Mount(

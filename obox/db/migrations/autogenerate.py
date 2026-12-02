@@ -32,7 +32,7 @@ from obox.db.migrations.graph import MigrationHistory
 
 
 def _model_tables(app: AppConfig) -> Iterator[sa.Table]:
-    yield from app.migration_tables
+    yield from getattr(app, "migration_tables", ())
     for model in app.models.values():
         mapper = sa.inspect(model, raiseerr=False)
         if isinstance(mapper, Mapper) and isinstance(mapper.local_table, sa.Table):
