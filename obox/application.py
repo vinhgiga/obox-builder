@@ -17,7 +17,7 @@ T = TypeVar("T")
 
 
 class Obox:
-    def __init__(self, app: FastAPI) -> None:
+    def __init__(self, app: FastAPI, *, docs_permission: str = "site.view_api_docs") -> None:
         from obox.db.engine import close_engines
         from obox.runtime.config import RuntimeConfig
         from obox.runtime.runtime import _Runtime
@@ -29,6 +29,7 @@ class Obox:
             settings=RuntimeConfig.from_settings(),
             app_configs=apps.get_app_configs(),
             enforce_permissions=True,
+            docs_permission=docs_permission,
         )
         lifespan = app.router.lifespan_context
 

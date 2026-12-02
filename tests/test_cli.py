@@ -235,7 +235,8 @@ async def run():
             assert home.headers["location"].startswith("/auth/login")
             assert (await client.get("/admin/")).status_code == 404
             assert (await client.get("/auth/login", follow_redirects=True)).status_code == 200
-            assert (await client.get("/openapi.json")).status_code == 404
+            assert (await client.get("/docs")).status_code == 303
+            assert (await client.get("/openapi.json")).status_code == 401
 asyncio.run(run())
 """
     result = subprocess.run(  # noqa: S603 - generated project in isolated test directory

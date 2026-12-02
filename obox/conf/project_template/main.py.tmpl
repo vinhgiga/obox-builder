@@ -6,7 +6,11 @@ from obox.conf import settings
 from obox.views import HomeView
 
 os.environ.setdefault("OBOX_SETTINGS_MODULE", "settings")
-app = FastAPI(title=settings.PROJECT_NAME, debug=settings.DEBUG, openapi_url=None)
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    debug=settings.DEBUG,
+    openapi_url="/openapi.json" if settings.DEBUG else None,
+)
 
 
 frontend = settings.BASE_DIR / "dist"

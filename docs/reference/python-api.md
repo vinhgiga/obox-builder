@@ -51,6 +51,10 @@ a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldset
 declare components at their use site with `{{ component("package.module.Class") }}`.
 The supported literal options are `key`, `title`, and `filters`.
 
+`Obox(app)` protects FastAPI's generated `/docs`, `/redoc`, and `/openapi.json`
+routes with `site.view_api_docs`. Set `docs_permission` to use another named
+permission. The scaffold enables docs while `DEBUG` is on.
+
 Use `Depends(permission_required("app.action_model", html=True))` on HTML
 routes and omit `html=True` for REST routes. The dependency checks the named
 permission and handles CSRF on unsafe cookie-authenticated requests.

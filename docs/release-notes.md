@@ -17,8 +17,10 @@ HTML and native FastAPI REST routes.
    Declare `write_schema` once for both create and PATCH.
 4. Replace staff checks with operation permissions assigned through roles.
    The current superuser flag supplies administrator access.
-5. Construct FastAPI with `openapi_url=None`. To publish the schema, add a
-   route serving `app.openapi()` with a named permission.
+5. The project scaffold serves `/docs`, `/redoc`, and `/openapi.json` only while
+   `DEBUG` is enabled. Obox protects FastAPI's generated docs routes with
+   `site.view_api_docs` by default; pass `docs_permission=` to `Obox` to choose
+   another permission. Set `DEBUG = False` in production to disable them.
 
 ### Forms, Grid and REST
 

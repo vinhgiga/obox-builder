@@ -20,6 +20,7 @@ from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.routing import BaseRoute, Match, Mount
+from starlette.routing import Route as StarletteRoute
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -44,6 +45,7 @@ from obox.web.dependencies import (
     _RoutePermission,
     api_context_dependency,
     iter_api_contexts,
+    permission_required,
     request_context,
 )
 from obox.web.i18n import LANGUAGES, LanguageMiddleware
@@ -55,6 +57,39 @@ logger = logging.getLogger(__name__)
 
 async def _mark_app_api(request: Request) -> None:
     request.state.obox_app_api = True
+
+
+def _secure_fastapi_docs(app: FastAPI, permission: str) -> None:
+    route_permissions: dict[tuple[str, str], bool] = {}
+    if app.openapi_url:
+        route_permissions[app.openapi_url, "openapi"] = False
+        if app.docs_url:
+            route_permissions[app.docs_url, "swagger_ui_html"] = True
+            if app.swagger_ui_oauth2_redirect_url:
+                route_permissions[app.swagger_ui_oauth2_redirect_url, "swagger_ui_redirect"] = (
+                    True
+                )
+        if app.redoc_url:
+            route_permissions[app.redoc_url, "redoc_html"] = True
+
+    routes = [
+        (index, route, route_permissions[route.path, route.name])
+        for index, route in enumerate(app.router.routes)
+        if isinstance(route, StarletteRoute)
+        and (route.path, route.name) in route_permissions
+    ]
+    for index, route, html in reversed(routes):
+        app.router.routes.pop(index)
+        app.add_api_route(
+            route.path,
+            route.endpoint,
+            methods=sorted(route.methods or {"GET"}),
+            name=route.name,
+            include_in_schema=False,
+            dependencies=[Depends(permission_required(permission, html=html))],
+        )
+        protected_route = app.router.routes.pop()
+        app.router.routes.insert(index, protected_route)
 
 
 class _RouteAuditMiddleware:
@@ -79,6 +114,7 @@ class _Runtime:
         app_configs: Sequence[AppConfig] = (),
         features: Sequence[Any] = (),
         enforce_permissions: bool = False,
+        docs_permission: str = "site.view_api_docs",
     ) -> None:
         from obox.web.identity import get_principal
 
@@ -86,6 +122,8 @@ class _Runtime:
             raise ImproperlyConfigured("_Runtime is already installed on this application.")
         if app.middleware_stack is not None:
             raise ImproperlyConfigured("Install _Runtime before the application starts.")
+        if enforce_permissions:
+            _secure_fastapi_docs(app, docs_permission)
         self.app = app
         self.settings = settings if settings is not None else RuntimeConfig.from_settings()
 
