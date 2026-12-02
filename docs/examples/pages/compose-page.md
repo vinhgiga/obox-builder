@@ -1,11 +1,17 @@
-# Route a template with components
+# Route a view with components
 
-Declare HTML routes on the app config. The route selects a template and carries
-its title, permission, and menu behavior.
+Declare the page template and title on its view. The route binds the view to a
+path and carries its permission and menu behavior.
 
 ```python
 from obox.apps import AppConfig
 from obox.routes import Route
+from obox.views.generic import TemplateView
+
+
+class RevenueView(TemplateView):
+    template_name = "sales/revenue.html"
+    title = "Revenue"
 
 
 class SalesConfig(AppConfig):
@@ -13,10 +19,9 @@ class SalesConfig(AppConfig):
     ui_prefix = "/workspace/sales"
     routes = [
         Route(
-            "/revenue",
-            "sales/revenue.html",
-            title="Revenue",
+            path="/revenue",
             permission="sales.view_sale",
+            view=RevenueView,
         ),
     ]
 ```

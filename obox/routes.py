@@ -1,8 +1,7 @@
-"""Immutable declarations for HTML routes backed by templates."""
+"""Immutable declarations for HTML routes backed by class-based views."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -16,15 +15,11 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Route:
     path: str
-    template: str
-    title: str | None = None
+    view: type[TemplateView]
     permission: str | None = None
     menu: bool = True
-    components: Sequence[str] = ()
-    view: type[TemplateView] | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "components", tuple(self.components))
         if (
             not isinstance(self.path, str)
             or not self.path.startswith("/")
@@ -33,23 +28,14 @@ class Route:
             or any(part in {"", ".", ".."} for part in self.path[1:].split("/"))
         ):
             raise ImproperlyConfigured("Route paths must be static absolute URL paths.")
-        if (
-            not isinstance(self.template, str)
-            or not self.template.strip()
-            or self.template.startswith("/")
-            or "\\" in self.template
-            or ".." in self.template.split("/")
-        ):
-            raise ImproperlyConfigured("Routes require a logical template name.")
         if self.permission is not None and (
             not isinstance(self.permission, str) or not valid_permission(self.permission)
         ):
             raise ImproperlyConfigured("Route permissions require a qualified permission name.")
-        if self.view is not None:
-            from obox.views.generic import TemplateView
+        from obox.views.generic import TemplateView
 
-            if not isinstance(self.view, type) or not issubclass(self.view, TemplateView):
-                raise ImproperlyConfigured("Route views must inherit TemplateView.")
+        if not isinstance(self.view, type) or not issubclass(self.view, TemplateView):
+            raise ImproperlyConfigured("Route views must inherit TemplateView.")
 
     @property
     def name(self) -> str:

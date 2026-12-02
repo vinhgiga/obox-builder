@@ -1,4 +1,4 @@
-"""Mount template pages and their explicitly declared components."""
+"""Mount view pages and their explicitly declared components."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from fastapi.routing import iter_route_contexts
 from obox.components.ui import build_component_ui
 from obox.core.exceptions import ImproperlyConfigured
 from obox.routes import Route
-from obox.views.generic import TemplateView
 from obox.web.dependencies import permission_required
 
 if TYPE_CHECKING:
@@ -30,13 +29,10 @@ def bind_templates(runtime: _Runtime) -> None:
             if key in runtime._routes:
                 raise ImproperlyConfigured(f"Route {label}.{name} is already registered.")
             permission = declaration.permission
-            page = replace(
-                declaration,
-                path=config.ui_path() + declaration.path,
-                title=declaration.title or name.replace("_", " ").title(),
-            )
+            page = replace(declaration, path=config.ui_path() + declaration.path)
+            view = page.view
             components = []
-            for component in dict.fromkeys(page.components):
+            for component in dict.fromkeys(view.component_names):
                 service = runtime.components.get((label, component))
                 if service is None:
                     raise ImproperlyConfigured(
@@ -46,15 +42,11 @@ def bind_templates(runtime: _Runtime) -> None:
                 used[component] = service
             runtime._routes[key] = page
             route_name = page.route_name(label)
-            (page.view or TemplateView).as_route(
+            view.as_route(
                 router,
                 page.path,
                 name=route_name,
-                initkwargs={
-                    "template_name": page.template,
-                    "title": page.title,
-                    "components": components,
-                },
+                initkwargs={"components": components},
                 dependencies=[Depends(permission_required(permission, html=True))]
                 if permission
                 else [],

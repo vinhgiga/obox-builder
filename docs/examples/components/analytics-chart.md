@@ -7,6 +7,7 @@ the route's template.
 from obox.apps import AppConfig
 from obox.contrib.analytics import Bar, Sum
 from obox.routes import Route
+from obox.views.generic import TemplateView
 
 from app.sales.models import Sale
 
@@ -21,14 +22,18 @@ class RevenueByRegion(Bar):
     order = "-y"
 
 
+class RevenueView(TemplateView):
+    template_name = "sales/revenue.html"
+    title = "Revenue"
+
+
 class SalesConfig(AppConfig):
     name = "app.sales"
     routes = [
         Route(
-            "/revenue",
-            "sales/revenue.html",
-            title="Revenue",
+            path="/revenue",
             permission="sales.view_sale",
+            view=RevenueView,
         ),
     ]
 ```

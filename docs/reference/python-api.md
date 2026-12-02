@@ -9,7 +9,7 @@ registration signatures.
 | --- | --- |
 | `from obox import Obox, ModelResource, permission_required, setup` | FastAPI adapter, shared CRUD, route authorization and app loading |
 | `from obox.apps import AppConfig` | Installed app configuration and declarative registration |
-| `from obox.routes import Route` | HTML route declarations that select templates and permissions |
+| `from obox.routes import Route` | HTML route declarations that bind views and permissions |
 | `from obox.components import Component` | Reusable component declarations |
 | `from obox.views.generic import ModelViewSet, GridView, ViewConfig, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
 | `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, route, api_context` | Native FastAPI REST adapter, authorization and schemas |
@@ -46,10 +46,11 @@ a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldset
 `dependencies`, `default_limit` and `max_limit`. Call
 `ProductApi.as_router("/v0/product")` to mount a custom adapter.
 
-`AppConfig.routes` maps static paths to templates. A route may set `title`,
-`permission`, `menu`, and a custom `TemplateView` subclass in `view`. Templates
-declare components at their use site with `{{ component("package.module.Class") }}`.
-The supported literal options are `key`, `title`, and `filters`.
+`AppConfig.routes` maps static paths to `TemplateView` subclasses. Set the view's
+`template_name`, `title`, and `component_names` on the class. Routes may set
+`permission` and `menu`. Templates declare components at their use site with
+`{{ component("package.module.Class") }}`. The supported literal options are
+`key`, `title`, and `filters`.
 
 `Obox(app)` protects FastAPI's generated `/docs`, `/redoc`, and `/openapi.json`
 routes with `site.view_api_docs`. Set `docs_permission` to use another named

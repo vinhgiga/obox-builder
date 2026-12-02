@@ -231,6 +231,7 @@ class TemplateResponseMixin(View):
 
 class TemplateView(TemplateResponseMixin):
     title: str | None = None
+    component_names: Sequence[str] = ()
     components: Sequence[ComponentService] = ()
 
     async def get(self, request: Request, **kwargs: Any) -> Response:

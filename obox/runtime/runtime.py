@@ -283,7 +283,11 @@ class _Runtime:
             if route.permission is not None:
                 result.setdefault(
                     route.permission,
-                    Permission(route.permission, route.title or route.name, "page"),
+                    Permission(
+                        route.permission,
+                        getattr(route.view, "title", None) or route.name,
+                        "page",
+                    ),
                 )
         for service in self._components.values():
             declaration = service.definition
@@ -517,7 +521,11 @@ class _Runtime:
         else:
             check_route_conflicts(iter_route_contexts(self.app.routes), generated_only=True)
 
-        names = {route.template for route in self._routes.values()}
+        names = {
+            name
+            for route in self._routes.values()
+            if isinstance((name := getattr(route.view, "template_name", None)), str)
+        }
         names.update(name for service in self._components.values() if (name := service.template))
         for name in sorted(names):
             try:
