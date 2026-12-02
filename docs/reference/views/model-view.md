@@ -1,14 +1,15 @@
-# `ModelViewSet`
+# `ModelView`
 
-`ModelViewSet` binds one shared `ModelResource` to its HTML routes. Declare a
-`ModelViewSet` subclass when you call `self.register()` in an app's `ready()`.
+`ModelView` binds one shared `ModelResource` to its HTML routes. Register the
+`ModelView` subclass to apply its resource, URL slug, and custom view classes.
+Registration also creates the resource's default REST routes.
 
 The shared HTML and REST suffix defaults to the model class name in
 `snake_case`, so `Product` uses `/product`.
 
 ```python
 from obox.apps import AppConfig
-from obox.views.generic import GridView, ModelViewSet
+from obox.views.generic import GridView, ModelView
 
 from .models import Product
 from .resources import Products
@@ -18,7 +19,7 @@ class ProductGrid(GridView[Product]):
     fields = ["name", "price"]
 
 
-class ProductPages(ModelViewSet[Product]):
+class ProductPages(ModelView[Product]):
     resource = Products
     slug = "products"
     list_view = ProductGrid
@@ -28,11 +29,12 @@ class CatalogConfig(AppConfig):
     name = "catalog"
 
     def ready(self) -> None:
-        self.register(Products, views=ProductPages, api=None)
+        self.register(ProductPages)
 ```
 
-Here, `slug = "products"` explicitly chooses the plural suffix. Remove it to
-use `/catalog/product` for the default `Product` route.
+Here, `slug = "products"` explicitly chooses `/catalog/products` and
+`/v0/catalog/products`. Remove it to use `/catalog/product` and
+`/v0/catalog/product` for the default `Product` route.
 
 ## Attributes
 
@@ -47,6 +49,5 @@ use `/catalog/product` for the default `Product` route.
 | `delete_view` | `None` | `DeleteView` subclass for the delete page. |
 
 The Grid is at `/<prefix>`. The runtime applies the configured app and UI
-prefixes. For direct registration, use
-`obox.register(Products, views=ProductPages)`. Set `views=None` to publish
-only REST.
+prefixes. For direct registration, use `obox.register(ProductPages)`. Register
+the `ModelResource` directly when the default HTML views are sufficient.

@@ -8,27 +8,20 @@ from importlib import import_module
 from importlib.resources import files
 from importlib.util import find_spec
 from threading import RLock
-from typing import TYPE_CHECKING, Any, Generic, TypedDict, TypeVar, Unpack
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from obox.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 
 if TYPE_CHECKING:
     from fastapi import Request
 
-    from obox.api import ModelApi
     from obox.resources import ModelResource
     from obox.runtime.config import RuntimeConfig
     from obox.runtime.context import Context
     from obox.runtime.runtime import _Runtime
-    from obox.views.generic import ModelViewSet
+    from obox.views.generic import ModelView
 
 T = TypeVar("T")
-
-
-class _ResourceOptions(TypedDict, Generic[T], total=False):
-    slug: str | None
-    api: type[ModelApi[T]] | None
-    views: type[ModelViewSet[T]] | None
 
 
 def validate_app_prefix(value: str | None, field: str) -> None:
@@ -55,7 +48,7 @@ class AppConfig:
         self.verbose_name = getattr(self, "verbose_name", self.label.replace("_", " ").title())
         self.models: dict[str, type[Any]] = {}
         self.apps: Apps
-        self._resource_declarations: list[tuple[type[Any], _ResourceOptions[Any]]] = []
+        self._resource_declarations: list[tuple[type[Any], str | None]] = []
         self._registered_resources: list[dict[str, str]] = []
 
     @classmethod
@@ -89,12 +82,15 @@ class AppConfig:
         pass
 
     def register(
-        self, target: type[T] | type[ModelResource[T]], **options: Unpack[_ResourceOptions[T]]
+        self,
+        target: type[ModelResource[T]] | type[ModelView[T]],
+        *,
+        slug: str | None = None,
     ) -> None:
         """Declare a resource for this app without mounting routes during setup."""
         if getattr(self, "apps", None) is not None and self.apps.ready:
             raise ImproperlyConfigured("Declare app resources before the app registry is ready.")
-        self._resource_declarations.append((target, options))
+        self._resource_declarations.append((target, slug))
 
     def ui_path(self) -> str:
         ui_prefix = getattr(self, "ui_prefix", None)
@@ -103,11 +99,7 @@ class AppConfig:
 
     def api_path(self, settings: RuntimeConfig) -> str:
         api_prefix = getattr(self, "api_prefix", None)
-        return (
-            api_prefix
-            if api_prefix is not None
-            else f"{settings.api_prefix}/{self.label}"
-        )
+        return api_prefix if api_prefix is not None else f"{settings.api_prefix}/{self.label}"
 
     def has_directory(self, directory: str) -> bool:
         return files(self.name).joinpath(directory).is_dir()

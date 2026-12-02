@@ -5,16 +5,17 @@ HTML and native FastAPI REST routes.
 
 ## Migration
 
-1. Generate packages with `obox startapp`. Use `obox.register(Model)` for the
-   default admin routes or declare resources on `AppConfig` for app-prefixed
-   routes. Attach custom views and routers to FastAPI with a named permission.
+1. Generate packages with `obox startapp`. Declare a `ModelResource` and call
+   `obox.register(Resource)` for the default admin routes, or use
+   `AppConfig.register()` for app-prefixed routes. Attach custom routes to
+   FastAPI with a named permission.
 2. Put shared validation, field selection and visibility on a `ModelResource`.
-   Replace `AppConfig.views` and `AppConfig.apis` with one
-   `self.register(Resource, views=ProductPages, api=ProductApi)` call in `ready()`.
-3. Choose a surface using `views=None` or `api=None`. Both adapters use the
-   same slug, defaulting to the model class name in `snake_case`. A `Product`
-   registered directly uses `/admin/product` and `/v0/admin/product`.
-   Declare `write_schema` once for both create and PATCH.
+   Register either the resource or a `ModelView` that binds custom HTML views
+   with `self.register(Resource)` or `self.register(ProductPages)` in `ready()`.
+3. Registration exposes both surfaces with the same slug, defaulting to the
+   model class name in `snake_case`. A `ProductResource` registered directly
+   uses `/admin/product` and `/v0/admin/product`. Declare `write_schema` once
+   for both create and PATCH.
 4. Assign generated CRUD permissions through roles using `service.resource.action`.
    Installed apps use their label, for example `shop.product.list`. Direct
    registration uses `admin`. Review existing role grants and token scopes as

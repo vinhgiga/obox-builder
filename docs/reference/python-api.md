@@ -11,19 +11,19 @@ registration signatures.
 | `from obox.apps import AppConfig` | Installed app configuration and declarative registration |
 | `from obox.routes import Route` | HTML route declarations that bind views and permissions |
 | `from obox.components import Component` | Reusable component declarations |
-| `from obox.views.generic import ModelViewSet, GridView, ViewConfig, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
+| `from obox.views.generic import ModelView, GridView, ViewConfig, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
 | `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, route, api_context` | Native FastAPI REST adapter, authorization and schemas |
 | `from obox import forms` | Typed HTML forms, fields and widgets |
 | `from obox.db import atomic` | Async transaction boundary |
 
-`Obox.register(target, *, slug=None, api=ModelApi, views=ModelViewSet)`
-registers a mapped SQLAlchemy class or a `ModelResource` subclass. Pass a subclass
-to customize an adapter, or `None` to disable it. `AppConfig.register()` accepts
-the same arguments from `ready()` and uses the app label as its service name.
-Both adapters default to the model class name in `snake_case`. Use `slug` to
-override the shared suffix. Hyphens in URL slugs become underscores in permission
-names. `components`, `routes`, `routers`, `ui_prefix` and `api_prefix` configure
-the rest of the application.
+`Obox.register(target, *, slug=None)` accepts a `ModelResource` subclass or a
+`ModelView` subclass. A `ModelView` declares its resource, optional `slug`, and
+custom HTML views. Both default adapters are registered together; `slug`
+overrides the shared suffix. `AppConfig.register()` accepts the same target and
+optional slug from `ready()` and uses the app label as its service name. The
+suffix defaults to the model class name in `snake_case`. Hyphens in URL slugs
+become underscores in permission names. `components`, `routes`, `routers`,
+`ui_prefix` and `api_prefix` configure the rest of the application.
 
 `ModelResource` accepts a mapped `model`, optional Pydantic `write_schema`,
 `fields`, `readonly_fields`, `ordering`, `page_size`, `lookup_field` and
@@ -32,12 +32,12 @@ the rest of the application.
 `get_queryset()` for scoped reads and `can()` and `get_writable_fields()` for
 write policy. `prepare_write()` can supply trusted values after validation.
 
-`ModelViewSet` groups a `resource` with `slug` and custom
-`list_view`, `detail_view`, `create_view`, `update_view` and `delete_view` classes.
+`ModelView` groups a `resource` with `slug` and custom `list_view`,
+`detail_view`, `create_view`, `update_view` and `delete_view` classes.
 `GridView` accepts `fields`, `page_size`, and `view`. Use `template_name` for
 a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldsets`.
 
-`ModelApi` accepts `resource`, `prefix`, `slug`, `actions`, `permissions`,
+`ModelApi` accepts `resource`, `prefix`, `actions`, `permissions`,
 `dependencies`, `default_limit` and `max_limit`. Call
 `ProductApi.as_router("/v0/product")` to mount a custom adapter.
 

@@ -16,22 +16,27 @@ uv run obox startapp products app/products
 ```
 
 ```python
+from obox import ModelResource
 from app.products.models import Product
 
-obox.register(Product)
+
+class ProductResource(ModelResource[Product]):
+    model = Product
+
+
+obox.register(ProductResource)
 ```
 
 The generated `main.py` already creates `app` and `obox`. Define `Product` in
 the scaffolded app, add its `AppConfig` to `INSTALLED_APPS`, and follow the
-quickstart to generate the model migration and create an administrator. A
-`Product` mapped to the `product` table is available at `/admin/product` and
-`/v0/admin/product`.
+quickstart to generate the model migration and create an administrator. This
+resource is available at `/admin/product` and `/v0/admin/product`.
 
-Use `views=None` for REST only or `api=None` for HTML only. Use
-`AppConfig.views` and `AppConfig.apis` for app-prefixed routes. Declare a `ModelResource` to share
-field selection, validation and access rules between both surfaces. Customize
-generated HTML with `GridView`, `DetailView`, `CreateView`, `UpdateView` and
-`DeleteView` subclasses, and REST with a `ModelApi` subclass.
+Use `AppConfig.register()` for app-prefixed routes. Declare a `ModelResource`
+to share field selection, validation and access rules between both surfaces.
+Register a `ModelView` subclass to customize HTML with `GridView`, `DetailView`,
+`CreateView`, `UpdateView` and `DeleteView` subclasses. Mount a custom
+`ModelApi` router directly on FastAPI.
 
 Native FastAPI routes declare a permission with `Depends(permission_required(...))`.
 Administrators assign permissions through roles. Keep the ASGI lifespan enabled

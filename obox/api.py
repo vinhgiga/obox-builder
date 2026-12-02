@@ -220,7 +220,6 @@ class ModelApi(Generic[ModelT]):
     """Declare CRUD and custom routes for a ModelResource."""
 
     prefix: str
-    slug: str | None = None
     resource: type[ModelResource[ModelT]]
     actions: Collection[RouterMethod] | None = None
     permissions: Mapping[RouterMethod, PermissionPolicy] = MappingProxyType({})

@@ -6,7 +6,7 @@ presentation. A view filter is a display default that the user can clear.
 ```python
 from obox import ModelResource
 from obox.db.filters import FilterGroup, FilterTerm
-from obox.views.generic import GridView, ModelViewSet, ViewConfig
+from obox.views.generic import GridView, ModelView, ViewConfig
 
 from .models import Product
 
@@ -26,12 +26,12 @@ class ProductGrid(GridView[Product]):
     )
 
 
-class ProductPages(ModelViewSet[Product]):
+class ProductPages(ModelView[Product]):
     resource = Products
     list_view = ProductGrid
 
 
-obox.register(Products, views=ProductPages)
+obox.register(ProductPages)
 ```
 
 Use `?filter=&ordering=name` to clear the default filter and sort by name.

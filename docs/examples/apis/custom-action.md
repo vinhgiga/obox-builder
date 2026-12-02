@@ -21,6 +21,7 @@ class ProductApi(ModelApi[Product]):
         return SyncResult(job_id=task.id)
 ```
 
-Enable the jobs app and register the `products.sync` task. Pass `api=ProductApi`
-when registering `Products`, either in `AppConfig.ready()` or directly on
-`Obox`. You can assign `products.product.sync` to roles.
+Enable the jobs app and register the `products.sync` task. Mount the custom
+router with `app.include_router(ProductApi.as_router("/v0/admin/product"))`.
+You can assign `products.product.sync` to roles. Keep it at a separate prefix
+from any automatically registered resource routes.

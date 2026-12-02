@@ -68,7 +68,7 @@ async def runtime(path: Path, *, admin: bool = False) -> AsyncIterator[Any]:
             features=[history],
         )
         if admin:
-            mount_resource(app, resource_for(Entry), api=None)
+            mount_resource(app, resource_for(Entry))
         async with (
             app.app.router.lifespan_context(app.app),
             httpx.AsyncClient(

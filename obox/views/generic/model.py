@@ -25,7 +25,7 @@ class _EditRedirectView(SingleObjectMixin[ModelT]):
         )
 
 
-class ModelViewSet(Generic[ModelT]):
+class ModelView(Generic[ModelT]):
     resource: type[ModelResource[ModelT]]
     slug: str | None = None
     list_view: type[GridView[ModelT]] | None = None

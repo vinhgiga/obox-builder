@@ -13,7 +13,7 @@ from obox.conf import settings
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal, ScopedIdentity
 from obox.db.engine import default_session_factory
-from obox.views.generic import DetailView, ModelViewSet
+from obox.views.generic import DetailView, ModelView
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -29,6 +29,10 @@ class Album(AlbumBase):
     album_id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(sa.String(160))
     artist_id: Mapped[int]
+
+
+class AlbumResource(ModelResource[Album]):
+    model = Album
 
 
 class ItemInput(BaseModel):
@@ -201,7 +205,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                 await connection.run_sync(AlbumBase.metadata.create_all)
             app = authenticated_app()
             obox = Obox(app)
-            obox.register(Album)
+            obox.register(AlbumResource)
             async with default_session_factory().begin() as session:
                 session.add(
                     Album(
@@ -296,7 +300,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
 
             return PlainTextResponse(context["label"])
 
-    class ItemPages(ModelViewSet[Item]):
+    class ItemPages(ModelView[Item]):
         resource = Items
         slug = "inventory"
         detail_view = ItemDetail
@@ -306,7 +310,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
         label = "tests"
 
         def ready(self) -> None:
-            self.register(Items, views=ItemPages, api=ItemApi)
+            self.register(ItemPages)
 
     async def scenario() -> None:
         async with configured():
@@ -323,7 +327,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
             nested.include_router(ItemApi.as_router("/items"))
             app.include_router(nested)
             schema = app.openapi()["paths"]
-            assert set(schema["/v0/tests/inventory"]) == {"get"}
+            assert set(schema["/v0/tests/inventory"]) == {"get", "post"}
             assert set(schema["/custom/items"]) == {"get"}
             assert "/v0/inventory" not in schema
             async with (

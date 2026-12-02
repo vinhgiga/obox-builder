@@ -1127,7 +1127,7 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
         from obox.resources import ModelResource
         from obox.runtime.config import RuntimeConfig
         from obox.runtime.registration import mount_resource
-        from obox.views.generic import CreateView, ModelViewSet
+        from obox.views.generic import CreateView, ModelView
 
         from tests.chinook_models import Genre
         from tests.runtime import build_runtime
@@ -1156,7 +1156,7 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
         class GenreCreate(CreateView[Genre]):
             form_class = GenreForm
 
-        class GenreViews(ModelViewSet[Genre]):
+        class GenreViews(ModelView[Genre]):
             resource = Genres
             create_view = GenreCreate
 
@@ -1170,10 +1170,7 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
                     ),
                 ),
             )
-            if views is None:
-                mount_resource(service, resource, slug="genre")
-            else:
-                mount_resource(service, resource, slug="genre", views=views)
+            mount_resource(service, views or resource, slug="genre")
             return service.app
 
         app = make_app(Genres, GenreViews)
@@ -1198,12 +1195,15 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
             name: Mapped[str | None]
             genre_alias: Mapped[str | None]
 
+        class UpdatedGenreResource(ModelResource[UpdatedGenre]):
+            model = UpdatedGenre
+
         async with sessions.begin() as db:
             namespace = sessions.kw["bind"].get_execution_options().get("schema_translate_map")
             prefix = f'"{namespace[None]}".' if namespace else ""
             await db.execute(sa.text(f"ALTER TABLE {prefix}genre ADD COLUMN genre_alias VARCHAR"))
 
-        restarted = make_app(UpdatedGenre)
+        restarted = make_app(UpdatedGenreResource)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=restarted), base_url="http://test"
         ) as client:

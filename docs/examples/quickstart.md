@@ -14,10 +14,12 @@ Add `"app.products.apps.ProductsConfig"`, printed by `startapp`, to
 `app/products/models.py`.
 
 ```python
+from decimal import Decimal
+
+from obox import ModelResource
+from obox.db import Base
 from sqlalchemy import Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
-from decimal import Decimal
-from obox.db import Base
 
 
 class Product(Base):
@@ -27,19 +29,23 @@ class Product(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
 ```
 
-In `app/products/apps.py`, register the model in `ready()`.
+In `app/products/apps.py`, declare and register a resource in `ready()`.
 
 ```python
+from obox import ModelResource
 from obox.apps import AppConfig
+from .models import Product
+
+
+class ProductResource(ModelResource[Product]):
+    model = Product
 
 
 class ProductsConfig(AppConfig):
     name = "app.products"
 
     def ready(self) -> None:
-        from .models import Product
-
-        self.register(Product)
+        self.register(ProductResource)
 ```
 
 The registration exposes these HTML routes.

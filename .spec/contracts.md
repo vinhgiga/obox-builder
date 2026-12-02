@@ -1,10 +1,12 @@
-## Registered model routes
+## Registered resource routes
 
-Calling `obox.register(Product)` with a mapped SQLAlchemy model registers a
-default `ModelResource` and exposes the following admin routes. An explicit
-`slug` replaces `product` in both URL prefixes.
+Calling `obox.register(ProductResource)` with a `ModelResource` subclass
+exposes the default HTML and REST routes. Passing a `ModelView` subclass binds
+its custom HTML views to the resource. An explicit `slug` replaces `product`
+in both URL prefixes.
 
-An installed app calls `self.register(Product)` in `AppConfig.ready()`.
+An installed app calls `self.register(ProductResource)` in
+`AppConfig.ready()`.
 Its app label is the service in both URL prefixes and in generated permissions.
 For a `shop` app, the collections are `/shop/product` and `/v0/shop/product`,
 with permissions such as `shop.product.list`. Both adapters default to the model

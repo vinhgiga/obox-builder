@@ -36,7 +36,7 @@ from obox.views.generic import (
     CreateView,
     DetailView,
     GridView,
-    ModelViewSet,
+    ModelView,
     UpdateView,
     ViewConfig,
 )
@@ -414,8 +414,9 @@ class ChinookConfig(AppConfig):
         for model, resource in RESOURCES.items():
             views = type(
                 f"{model.__name__}Views",
-                (ModelViewSet,),
+                (ModelView,),
                 {
+                    "resource": resource,
                     "list_view": {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
                         model, ChinookGrid
                     ),
@@ -428,7 +429,7 @@ class ChinookConfig(AppConfig):
                     "update_view": EmployeeUpdate if model is Employee else Update,
                 },
             )
-            self.register(resource, slug=alias(model), views=views)
+            self.register(views, slug=alias(model))
 
 
 class ChinookHome(HomeView):

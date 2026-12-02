@@ -66,7 +66,7 @@ def test_public_crud_scopes_data_and_replaces_default_permissions() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             obox = Obox(app)
-            obox.register(PublicItems, api=ItemApi, views=None)
+            app.include_router(ItemApi.as_router(ITEMS))
             app.include_router(ArchiveApi().build_resource_router("/archive", ArchiveItems()))
             async with (
                 app.router.lifespan_context(app),
@@ -221,7 +221,9 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             obox = Obox(app)
-            obox.register(Items, api=ItemApi, views=None)
+            app.include_router(
+                ItemApi().build_resource_router(ITEMS, Items(), permission_prefix="admin.item")
+            )
             path = ITEMS + "/sync"
             async with (
                 app.router.lifespan_context(app),
@@ -325,7 +327,10 @@ def test_create_only_api_uses_a_single_collection_path() -> None:
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
-            Obox(app).register(Items, api=CreateOnly, views=None)
+            Obox(app)
+            app.include_router(
+                CreateOnly().build_resource_router(ITEMS, Items(), permission_prefix="admin.item")
+            )
             app.dependency_overrides[get_principal] = resolve
             assert set(app.openapi()["paths"]) == {ITEMS}
             async with httpx.AsyncClient(

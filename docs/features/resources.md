@@ -1,11 +1,5 @@
 # Resources and views
 
-Register a mapped model to publish both HTML and REST CRUD.
-
-```python
-obox.register(Product)
-```
-
 Declare a `ModelResource` for shared field selection, validation, record visibility
 and write policy.
 
@@ -31,10 +25,17 @@ class ProductResource(ModelResource[Product]):
     ordering = ["name"]
 ```
 
-Use `ModelViewSet` to attach custom HTML views to a resource.
+Register `ProductResource` to publish both HTML and REST CRUD.
 
 ```python
-from obox.views.generic import GridView, ModelViewSet
+obox.register(ProductResource)
+```
+
+Use `ModelView` to attach custom HTML views to a resource. Register the view
+class to apply its views, resource, and optional slug together.
+
+```python
+from obox.views.generic import GridView, ModelView
 
 from .models import Product
 from .resources import ProductResource
@@ -45,18 +46,17 @@ class ProductGrid(GridView[Product]):
     page_size = 25
 
 
-class ProductPages(ModelViewSet[Product]):
+class ProductPages(ModelView[Product]):
     resource = ProductResource
     list_view = ProductGrid
 ```
 
-Use `obox.register(ProductResource, views=ProductPages)` to select a custom
-viewset directly. `GridView` accepts `fields`, `page_size`, `view` and
-`template_name`. Edit views accept `fieldsets` and `form_class`. Pass
-`api=ProductApi` to customize REST, or set `views=None` or `api=None`
-to publish a single surface.
+Use `obox.register(ProductPages)` to select custom views directly.
+`GridView` accepts `fields`, `page_size`, `view` and `template_name`. Edit
+views accept `fieldsets` and `form_class`. To customize REST routes, mount a
+`ModelApi` router separately.
 
-Call `self.register(ProductResource, views=ProductPages)` in `AppConfig.ready()`
+Call `self.register(ProductPages)` in `AppConfig.ready()`
 for app-prefixed routes and permissions such as `catalog.product.list`.
 
 See the [registration example](../examples/features/register-resource.md),

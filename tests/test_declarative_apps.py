@@ -13,7 +13,7 @@ from obox.contrib.auth.models import Base as AuthBase
 from obox.contrib.auth.models import User
 from obox.contrib.auth.passwords import hash_password
 from obox.core.exceptions import ImproperlyConfigured
-from obox.views.generic import DetailView, GridView, ModelViewSet
+from obox.views.generic import DetailView, GridView, ModelView
 
 from tests.runtime import resource_for
 from tests.test_auth_api import PASSWORD, issue, login
@@ -31,14 +31,17 @@ class InventoryConfig(AppConfig):
         self.register(Items)
 
 
-class ItemViews(ModelViewSet[Item]):
+class ItemViews(ModelView[Item]):
     resource = Items
     slug = "stock-items"
 
 
-class ItemApi(ModelApi[Item]):
-    resource = Items
-    actions = ["list", "retrieve"]
+def test_app_registration_rejects_adapter_arguments() -> None:
+    config = InventoryConfig("tests")
+    with pytest.raises(TypeError):
+        config.register(Items, views=ItemViews)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        config.register(Items, api=None)  # type: ignore[call-arg]
 
 
 def test_installed_app_exposes_shared_resource_views_and_api() -> None:
@@ -79,15 +82,15 @@ def test_installed_app_exposes_shared_resource_views_and_api() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("html", [True, False])
-def test_app_declarations_enable_each_surface_independently(html: bool) -> None:
+def test_app_declarations_accept_a_model_view() -> None:
+    class ItemPages(ModelView[Item]):
+        resource = Items
+
     class Inventory(AppConfig):
         label = "inventory"
 
         def ready(self) -> None:
-            self.register(
-                Items, views=ModelViewSet if html else None, api=None if html else ModelApi
-            )
+            self.register(ItemPages)
 
     async def scenario() -> None:
         async with configured():
@@ -102,13 +105,13 @@ def test_app_declarations_enable_each_surface_independently(html: bool) -> None:
                     headers={"x-test-user": "admin"},
                 ) as client,
             ):
-                assert (await client.get("/inventory/item")).status_code == (200 if html else 404)
-                assert (await client.get(INVENTORY_API)).status_code == (404 if html else 200)
+                assert (await client.get("/inventory/item")).status_code == 200
+                assert (await client.get(INVENTORY_API)).status_code == 200
 
     asyncio.run(scenario())
 
 
-def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None:
+def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
     class ItemDetail(DetailView):
         def render_to_response(self, context: Any, **kwargs: Any) -> PlainTextResponse:
             return PlainTextResponse(context["object"].name)
@@ -129,7 +132,7 @@ def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None
         routers: list[APIRouter] = [router]
 
         def ready(self) -> None:
-            self.register(Items, views=StockViews, api=ItemApi)
+            self.register(StockViews)
 
     async def scenario() -> None:
         async with configured():
@@ -137,7 +140,7 @@ def test_custom_viewset_api_and_native_router_use_application_prefixes() -> None
             app = authenticated_app()
             Obox(app)
             schema = app.openapi()["paths"]
-            assert set(schema["/service/inventory/stock-items"]) == {"get"}
+            assert set(schema["/service/inventory/stock-items"]) == {"get", "post"}
             assert "/v0/inventory/stock-items" not in schema
             async with (
                 app.router.lifespan_context(app),
@@ -243,8 +246,11 @@ class ModelOnlyApi(ModelApi[Item]):
     ("fields", "message"),
     [
         ({"views": [Items, ItemViews]}, "AppConfig.register"),
-        ({"ready": lambda config: config.register(Items, views=GridView)}, "ModelViewSet subclass"),
-        ({"ready": lambda config: config.register("tests.test_resources.Items")}, "mapped model"),
+        ({"ready": lambda config: config.register(GridView)}, "ModelResource or ModelView"),
+        (
+            {"ready": lambda config: config.register("tests.test_resources.Items")},
+            "ModelResource or ModelView",
+        ),
         ({"apis": [Items]}, "AppConfig.register"),
         ({"ui_prefix": "manage"}, "ui_prefix must be an absolute URL path"),
         ({"api_prefix": "/{app}"}, "api_prefix must be an absolute URL path"),

@@ -17,10 +17,10 @@ They are separate from the generated JSON routes documented in the
 | `CreateView` | Create a model record from a model form. |
 | `UpdateView` | Edit a model record with a model form. |
 | `DeleteView` | Confirm and delete a model record. |
-| `ModelViewSet` | Group a `ModelResource` and its HTML view classes for registration. |
+| `ModelView` | Group a `ModelResource` and its HTML view classes for registration. |
 
 See [base views](base.md), [display views](display.md),
-[editing views](editing.md), and [ModelViewSet](model-viewset.md).
+[editing views](editing.md), and [ModelView](model-view.md).
 
 ## Request lifecycle
 
@@ -46,10 +46,10 @@ are prepared by the runtime.
 Use `Obox.register()` or an installed `AppConfig` to create model routes:
 
 ```python
-obox.register(Product)
+obox.register(Products)
 ```
 
-Use [`ModelViewSet`](model-viewset.md) to customize the views of an installed app.
+Use [`ModelView`](model-view.md) to customize the views of an installed app.
 
 For a standalone FastAPI route, use `as_view()` and attach the dependencies that
 protect that route:

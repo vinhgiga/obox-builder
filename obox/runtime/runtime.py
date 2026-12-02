@@ -66,17 +66,14 @@ def _secure_fastapi_docs(app: FastAPI, permission: str) -> None:
         if app.docs_url:
             route_permissions[app.docs_url, "swagger_ui_html"] = True
             if app.swagger_ui_oauth2_redirect_url:
-                route_permissions[app.swagger_ui_oauth2_redirect_url, "swagger_ui_redirect"] = (
-                    True
-                )
+                route_permissions[app.swagger_ui_oauth2_redirect_url, "swagger_ui_redirect"] = True
         if app.redoc_url:
             route_permissions[app.redoc_url, "redoc_html"] = True
 
     routes = [
         (index, route, route_permissions[route.path, route.name])
         for index, route in enumerate(app.router.routes)
-        if isinstance(route, StarletteRoute)
-        and (route.path, route.name) in route_permissions
+        if isinstance(route, StarletteRoute) and (route.path, route.name) in route_permissions
     ]
     for index, route, html in reversed(routes):
         app.router.routes.pop(index)
@@ -239,8 +236,8 @@ class _Runtime:
 
         self.finish_apps()
         for config in self._apps.values():
-            for target, options in config._resource_declarations:
-                mount_resource(self, target, app=config, **options)
+            for target, slug in config._resource_declarations:
+                mount_resource(self, target, app=config, slug=slug)
         bind_templates(self)
         if any(config.routes or config._registered_resources for config in self._apps.values()):
             from obox.web.navigation import build_catalog

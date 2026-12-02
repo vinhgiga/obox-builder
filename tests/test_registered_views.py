@@ -18,7 +18,7 @@ from obox.views.generic import (
     CreateView,
     DeleteView,
     GridView,
-    ModelViewSet,
+    ModelView,
     UpdateView,
     ViewConfig,
 )
@@ -37,10 +37,10 @@ class Actors:
         await self.app(scope, receive, send)
 
 
-def install_views(viewset: type[ModelViewSet[Any]]) -> None:
+def install_views(view: type[ModelView[Any]]) -> None:
     class TestConfig(AppConfig):
         def ready(self) -> None:
-            self.register(viewset.resource, views=viewset, api=None)
+            self.register(view)
 
     settings.INSTALLED_APPS = [TestConfig("tests")]
 
@@ -50,26 +50,31 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             obox = Obox(app)
-            for options, error in (
-                ({"api": None, "views": None}, "at least one"),
-                ({"api": GridView}, "ModelApi subclass"),
-            ):
-                kwargs: dict[str, Any] = options
-                with pytest.raises(ImproperlyConfigured, match=error):
-                    obox.register(ItemResource, **kwargs)
-            with pytest.raises(ImproperlyConfigured, match="ModelViewSet subclass"):
-                obox.register(ItemResource, views=GridView)  # type: ignore[arg-type]
+            with pytest.raises(ImproperlyConfigured, match="ModelResource or ModelView"):
+                obox.register(GridView)
+            with pytest.raises(ImproperlyConfigured, match="ModelResource or ModelView"):
+                obox.register(Item)
+            with pytest.raises(TypeError):
+                obox.register(ItemResource, api=None)  # type: ignore[call-arg]
+            with pytest.raises(TypeError):
+                obox.register(ItemResource, views=GridView)  # type: ignore[call-arg]
             with pytest.raises(ImproperlyConfigured, match="resource slug"):
                 obox.register(ItemResource, slug="../unsafe")
             with pytest.raises(TypeError):
                 obox.register(ItemResource, list_view=GridView)  # type: ignore[call-arg]
+
+            class MissingPages(ModelView[Item]):
+                pass
+
+            with pytest.raises(ImproperlyConfigured, match="ModelResource class on the ModelView"):
+                obox.register(MissingPages)
 
             class MissingResource(GridView[Item]):
                 pass
 
             with pytest.raises(ImproperlyConfigured, match="ModelResource"):
                 MissingResource.as_view()
-            obox.register(Item)
+            obox.register(ItemResource)
             assert str(app.url_path_for("obox:views:/admin/item:changelist")) == "/admin/item"
             assert obox._runtime.permissions.keys() >= {
                 "admin.item.list",
@@ -80,7 +85,7 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
                 "admin.item.delete",
             }
             with pytest.raises(ImproperlyConfigured, match="already registered"):
-                obox.register(ItemResource, api=None)
+                obox.register(ItemResource)
 
     asyncio.run(scenario())
 
@@ -121,7 +126,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 events.append(("delete", obj.id))
             return True
 
-    class ItemViews(ModelViewSet[Item]):
+    class ItemViews(ModelView[Item]):
         resource = ItemsResource
         list_view = ItemList
         create_view = ItemCreate
@@ -143,7 +148,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                assert (await client.get("/v0/tests/item")).status_code == 404
+                assert (await client.get("/v0/tests/item")).status_code == 200
                 page = await client.get("/tests/item/new")
                 assert page.status_code == 200
                 assert "Details" in page.text
@@ -186,7 +191,7 @@ def test_view_only_actor_sees_readonly_values_and_cannot_change() -> None:
                     permissions=frozenset({"admin.item.list"}),
                 ),
             )
-            Obox(app).register(ItemResource, api=None)
+            Obox(app).register(ItemResource)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -218,7 +223,7 @@ def test_registered_api_separates_list_and_read_permissions() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             app.add_middleware(HeaderActors)
-            Obox(app).register(ItemResource, views=None)
+            Obox(app).register(ItemResource)
             collection = "/v0/admin/item"
             async with (
                 app.router.lifespan_context(app),
@@ -264,7 +269,7 @@ def test_registered_grid_links_and_pagination() -> None:
                 async def can(self, action: str, obj: Item | None, actor: Any) -> bool:
                     return not (action == "delete" and obj is not None and obj.name == "gamma")
 
-            class LockedItemViews(ModelViewSet[Item]):
+            class LockedItemViews(ModelView[Item]):
                 resource = LockedItems
                 list_view = Items
 
@@ -315,7 +320,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
             group=("quantity",),
         )
 
-    class ItemViews(ModelViewSet[Item]):
+    class ItemViews(ModelView[Item]):
         resource = VisibleItems
         list_view = Items
 
@@ -329,7 +334,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(VisibleItems, slug="inventory", views=ItemViews)
+            Obox(app).register(ItemViews, slug="inventory")
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -440,7 +445,7 @@ def test_grid_displays_default_resource_order() -> None:
     class ItemList(GridView[Item]):
         fields = ["name"]
 
-    class ItemViews(ModelViewSet[Item]):
+    class ItemViews(ModelView[Item]):
         resource = OrderedItems
         list_view = ItemList
 
@@ -454,7 +459,7 @@ def test_grid_displays_default_resource_order() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(OrderedItems, slug="ordered-items", views=ItemViews)
+            Obox(app).register(ItemViews, slug="ordered-items")
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -492,7 +497,7 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
         export_csv = True
         summaries = {"price": "sum", "name": "unique", "quantity": "percent-filled"}
 
-    class ItemViews(ModelViewSet[Item]):
+    class ItemViews(ModelView[Item]):
         resource = SummaryItems
         list_view = SummaryGrid
 
@@ -507,7 +512,7 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(SummaryItems, slug="summary", views=ItemViews)
+            Obox(app).register(ItemViews, slug="summary")
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -591,7 +596,7 @@ def test_grid_displays_default_queryset_order() -> None:
     class ItemList(GridView[Item]):
         fields = ["name"]
 
-    class ItemViews(ModelViewSet[Item]):
+    class ItemViews(ModelView[Item]):
         resource = OrderedItems
         list_view = ItemList
 
@@ -605,7 +610,7 @@ def test_grid_displays_default_queryset_order() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(OrderedItems, slug="ordered-items", views=ItemViews)
+            Obox(app).register(ItemViews, slug="ordered-items")
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -641,7 +646,7 @@ def test_grid_formats_date_and_datetime_columns() -> None:
     class DatedGrid(GridView[DatedRecord]):
         fields = ["day", "updated", "starts_at"]
 
-    class DatedViews(ModelViewSet[DatedRecord]):
+    class DatedViews(ModelView[DatedRecord]):
         resource = DatedResource
         list_view = DatedGrid
 
@@ -660,7 +665,7 @@ def test_grid_formats_date_and_datetime_columns() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(DatedResource, slug="dated-records", views=DatedViews)
+            Obox(app).register(DatedViews, slug="dated-records")
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(

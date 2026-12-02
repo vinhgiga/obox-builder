@@ -1,14 +1,14 @@
 # Model REST API
 
 `ModelApi` exposes a `ModelResource` through a typed FastAPI router. Register a
-model or Resource with `obox.register()`, or mount a custom adapter with
-`ProductApi.as_router("/v0/product")`.
+`ModelResource` or `ModelView` with `obox.register()` to create default HTML and
+REST routes, or mount a custom adapter with `ProductApi.as_router("/v0/product")`.
 
 ## Generated routes
 
-`obox.register(Product)` exposes `/v0/admin/product`. Registration in an app's
-`ready()` uses the app label in place of `admin`. Set `slug` to choose the
-suffix shared by REST and HTML.
+`obox.register(Products)` exposes `/v0/admin/product`. Registration in an app's
+`ready()` uses the app label in place of `admin`. Set `slug` on the `ModelView`
+or pass the `slug` option to choose the suffix shared by REST and HTML.
 
 | Action | Method and path | Success | Permission |
 | --- | --- | --- | --- |

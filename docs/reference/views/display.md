@@ -2,7 +2,7 @@
 
 Import `GridView`, `DetailView`, `ViewConfig`, and `display` from `obox.views.generic`.
 Set `resource` to a `ModelResource` class for standalone routes, or configure
-the view through a `ModelViewSet`.
+the view through a `ModelView`.
 
 ## `GridView`
 

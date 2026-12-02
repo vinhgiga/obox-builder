@@ -101,7 +101,7 @@ nav:
           - Base views: reference/views/base.md
           - Display views: reference/views/display.md
           - Editing views: reference/views/editing.md
-          - ModelViewSet: reference/views/model-viewset.md
+          - ModelView: reference/views/model-view.md
       - Model REST API: reference/api.md
       - Command-line reference: reference/cli.md
       - Forms: reference/forms.md

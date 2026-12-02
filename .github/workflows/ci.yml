@@ -120,7 +120,7 @@ jobs:
           from obox.forms import Form;
           from obox import ModelResource;
           from obox.api import ModelApi;
-          from obox.views.generic import CreateView, GridView, ModelViewSet;
+          from obox.views.generic import CreateView, GridView, ModelView;
           from importlib.util import find_spec;
           from importlib.resources import files;
           assert obox.__version__ == '0.1.0';
