@@ -5,8 +5,8 @@
 - `obox startapp` creates an application package and prints its `INSTALLED_APPS`
   entry. Project directory names can include hyphens.
 - Registered models expose HTML under `/admin` and REST under `/v0/admin`.
-  The default HTML slug comes from the model class, and the default REST slug
-  comes from the table name. Set `slug` to override both.
+  Both slugs default to the model class name in `snake_case`. Set `slug` to
+  override both.
 - Registered resources default to `GridView` and `obox/generic/grid.html`.
 - SQLite enforces foreign keys on runtime connections. Deleting a record still
   referenced by another returns 409.
@@ -14,8 +14,6 @@
   filter overrides flat filters. Invalid queries and invalid forms return `422`.
 - HTML detail and edit lookups use `{pk}` and `ModelResource.lookup_field`.
   Detail pages show edit and delete links according to write permissions.
-- Use `ModelForm[Schema, Model]` for a typed instance and save result. Unsupported
-  `Meta` options now raise a configuration error.
 - Model REST lists now support bounded filters and sorting on readable fields,
   plus a `:groups` route with the same record scope and permissions as list.
 - `ModelApi.permissions` replaces the default permission. Use a tuple to
@@ -37,6 +35,18 @@
 - HTML forms and cookie-authenticated REST share the CSRF cookie and masked
   token. Send `X-CSRFToken` for REST writes. Sign-in rotates the cookie.
 - Wheels store shared framework assets once and include compiled translations.
+- Jinja macros render form controls configured with `kind` and `attrs`.
+  Forms use field error messages. Widget classes, form prefixes, field error
+  codes, and the `post_clean` hook were removed. `TreeChoiceField` remains
+  available through the built-in template and validates submitted choices.
+- Generated editors retain secondary save actions and URL prefills. Conditional
+  fields and the GridView `view_name` override were removed.
+- `HistoryView` now lives in `obox.contrib.activity.views`.
+- Removed `/v0/meta` and `ModelApi.name_prefix`. Use
+  `ModelApi.error_status_overrides` for custom domain error statuses.
+- Reduced Python code in `obox/forms`, `obox/views`, and `obox/api.py` from
+  2,732 to 2,134 lines while preserving GridView grouping, CSV, summaries, and
+  list and gallery layouts.
 
 ### Redesign
 
@@ -47,8 +57,7 @@ toolkit. Install `obox-builder` and import `obox`. The earlier
 - Settings use lazy uppercase configuration, OBOX_SETTINGS_MODULE, DATABASES,
   template configuration and REST API options. AppConfig owns discovery and
   startup order.
-- Form and ModelForm are independent classes with awaited validation and save,
-  cleaned data and errors, Meta configuration and commit=False.
+- HTML forms validate with Pydantic and expose cleaned data and field errors.
 - Generic HTML views use per-request instances, native requests, unevaluated
   Select queries and standard object context. Invalid forms return 422 and
   successful writes redirect with 303.

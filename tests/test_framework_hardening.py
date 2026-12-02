@@ -92,14 +92,14 @@ def test_schema_forms_run_explicit_field_validators_once() -> None:
     async def scenario() -> None:
         absent = Form({}, schema=Input)
         assert not await absent.is_valid()
-        assert absent.has_error("name", "missing")
+        assert absent.errors["name"] == ["Field required"]
         valid = Form({"name": "allowed"}, schema=Input)
         assert await valid.is_valid()
         assert await valid.is_valid()
         assert calls == ["allowed"]
         denied = Form({"name": "blocked"}, schema=Input)
         assert not await denied.is_valid()
-        assert denied.has_error("name", "value_error")
+        assert denied.errors["name"] == ["Value error, Disallowed value"]
         assert calls == ["allowed", "blocked"]
 
     asyncio.run(scenario())
@@ -121,7 +121,7 @@ def test_schema_forms_preserve_strict_numeric_validation() -> None:
         for schema in (FieldStrictInput, ModelStrictInput):
             form = Form({"value": "7"}, schema=schema)
             assert not await form.is_valid()
-            assert form.has_error("value", "int_type")
+            assert form.errors["value"] == ["Input should be a valid integer"]
 
             typed = Form({"value": 7}, schema=schema)
             assert await typed.is_valid()

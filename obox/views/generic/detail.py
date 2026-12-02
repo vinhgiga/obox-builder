@@ -6,38 +6,10 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from obox.core.async_utils import invoke
-from obox.core.exceptions import NotFound
-from obox.views.generic._model import (
-    ModelContextMixin,
-    ModelT,
-    ModelTemplateMixin,
-    field_options,
-)
+from obox.views.generic._model import ModelPage, ModelT, field_options
 
 
-class SingleObjectMixin(ModelContextMixin[ModelT]):
-    object: ModelT | None = None
-
-    async def get_object(self) -> ModelT:
-        if "pk" not in self.kwargs:
-            raise NotFound("Record is unavailable.")
-        return await self.bound_resource().get_object(
-            self.kwargs["pk"],
-            action=getattr(self, "action", "retrieve"),
-        )
-
-    def get_context_data(self, **kwargs: Any) -> Any:
-        return super().get_context_data(object=self.object, **kwargs)
-
-
-class SingleObjectTemplateResponseMixin(ModelTemplateMixin, SingleObjectMixin[ModelT]):
-    template_name_suffix = "detail"
-
-    def get_template_names(self) -> list[str]:
-        return self.model_template_names(self.bound_resource().model, self.template_name_suffix)
-
-
-class DetailView(SingleObjectTemplateResponseMixin[ModelT]):
+class DetailView(ModelPage[ModelT]):
     async def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         self.object = obj = await self.get_object()
         resource = self.bound_resource()

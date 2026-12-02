@@ -27,7 +27,7 @@ class Products(ModelResource[Product]):
 class ProductForm(forms.Form[ProductInput]):
     schema = ProductInput
     field_options = {
-        "name": forms.Field(widget=forms.TextInput({"placeholder": "Name"})),
+        "name": forms.Field(attrs={"placeholder": "Name"}),
     }
 
 

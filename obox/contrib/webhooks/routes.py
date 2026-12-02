@@ -23,14 +23,10 @@ from obox.web.routes import ApiRoute
 from obox.web.schemas import FieldError, Problem
 
 
-class WebhookRoute(ApiRoute):
-    cache_control = "private, no-store"
-
-
 def build_router(plugin: Any) -> APIRouter:
     app = plugin.app
     router = APIRouter(
-        prefix=app.settings.api_prefix + "/webhooks", route_class=WebhookRoute, tags=["webhooks"]
+        prefix=app.settings.api_prefix + "/webhooks", route_class=ApiRoute, tags=["webhooks"]
     )
     dependency = Depends(app.context_dependency("api"), scope="function")
     problem = Problem.model_json_schema()

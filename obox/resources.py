@@ -6,14 +6,14 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import copy
 from datetime import UTC, datetime, tzinfo
-from typing import Any, Generic, Literal, ParamSpec, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, Literal, ParamSpec, TypeVar, cast
 from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstanceState, InstrumentedAttribute, Mapper, selectinload, undefer
+from sqlalchemy.orm import InstrumentedAttribute, Mapper, selectinload, undefer
 from sqlalchemy.sql.elements import ColumnElement
 
 from obox.core.async_utils import invoke
@@ -31,6 +31,9 @@ from obox.db.filters import FilterGroup
 from obox.db.query import CollectionQuery, collection_fields, group_query, scope_query
 from obox.db.text import enable_casefold
 from obox.db.transaction import on_commit, savepoint_scope
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import InstanceState
 
 ModelT = TypeVar("ModelT")
 P = ParamSpec("P")

@@ -29,9 +29,8 @@ from obox.db.query import CollectionQuery, OrderTerm, field_kind
 from obox.resources import ModelResource
 from obox.views.generic._model import (
     Column,
-    ModelContextMixin,
+    ModelPage,
     ModelT,
-    ModelTemplateMixin,
     field_options,
 )
 from obox.views.generic._query import ViewConfig
@@ -120,11 +119,11 @@ def _sort_term(resource: ModelResource[Any], term: Any) -> OrderTerm | None:
     return {"field": field, "descending": descending}
 
 
-class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
+class GridView(ModelPage[ModelT]):
+    template_name_suffix = "grid"
     page_size: int | None = None
     view = ViewConfig()
     layout: Literal["grid", "gallery", "list"] = "grid"
-    view_name: str | None = None
     export_csv = False
     summaries: Mapping[str, SummaryMetric] = {}
     object_list: Sequence[ModelT]
@@ -253,9 +252,6 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
                 }
             )
         return rows
-
-    def get_template_names(self) -> list[str]:
-        return self.model_template_names(self.bound_resource().model, "grid")
 
     async def get_columns(self, resource: ModelResource[ModelT]) -> dict[str, Column]:
         return field_options(resource)
@@ -462,7 +458,6 @@ class GridView(ModelTemplateMixin, ModelContextMixin[ModelT]):
             "grid_rows": bool(grid_rows),
             "row_indexes": page.is_paginated and not groups,
             "layout": self.layout,
-            "view_name": self.view_name,
             "summary_values": summary_values,
             "export_url": str(request.url.include_query_params(format="csv"))
             if self.export_csv

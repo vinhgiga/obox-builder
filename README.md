@@ -35,8 +35,9 @@ resource is available at `/admin/product` and `/v0/admin/product`.
 Use `AppConfig.register()` for app-prefixed routes. Declare a `ModelResource`
 to share field selection, validation and access rules between both surfaces.
 Register a `ModelView` subclass to customize HTML with `GridView`, `DetailView`,
-`CreateView`, `UpdateView` and `DeleteView` subclasses. Mount a custom
-`ModelApi` router directly on FastAPI.
+`CreateView`, `UpdateView` and `DeleteView` subclasses. Customize HTML form
+controls with `Form.field_options` and render them in Jinja templates. Mount a
+custom `ModelApi` router directly on FastAPI.
 
 Native FastAPI routes declare a permission with `Depends(permission_required(...))`.
 Administrators assign permissions through roles. Keep the ASGI lifespan enabled

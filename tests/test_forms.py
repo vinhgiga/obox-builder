@@ -6,6 +6,7 @@ from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
 import pytest
+from jinja2 import Environment, PackageLoader, select_autoescape
 from obox import forms
 from obox.core.exceptions import ImproperlyConfigured
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -25,7 +26,12 @@ class ReviewInput(BaseModel):
 
 class ReviewForm(forms.Form[ReviewInput]):
     schema = ReviewInput
-    field_options: ClassVar[dict[str, Any]] = {"note": forms.Field(widget=forms.Textarea)}
+    field_options: ClassVar[dict[str, Any]] = {"note": forms.Field(kind="textarea")}
+
+
+def render_control(field: forms.BoundField) -> str:
+    environment = Environment(loader=PackageLoader("obox"), autoescape=select_autoescape())
+    return str(environment.get_template("obox/generic/fields.html").module.render_control(field))
 
 
 def validate(form: forms.Form[Any]) -> bool:
@@ -70,7 +76,7 @@ def test_errors_preserve_raw_values(rate: str) -> None:
     assert form["rate"].value() == rate
 
 
-def test_validation_error_locations_codes_and_cross_field_errors() -> None:
+def test_validation_error_locations_and_cross_field_errors() -> None:
     class Input(BaseModel):
         name: str
         quantity: int = Field(ge=1)
@@ -83,8 +89,8 @@ def test_validation_error_locations_codes_and_cross_field_errors() -> None:
 
     invalid = forms.Form({"quantity": "0"}, schema=Input)
     assert not validate(invalid)
-    assert invalid.has_error("name", "missing")
-    assert invalid.has_error("quantity", "greater_than_equal")
+    assert invalid.errors["name"] == ["Field required"]
+    assert invalid.errors["quantity"] == ["Input should be greater than or equal to 1"]
     reserved = forms.Form({"name": "reserved", "quantity": "1"}, schema=Input)
     assert not validate(reserved)
     assert "Choose another name" in reserved.non_field_errors()[0]
@@ -109,7 +115,7 @@ def test_missing_blank_nullable_and_default_values_are_distinct() -> None:
     assert not validate(forms.Form({"required": "", "nullable": ""}, schema=Input))
     missing = forms.Form({"required": "value"}, schema=Input)
     assert not validate(missing)
-    assert missing.has_error("nullable", "missing")
+    assert missing.errors["nullable"] == ["Field required"]
 
 
 def test_defaults_are_cached_per_instance_and_initial_is_display_only() -> None:
@@ -134,7 +140,7 @@ def test_defaults_are_cached_per_instance_and_initial_is_display_only() -> None:
     assert calls == [1, 1]
 
 
-def test_schema_validators_run_once_with_concurrent_validation() -> None:
+def test_schema_validators_run_once_on_repeated_validation() -> None:
     calls = []
 
     def double(value: int) -> int:
@@ -146,7 +152,8 @@ def test_schema_validators_run_once_with_concurrent_validation() -> None:
 
     async def scenario() -> None:
         form = forms.Form(FormData([("items", "2"), ("items", "3")]), schema=Input)
-        assert await asyncio.gather(form.is_valid(), form.is_valid()) == [True, True]
+        assert await form.is_valid()
+        assert await form.is_valid()
         assert form.cleaned_data is not None
         assert form.cleaned_data.items == [4, 6]
         assert calls == [2, 3]
@@ -175,7 +182,7 @@ def test_failed_validator_can_be_retried_without_caching_programming_errors() ->
     assert calls == ["ok", "ok"]
 
 
-def test_prefix_checkbox_multiple_values_and_html_escaping() -> None:
+def test_checkbox_multiple_values_and_html_escaping() -> None:
     class Input(BaseModel):
         name: str
         enabled: bool
@@ -185,27 +192,65 @@ def test_prefix_checkbox_multiple_values_and_html_escaping() -> None:
     class Profile(forms.Form[Input]):
         schema = Input
         field_options: ClassVar[dict[str, Any]] = {
-            "password": forms.Field(widget=forms.PasswordInput),
+            "password": forms.Field(kind="password"),
             "name": forms.Field(label="<Name>", help_text="<Help>"),
         }
 
-    raw = FormData(
-        [("p-name", "<script>"), ("p-tags", "1"), ("p-tags", "2"), ("p-password", " secret ")]
-    )
-    form = Profile(raw, prefix="p")
+    raw = FormData([("name", "<script>"), ("tags", "1"), ("tags", "2"), ("password", " secret ")])
+    form = Profile(raw)
     assert validate(form)
     assert form.cleaned_data is not None
     assert form.cleaned_data.enabled is False
     assert form.cleaned_data.tags == [1, 2]
-    assert form.cleaned_data.password == raw["p-password"]
-    assert "&lt;script&gt;" in "".join(str(field) for field in form)
+    assert form.cleaned_data.password == raw["password"]
+    assert "&lt;script&gt;" in "".join(render_control(field) for field in form)
     assert form["name"].label == "<Name>"
     assert form.fields["name"].help_text == "<Help>"
-    assert "secret" not in str(form["password"])
-    assert 'name="p-name"' in str(form["name"])
+    assert "secret" not in render_control(form["password"])
+    assert 'name="name"' in render_control(form["name"])
     second = Profile()
-    form.fields["name"].widget.attrs["placeholder"] = "first"
-    assert "placeholder" not in second.fields["name"].widget.attrs
+    form.fields["name"].attrs["placeholder"] = "first"
+    assert "placeholder" not in second.fields["name"].attrs
+
+
+def test_tree_choice_renders_nested_choices_and_validates_enabled_values() -> None:
+    class Input(BaseModel):
+        option_ids: list[int]
+
+    class Options(forms.Form[Input]):
+        schema = Input
+        field_options: ClassVar[dict[str, Any]] = {
+            "option_ids": forms.TreeChoiceField(
+                choices=[
+                    forms.TreeGroup(
+                        "Pumps",
+                        [
+                            forms.TreeOption(1, "Pump A"),
+                            forms.TreeGroup(
+                                "Spare parts",
+                                [forms.TreeOption(2, "Seal"), forms.TreeOption(3, "Rotor", True)],
+                            ),
+                        ],
+                    )
+                ]
+            )
+        }
+
+    form = Options(FormData([("option_ids", "2")]))
+    assert validate(form)
+    assert form.cleaned_data is not None
+    assert form.cleaned_data.option_ids == [2]
+    rendered = render_control(form["option_ids"])
+    assert 'class="obox-tree-select"' in rendered
+    assert 'id="id_option_ids-1-2"' in rendered
+    assert 'value="2"' in rendered
+    assert "checked" in rendered
+    assert 'value="3"' in rendered
+    assert "disabled" in rendered
+
+    invalid = Options(FormData([("option_ids", "3")]))
+    assert not validate(invalid)
+    assert invalid.errors["option_ids"] == ["Choose valid options."]
 
 
 def test_disabled_fields_use_trusted_initial_and_do_not_change() -> None:
@@ -223,7 +268,7 @@ def test_disabled_fields_use_trusted_initial_and_do_not_change() -> None:
     assert validate(form)
     assert form.cleaned_data is not None
     assert form.cleaned_data.enabled is True
-    assert "checked" in str(form["enabled"])
+    assert "checked" in render_control(form["enabled"])
 
 
 def test_literal_choices_decimal_uuid_and_datetime_controls() -> None:
@@ -243,7 +288,7 @@ def test_literal_choices_decimal_uuid_and_datetime_controls() -> None:
     assert validate(form)
     assert form.cleaned_data is not None
     assert form.cleaned_data.price == Decimal("1.25")
-    assert "<select" in str(form["status"])
+    assert "<select" in render_control(form["status"])
     invalid = forms.Form({**raw, "status": "other", "price": "0"}, schema=Input)
     assert not validate(invalid)
     assert {"status", "price"} <= invalid.errors.keys()
@@ -257,9 +302,7 @@ def test_multipart_upload_size_and_stream_lifetime(size: int, valid: bool) -> No
 
     class Upload(forms.Form[Input]):
         schema = Input
-        field_options: ClassVar[dict[str, Any]] = {
-            "upload": forms.FileField(widget=forms.FileInput(max_size=3))
-        }
+        field_options: ClassVar[dict[str, Any]] = {"upload": forms.FileField(max_size=3)}
 
     stream = BytesIO(b"x" * size)
     upload = UploadFile(stream, filename="file.bin", size=size)
@@ -271,7 +314,7 @@ def test_multipart_upload_size_and_stream_lifetime(size: int, valid: bool) -> No
         assert form.cleaned_data is not None
         assert form.cleaned_data.upload is upload
     else:
-        assert form.has_error("upload", "max_size")
+        assert form.errors["upload"] == ["Ensure this file is at most 3 bytes (it has 4)."]
 
 
 def test_file_control_measures_unknown_size_and_preserves_position() -> None:
@@ -285,9 +328,7 @@ def test_file_control_measures_unknown_size_and_preserves_position() -> None:
 
     class UploadForm(forms.Form[Input]):
         schema = Input
-        field_options: ClassVar[dict[str, Any]] = {
-            "document": forms.FileField(widget=forms.FileInput(max_size=3))
-        }
+        field_options: ClassVar[dict[str, Any]] = {"document": forms.FileField(max_size=3)}
 
     async def scenario() -> None:
         stream = BytesIO(b"pdf")
@@ -302,10 +343,16 @@ def test_file_control_measures_unknown_size_and_preserves_position() -> None:
         stream.close()
         form = UploadForm({"document": file})
         assert not await form.is_valid()
-        assert form.has_error("document", "invalid")
+        assert form.errors["document"]
         form = UploadForm({"document": "not a file"})
         assert not await form.is_valid()
-        assert form.has_error("document", "invalid")
+        assert form.errors["document"]
+
+        with BytesIO() as empty:
+            for value in ("", UploadFile(empty, filename="")):
+                form = UploadForm({"document": value})
+                assert await form.input_data() == {"document": None}
+                assert not form.errors
 
     asyncio.run(scenario())
 
@@ -314,6 +361,8 @@ def test_empty_form_and_configuration_errors() -> None:
     assert validate(forms.Form({}, schema=type("EmptyInput", (BaseModel,), {})))
     with pytest.raises(ImproperlyConfigured, match="schema"):
         type("Broken", (forms.Form,), {"schema": str})()
+    with pytest.raises(ValueError, match="max_size"):
+        forms.FileField(max_size=-1)
 
 
 @pytest.mark.parametrize(
@@ -335,9 +384,12 @@ def test_schema_error_locations_are_preserved_and_control_metadata_survives_bind
 
     class Numbers(forms.Form[Input]):
         schema = Input
-        field_options: ClassVar[dict[str, Any]] = {"values": forms.JSONField(widget=forms.Textarea)}
+        field_options: ClassVar[dict[str, Any]] = {"values": forms.JSONField()}
 
     form = Numbers(FormData([("values", '[1, "invalid"]')]), schema=Input)
-    assert isinstance(form.fields["values"].widget, forms.Textarea)
+    assert "<textarea" in render_control(form["values"])
     assert not validate(form)
     assert form.errors["values"]
+    control = render_control(form["values"])
+    assert 'aria-invalid="true"' in control
+    assert 'aria-describedby="id_values-errors"' in control

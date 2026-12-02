@@ -19,3 +19,15 @@ def model_label(model: type[Any]) -> tuple[str, str]:
         else "app"
     )
     return label, model.__name__.lower()
+
+
+def model_permission(model: type[Any], action: str) -> str:
+    operation = {
+        "list": "view",
+        "read": "view",
+        "create": "add",
+        "update": "change",
+        "patch": "change",
+    }.get(action, action)
+    label, name = model_label(model)
+    return f"{label}.{operation}_{name}"

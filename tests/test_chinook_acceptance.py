@@ -837,7 +837,8 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
             assert (await get(integrated, "/host")) == {"ready": True}
             assert (await response(integrated, "/operations/artist")).is_success
             assert (await get(integrated, "/integration/records/artist/1"))["name"] == "AC/DC"
-            assert (await get(integrated, "/integration/meta"))["resources"]
+            assert (await integrated.get("/integration/meta")).status_code == 404
+            assert "/integration/meta" not in host.openapi()["paths"]
 
     run(case)
 
@@ -872,29 +873,32 @@ def test_M02_M04_gallery_and_list(run: Run) -> None:
     run(case)
 
 
-def test_M07_M08_conditional_creation_and_prefill(run: Run) -> None:
+def test_customer_create_rejects_locked_and_unavailable_fields(run: Run) -> None:
     async def case(client: Client, sessions: Sessions, _app: FastAPI) -> None:
         path = f"{UI}/customer/new"
-        page = await response(
-            client, path, params={"country": "Brazil", "support_rep_id": 3, "unknown": "ignored"}
-        )
-        assert re.search(r'name="country"[^>]*value="Brazil"', page.text)
-        assert 'data-condition-source="id_country"' in page.text
-        assert 'value="3" selected' in page.text
-        assert 'name="unknown"' not in page.text
         base = {
             "first_name": "Acceptance",
             "last_name": "Customer",
             "email": "acceptance@example.test",
         }
-        assert (await post_form(client, path, {**base, "country": "USA"})).status_code == 422
-        assert (
-            await post_form(client, path, {**base, "country": "Brazil", "state": "bad"})
-        ).status_code == 422
-        assert (
-            await post_form(client, path, {**base, "country": "USA", "state": "CA"})
-        ).status_code == 303
         header = {"x-fixture-role": "support"}
+        prefilled = await response(client, path, params={"country": "Brazil", "support_rep_id": 3})
+        assert 'name="country"' in prefilled.text
+        assert 'value="Brazil"' in prefilled.text
+        assert 'option value="3" selected' in prefilled.text
+        assert "Save and add another" in prefilled.text
+        assert "Save and continue editing" in prefilled.text
+        added = await client.post(
+            path,
+            data={
+                "csrfmiddlewaretoken": token(prefilled),
+                **base,
+                "email": "acceptance-another@example.test",
+                "_obox_action": "add_another",
+            },
+        )
+        assert added.status_code == 303
+        assert added.headers["location"] == path
         locked = await response(client, path, headers=header, params={"support_rep_id": 4})
         data = {"csrfmiddlewaretoken": token(locked), **base, "country": "Brazil"}
         assert (
@@ -915,19 +919,8 @@ def test_M07_M08_conditional_creation_and_prefill(run: Run) -> None:
     run(case)
 
 
-def test_M16_M17_M20_A03_metadata_roles_and_export(run: Run) -> None:
+def test_M17_M20_A03_roles_and_export(run: Run) -> None:
     async def case(client: Client, sessions: Sessions, _app: FastAPI) -> None:
-        meta = {
-            item["path"]: item["fields"] for item in (await get(client, "/v0/meta"))["resources"]
-        }
-        assert len(meta) == 10
-        field = next(field for field in meta[f"{API}/album"] if field["name"] == "artistId")
-        assert field["type"] == "int"
-        assert field["relation"] == f"{API}/artist"
-        assert field["requiredOnCreate"] is True
-        assert field["readOnly"] is False
-        visible = await response(client, "/v0/meta", headers={"x-fixture-role": "limited"})
-        assert [item["path"] for item in visible.json()["resources"]] == [f"{API}/artist"]
         viewer = {"x-fixture-role": "viewer"}
         editor = {"x-fixture-role": "editor"}
         grid = await response(client, f"{UI}/artist", headers=viewer)
@@ -1123,7 +1116,7 @@ def test_A05_A08_analytics_sql_parity(run: Run) -> None:
 
 def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
     async def case(_client: Client, sessions: Sessions, _app: FastAPI) -> None:
-        from obox.forms import Field, Form, Widget
+        from obox.forms import Field, Form
         from obox.resources import ModelResource
         from obox.runtime.config import RuntimeConfig
         from obox.runtime.registration import mount_resource
@@ -1150,7 +1143,7 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
 
         class GenreForm(Form[Any]):
             field_options = {
-                "name": Field(label="Custom label", widget=Widget({"data-custom-widget": True}))
+                "name": Field(label="Custom label", attrs={"data-custom-widget": True})
             }
 
         class GenreCreate(CreateView[Genre]):
@@ -1226,7 +1219,7 @@ async def launch_chromium(chromium: BrowserType) -> Browser:
 
 
 @pytest.mark.browser
-def test_C09_C23_C25_M04_M07_browser_interactions(run: Run) -> None:
+def test_C09_C23_C25_M04_browser_interactions(run: Run) -> None:
     async def case(client: Client, _sessions: Sessions, _app: FastAPI) -> None:
         from playwright.async_api import Route, async_playwright, expect
 
@@ -1288,16 +1281,9 @@ def test_C09_C23_C25_M04_M07_browser_interactions(run: Run) -> None:
                 await page.keyboard.press("ArrowUp")
                 await expect(links.nth(0)).to_be_focused()
 
-                await page.goto("http://test/admin/customer/new?country=Brazil")
-                country = page.locator('input[name="country"]')
-                state = page.locator('input[name="state"]')
-                await expect(country).to_have_value("Brazil")
-                await expect(state).to_be_hidden()
-                await country.fill("USA")
-                await expect(state).to_be_visible()
-                await expect(state).to_have_attribute("required", "")
-                await country.fill("Canada")
-                await expect(state).to_be_disabled()
+                await page.goto("http://test/admin/customer/new")
+                await expect(page.locator('input[name="country"]')).to_be_editable()
+                await expect(page.locator('input[name="state"]')).to_be_editable()
             finally:
                 await browser.close()
 

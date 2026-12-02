@@ -13,7 +13,7 @@ registration signatures.
 | `from obox.components import Component` | Reusable component declarations |
 | `from obox.views.generic import ModelView, GridView, ViewConfig, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
 | `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, route, api_context` | Native FastAPI REST adapter, authorization and schemas |
-| `from obox import forms` | Typed HTML forms, fields and widgets |
+| `from obox import forms` | Typed HTML forms and field controls |
 | `from obox.db import atomic` | Async transaction boundary |
 
 `Obox.register(target, *, slug=None)` accepts a `ModelResource` subclass or a
@@ -33,7 +33,7 @@ become underscores in permission names. `components`, `routes`, `routers`,
 write policy. `prepare_write()` can supply trusted values after validation.
 
 `ModelView` groups a `resource` with `slug` and custom `list_view`,
-`detail_view`, `create_view`, `update_view` and `delete_view` classes.
+`detail_view`, `create_view`, `update_view`, `delete_view`, and `history_view` classes.
 `GridView` accepts `fields`, `page_size`, and `view`. Use `template_name` for
 a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldsets`.
 

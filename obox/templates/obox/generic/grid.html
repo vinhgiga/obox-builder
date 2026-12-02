@@ -6,7 +6,7 @@
 {% block content_class %}grid-content{% endblock %}
 {% block content %}
   {% set sorted_column = (query.group or query.sort)|first|default(none) %}
-  {% set current_view_name = view_name or {"grid": _("Grid view"), "gallery": _("Gallery view"), "list": _("List view")}[layout] %}
+  {% set current_view_name = {"grid": _("Grid view"), "gallery": _("Gallery view"), "list": _("List view")}[layout] %}
   {% set summary_labels = {"empty": _("Empty"), "filled": _("Filled"), "unique": _("Unique"), "percent-empty": _("Percent Empty"), "percent-filled": _("Percent Filled"), "percent-unique": _("Percent Unique"), "sum": _("Sum"), "average": _("Average"), "minimum": _("Minimum"), "maximum": _("Maximum")} %}
   <script type="application/json"
           data-list-config>{{ {"fields": query.fields, "filter": query.filter}|tojson }}</script>

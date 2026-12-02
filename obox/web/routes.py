@@ -286,7 +286,7 @@ async def api_problem(request: Request, exc: Exception) -> Response:
 
 
 class ApiRoute(MethodRoute):
-    cache_control: str | None = None
+    cache_control: str | None = "private, no-store"
     allow_query = True
     binary_upload = False
     download = False

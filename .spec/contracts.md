@@ -31,6 +31,7 @@ it responds with 404.
 | Method | Path | Behavior |
 | --- | --- | --- |
 | GET | `/v0/admin/product` | List records |
+| GET | `/v0/admin/product:groups` | Group records by configured fields |
 | POST | `/v0/admin/product` | Create a record |
 | GET | `/v0/admin/product/{id}` | Read a record |
 | PUT | `/v0/admin/product/{id}` | Replace writable record fields |

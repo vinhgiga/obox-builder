@@ -204,8 +204,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
         principal_dependency = staticmethod(resolve)
         dependencies = [Depends(require_feature)]
         tags = ["inventory"]
-        name_prefix = "items"
-        error_status = MappingProxyType({NotFound: 410})
+        error_status_overrides = MappingProxyType({NotFound: 410})
         removed = None  # type: ignore[assignment]
 
         @route.post("/sync", permission=(SYNC, RUN_SYNC), status_code=202, name="run-sync")
@@ -273,7 +272,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
 
                 assert {SYNC, RUN_SYNC} <= obox._runtime.permissions.keys()
                 assert app.url_path_for("run-sync") == path
-                assert app.url_path_for("items-retrieve", id=100) == f"{ITEMS}/100"
+                assert app.url_path_for(f"obox:api:{ITEMS}:retrieve", id=100) == f"{ITEMS}/100"
                 paths = app.openapi()["paths"]
                 assert ITEMS + "/removed" not in paths
                 operation = paths[path]["post"]
@@ -367,7 +366,7 @@ def test_invalid_model_api_routes_and_error_policies_are_rejected() -> None:
     with pytest.raises(ImproperlyConfigured, match="Invalid ModelApi route path"):
         route.get("/{id:no_such_converter}", permission=PUBLIC)
     with pytest.raises(ImproperlyConfigured, match="Map domain errors"):
-        type("Invalid", (ModelApi,), {"error_status": {NotFound: 200}})
+        type("Invalid", (ModelApi,), {"error_status_overrides": {NotFound: 200}})
 
     class ConflictingApi(ModelApi[Item]):
         resource = Items

@@ -6,7 +6,7 @@ import sqlalchemy as sa
 
 from obox.contrib.files.models import File
 from obox.core.exceptions import ImproperlyConfigured
-from obox.forms import ChoiceField, SelectMultiple
+from obox.forms import ChoiceField
 from obox.runtime.context import Context
 
 
@@ -36,5 +36,5 @@ async def attachment_control(model: type[Any], name: str, obj: Any, ctx: Context
     return ChoiceField(
         required=bool(files.rule(owner, name).min_count),
         choices=choices,
-        widget=SelectMultiple,
+        multiple=True,
     )

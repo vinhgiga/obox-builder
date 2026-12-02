@@ -28,8 +28,6 @@ if TYPE_CHECKING:
 
 
 class ComponentDataRoute(ApiRoute):
-    cache_control = "private, no-store"
-
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
         language = scope.get("state", {}).get("language")
         if language:

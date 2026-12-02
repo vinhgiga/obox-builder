@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
 
 class AuthRoute(ApiRoute):
-    cache_control = "private, no-store"
     allow_query = False
 
 

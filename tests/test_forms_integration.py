@@ -3,6 +3,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from decimal import Decimal
+from html import unescape
 from typing import Any, ClassVar
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from tests.runtime import resource_for
+from tests.test_forms import render_control
 
 
 class Base(DeclarativeBase):
@@ -138,7 +140,7 @@ def test_form_bound_validation_order_errors_and_per_instance_fields() -> None:
         first, second = Contact(), Contact()
         first.fields["name"].required = False
         assert second.fields["name"].required
-        assert 'name="name"' in "".join(str(field) for field in first)
+        assert 'name="name"' in "".join(render_control(field) for field in first)
 
     asyncio.run(scenario())
 
@@ -198,7 +200,7 @@ def test_manual_primary_key_uniqueness_and_validation_preserves_instance() -> No
     asyncio.run(scenario())
 
 
-def test_prefix_disabled_fields_error_codes_and_widgets_escape_values() -> None:
+def test_disabled_fields_and_controls_escape_values() -> None:
     validated = []
 
     class ProfileInput(BaseModel):
@@ -215,13 +217,13 @@ def test_prefix_disabled_fields_error_codes_and_widgets_escape_values() -> None:
     class Profile(forms.Form[ProfileInput]):
         schema = ProfileInput
         field_options: ClassVar[dict[str, Any]] = {
-            "name": forms.Field(widget=forms.Textarea),
-            "password": forms.Field(widget=forms.PasswordInput),
+            "name": forms.Field(kind="textarea"),
+            "password": forms.Field(kind="password"),
             "accepted": forms.BooleanField(disabled=True, initial=True, required=False),
         }
 
     async def scenario() -> None:
-        form = Profile({"p-name": "<script>", "p-password": "secret"}, prefix="p")
+        form = Profile({"name": "<script>", "password": "secret"})
         assert await form.is_valid()
         assert form.cleaned_data is not None
         assert form.cleaned_data.accepted is True
@@ -233,16 +235,17 @@ def test_prefix_disabled_fields_error_codes_and_widgets_escape_values() -> None:
         class Payload(forms.Form[PayloadInput]):
             schema = PayloadInput
 
-        rendered = str(Payload(initial={"payload": {"key": "value"}})["payload"])
-        assert "&quot;key&quot;: &quot;value&quot;" in rendered
-        assert "&quot;value&quot;" in str(Payload(initial={"payload": "value"})["payload"])
-        assert 'name="p-name"' in str(form["name"])
-        assert "&lt;script&gt;" in str(form["name"])
-        assert "secret" not in str(form["password"])
-        assert "checked" in str(form["accepted"])
-        form.add_error("name", forms.ValidationError("Reserved", code="reserved"))
-        assert form.has_error("name", "reserved")
-        assert not form.has_error("name", "missing")
+        rendered = render_control(Payload(initial={"payload": {"key": "value"}})["payload"])
+        assert '"key": "value"' in unescape(rendered)
+        assert '>"value"</textarea>' in unescape(
+            render_control(Payload(initial={"payload": "value"})["payload"])
+        )
+        assert 'name="name"' in render_control(form["name"])
+        assert "&lt;script&gt;" in render_control(form["name"])
+        assert "secret" not in render_control(form["password"])
+        assert "checked" in render_control(form["accepted"])
+        form.add_error("name", "Reserved")
+        assert form.errors["name"] == ["Reserved"]
         assert form.cleaned_data is None
 
     asyncio.run(scenario())

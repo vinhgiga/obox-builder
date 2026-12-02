@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from copy import deepcopy
 from typing import Any, ClassVar, Literal, cast
 from uuid import uuid4
@@ -20,19 +20,17 @@ from obox.core.exceptions import (
     ResourceConflict,
     RuleViolation,
 )
-from obox.forms import Form, JSONField
+from obox.forms import Form
 from obox.resources import WriteAction
-from obox.views.generic._model import ModelT
-from obox.views.generic.base import TemplateResponseMixin
-from obox.views.generic.detail import SingleObjectTemplateResponseMixin
+from obox.views.generic._model import ModelPage, ModelT
+from obox.views.generic.base import TemplateView
 from obox.web.http import form_media_type
 
 
-class FormView(TemplateResponseMixin):
+class FormView(TemplateView):
     initial: ClassVar[dict[str, Any]] = {}
     form_class: type[Form[Any]] = Form
     success_url: str | None = None
-    prefix: str | None = None
 
     def check(self) -> None:
         super().check()
@@ -64,7 +62,6 @@ class FormView(TemplateResponseMixin):
             data,
             schema=schema,
             initial={**(initial or {}), **deepcopy(self.initial)},
-            prefix=self.prefix,
         )
 
     def get_success_url(self) -> str:
@@ -98,7 +95,7 @@ class FormView(TemplateResponseMixin):
         )
 
 
-class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
+class _RecordFormView(ModelPage[ModelT], FormView):
     action: WriteAction
     fieldsets: Sequence[tuple[str | None, dict[str, Any]]] = ()
     template_name_suffix = "form"
@@ -146,13 +143,9 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
                     form.fields[name] = await control(
                         resource.model, name, obj, self.request.state.obox_context
                     )
-            elif isinstance(resource.specs[name].column.type, sa.JSON) and not isinstance(
-                field, JSONField
-            ):
-                form.fields[name] = JSONField(required=field.required, widget=field.widget)
-        permitted = {
-            form.add_prefix(name) for name, field in form.fields.items() if not field.disabled
-        }
+            elif isinstance(resource.specs[name].column.type, sa.JSON):
+                field.parse_json = True
+        permitted = {name for name, field in form.fields.items() if not field.disabled}
         controls = {"csrfmiddlewaretoken"}
         controls.add("_obox_action")
         if self.idempotent:
@@ -221,13 +214,10 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
             kwargs["form"] = await self.get_form()
         context = await super().get_context_data(**kwargs)
         resource = self.bound_resource()
-        can_add_another = (
-            await self.write_url("create", resource) is not None
-            if self.action != "delete"
-            else False
-        )
-        context["can_add_another"] = can_add_another
         form = context["form"]
+        context["can_add_another"] = (
+            self.action != "delete" and await self.write_url("create", resource) is not None
+        )
         readonly = {
             name: getattr(self.object, name, "") if self.object is not None else ""
             for name in resource.readable
@@ -254,50 +244,35 @@ class _RecordFormView(SingleObjectTemplateResponseMixin[ModelT], FormView):
 
 class CreateView(_RecordFormView[ModelT]):
     action = "create"
+
     prefill_fields: Sequence[str] = ()
-    conditional_fields: ClassVar[Mapping[str, tuple[str, str]]] = {}
 
     def check(self) -> None:
         super().check()
-        referenced = set(self.prefill_fields) | set(self.conditional_fields)
-        referenced.update(control for control, _ in self.conditional_fields.values())
-        if referenced:
+        if self.prefill_fields:
             resource = self.resource() if isinstance(self.resource, type) else self.resource
-            if not referenced.issubset(resource.writable):
-                raise ImproperlyConfigured(
-                    "Choose writable fields for form prefills and conditions."
-                )
+            if not set(self.prefill_fields).issubset(resource.writable):
+                raise ImproperlyConfigured("Choose writable fields for form prefills.")
 
     async def get_form(self) -> Form[Any]:
         form = await super().get_form()
-        resource = self.bound_resource()
         if not form.is_bound:
+            resource = self.bound_resource()
             for name in self.prefill_fields:
                 values = self.request.query_params.getlist(name)
-                if name not in form.fields or form.fields[name].disabled or len(values) != 1:
+                if name not in form.fields or form.fields[name].disabled or not values:
+                    continue
+                if form.fields[name].multiple:
+                    value: Any = values
+                elif len(values) == 1:
+                    value = values[0]
+                else:
                     continue
                 try:
                     adapter = TypeAdapter(resource.specs[name].annotation)
-                    form.initial[name] = adapter.validate_python(values[0])
+                    form.initial[name] = adapter.validate_python(value)
                 except SchemaError:
                     continue
-        for name, (control, expected) in self.conditional_fields.items():
-            field = form.fields[name]
-            if field.disabled or form.fields[control].disabled:
-                continue
-            active = str(form[control].value()) == expected
-            value = form[name].value()
-            field.required = active
-            field.widget.attrs.update(
-                {
-                    "data-condition-source": form[control].id_for_label,
-                    "data-condition-value": expected,
-                }
-            )
-            if form.is_bound and active and (value is None or not str(value).strip()):
-                form.add_error(name, "This field is required.")
-            elif form.is_bound and not active and value not in (None, ""):
-                form.add_error(name, "This field is unavailable for the selected value.")
         return form
 
     async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -306,7 +281,6 @@ class CreateView(_RecordFormView[ModelT]):
             context["submission_key"] = (
                 getattr(self.request.state, "obox_submission", None) or uuid4().hex
             )
-        context["has_conditional_fields"] = bool(self.conditional_fields)
         return context
 
     async def form_valid(self, form: Form[Any]) -> Response:

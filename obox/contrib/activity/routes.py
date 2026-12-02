@@ -23,14 +23,10 @@ if TYPE_CHECKING:
     from obox.contrib.activity.apps import Activity
 
 
-class ActivityRoute(ApiRoute):
-    cache_control = "private, no-store"
-
-
 def build_router(activity: Activity) -> APIRouter:
     app = activity.app
     prefix = f"{app.settings.api_prefix}/activity"
-    router = APIRouter(prefix=prefix, route_class=ActivityRoute)
+    router = APIRouter(prefix=prefix, route_class=ApiRoute)
     dependency = Depends(app.context_dependency("api"), scope="function")
     problem = Problem.model_json_schema()
     problem["properties"]["errors"]["items"] = FieldError.model_json_schema()

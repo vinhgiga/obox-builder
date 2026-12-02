@@ -71,8 +71,6 @@ def publish(files: Files, file: File, chunk: Path) -> None:
 
 
 class FileRoute(ApiRoute):
-    cache_control = "private, no-store"
-
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.binary_upload = self.name == "obox_files_append"

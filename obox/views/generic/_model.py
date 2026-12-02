@@ -1,16 +1,15 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Generic, NotRequired, TypedDict
 
-import sqlalchemy as sa
 from typing_extensions import TypeVar
 
 from obox.core.async_utils import invoke
-from obox.core.exceptions import ImproperlyConfigured
+from obox.core.exceptions import ImproperlyConfigured, NotFound
 from obox.core.principal import has_permission
-from obox.db.identity import model_label
+from obox.db.identity import model_permission
 from obox.db.query import field_kind, filter_operators
 from obox.resources import ModelResource, WriteAction
-from obox.views.generic.base import TemplateResponseMixin, View
+from obox.views.generic.base import View
 
 ModelT = TypeVar("ModelT", default=Any)
 
@@ -36,28 +35,25 @@ def field_options(resource: ModelResource[Any]) -> dict[str, Column]:
             "name": name,
             "label": name.replace("_", " ").capitalize(),
             "kind": kind,
-            "choices": list(column.type.enums) if isinstance(column.type, sa.Enum) else [],
+            "choices": spec.choices,
             "operators": (
                 ["is_empty", "is_not_empty"]
                 if "obox_files" in column.info
                 else filter_operators(kind)
             ),
-            "nullable": bool(column.nullable),
+            "nullable": spec.nullable,
             "required": spec.required,
         }
     return options
 
 
-def model_permission(model: type[Any], operation: str) -> str:
-    label, name = model_label(model)
-    return f"{label}.{operation}_{name}"
-
-
-class ModelContextMixin(View, Generic[ModelT]):
+class ModelPage(View, Generic[ModelT]):
     resource: type[ModelResource[ModelT]] | ModelResource[ModelT]
     fields: Sequence[str] | None = None
     permission_prefix: str | None = None
     route_names: ClassVar[Mapping[str, str]] = {}
+    object: ModelT | None = None
+    template_name_suffix = "detail"
 
     def check(self) -> None:
         super().check()
@@ -76,6 +72,24 @@ class ModelContextMixin(View, Generic[ModelT]):
             self.resource = self.resource.bind(self.session, self.principal)
         return self.resource
 
+    async def get_object(self) -> ModelT:
+        if "pk" not in self.kwargs:
+            raise NotFound("Record is unavailable.")
+        return await self.bound_resource().get_object(
+            self.kwargs["pk"], action=getattr(self, "action", "retrieve")
+        )
+
+    def get_context_data(self, **kwargs: Any) -> Any:
+        kwargs.setdefault("object", self.object)
+        return super().get_context_data(**kwargs)
+
+    def get_template_names(self) -> list[str]:
+        if self.template_name:
+            return [self.template_name]
+        suffix = self.template_name_suffix
+        model: type[Any] = self.bound_resource().model
+        return [f"{model.__tablename__}_{suffix}.html", f"obox/generic/{suffix}.html"]
+
     def has_model_permission(self, model: type[Any], operation: str) -> bool:
         if self.permission_prefix is not None:
             action = {
@@ -86,9 +100,7 @@ class ModelContextMixin(View, Generic[ModelT]):
                 "delete": "delete",
             }.get(operation, operation)
             return has_permission(self.request.user, f"{self.permission_prefix}.{action}")
-        return has_permission(
-            self.request.user, model_permission(model, "view" if operation == "read" else operation)
-        )
+        return has_permission(self.request.user, model_permission(model, operation))
 
     def route_url(self, operation: str, **params: Any) -> str | None:
         if name := self.route_names.get(operation):
@@ -107,10 +119,3 @@ class ModelContextMixin(View, Generic[ModelT]):
             return None
         params = {"pk": str(getattr(obj, resource.lookup_name))} if obj is not None else {}
         return self.route_url(action, **params)
-
-
-class ModelTemplateMixin(TemplateResponseMixin):
-    def model_template_names(self, model: type[Any], template: str) -> list[str]:
-        if self.template_name:
-            return [self.template_name]
-        return [f"{model.__tablename__}_{template}.html", f"obox/generic/{template}.html"]

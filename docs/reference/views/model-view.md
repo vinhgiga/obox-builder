@@ -47,6 +47,7 @@ Here, `slug = "products"` explicitly chooses `/catalog/products` and
 | `create_view` | `None` | `CreateView` subclass for the create page. |
 | `update_view` | `None` | `UpdateView` subclass for the edit page. |
 | `delete_view` | `None` | `DeleteView` subclass for the delete page. |
+| `history_view` | `None` | Subclass of `obox.contrib.activity.views.HistoryView` for tracked records. |
 
 The Grid is at `/<prefix>`. The runtime applies the configured app and UI
 prefixes. For direct registration, use `obox.register(ProductPages)`. Register

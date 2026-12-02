@@ -31,7 +31,7 @@ from starlette.routing import compile_path
 from obox.core.exceptions import DomainError, ImproperlyConfigured, InvalidQuery
 from obox.db.fields import schema
 from obox.db.filters import MAX_FILTER_LENGTH
-from obox.db.identity import model_label
+from obox.db.identity import model_permission
 from obox.resources import ModelResource
 from obox.runtime.context import Context
 from obox.web.dependencies import (
@@ -63,17 +63,17 @@ __all__ = [
 ]
 
 _ROUTES: dict[RouterMethod, tuple[str, str, int, str]] = {
-    "list": ("GET", "", 200, "view"),
-    "retrieve": ("GET", "/{id}", 200, "view"),
-    "create": ("POST", "", 201, "add"),
-    "put": ("PUT", "/{id}", 200, "change"),
-    "patch": ("PATCH", "/{id}", 200, "change"),
+    "list": ("GET", "", 200, "list"),
+    "retrieve": ("GET", "/{id}", 200, "read"),
+    "create": ("POST", "", 201, "create"),
+    "put": ("PUT", "/{id}", 200, "update"),
+    "patch": ("PATCH", "/{id}", 200, "patch"),
     "delete": ("DELETE", "/{id}", 204, "delete"),
 }
 
 
 class _ModelRoute(ApiRoute):
-    cache_control = "private, no-store"
+    """Identify model routes during collision and shadowing checks."""
 
 
 @dataclass(frozen=True)
@@ -228,8 +228,7 @@ class ModelApi(Generic[ModelT]):
     dependencies: Sequence[Dependency] = ()
     principal_dependency: Callable[..., Any] | None = None
     tags: Sequence[str] | None = None
-    name_prefix: str | None = None
-    error_status: Mapping[type[DomainError], int] = MappingProxyType({})
+    error_status_overrides: Mapping[type[DomainError], int] = MappingProxyType({})
     _custom_routes: ClassVar[tuple[tuple[str, type[Any], _RouteSpec], ...]] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -246,18 +245,18 @@ class ModelApi(Generic[ModelT]):
             raise ImproperlyConfigured("Use supported ModelApi actions as permission keys.")
         for action, permission in cls.permissions.items():
             permission_names(permission, allow_public=_ROUTES[action][0] in READ_METHODS)
+        limits = cls.default_limit, cls.max_limit
         if (
-            type(cls.default_limit) is not int
-            or type(cls.max_limit) is not int
-            or not 1 <= cls.default_limit <= cls.max_limit < 2**31 - 1
+            any(type(limit) is not int for limit in limits)
+            or not 1 <= limits[0] <= limits[1] < 2**31 - 1
         ):
             raise ImproperlyConfigured("Choose positive API page limits in ascending order.")
-        if not isinstance(cls.error_status, Mapping) or any(
+        if not isinstance(cls.error_status_overrides, Mapping) or any(
             not isinstance(error, type)
             or not issubclass(error, DomainError)
             or type(status) is not int
             or not 400 <= status <= 599
-            for error, status in cls.error_status.items()
+            for error, status in cls.error_status_overrides.items()
         ):
             raise ImproperlyConfigured("Map domain errors to HTTP error statuses.")
         members = {
@@ -305,8 +304,12 @@ class ModelApi(Generic[ModelT]):
         model_name = resource.model.__name__
         read = schema(f"{model_name}Read", resource.specs, resource.readable, base=ApiResponse)
         route_class = (
-            type("ModelRoute", (_ModelRoute,), {"error_status_overrides": dict(self.error_status)})
-            if self.error_status
+            type(
+                "ModelRoute",
+                (_ModelRoute,),
+                {"error_status_overrides": dict(self.error_status_overrides)},
+            )
+            if self.error_status_overrides
             else _ModelRoute
         )
         router = APIRouter(
@@ -342,30 +345,17 @@ class ModelApi(Generic[ModelT]):
                     **options,
                 )
 
-        label, permission_model = model_label(resource.model)
-        for action, (verb, path, status, operation) in _ROUTES.items():
+        for action, (verb, path, status, permission_action) in _ROUTES.items():
             if action not in actions:
                 continue
-            permission_action = {
-                "list": "list",
-                "retrieve": "read",
-                "create": "create",
-                "put": "update",
-                "patch": "patch",
-                "delete": "delete",
-            }[action]
             default_permission = (
                 f"{permission_prefix}.{permission_action}"
                 if permission_prefix is not None
-                else f"{label}.{operation}_{permission_model}"
+                else model_permission(resource.model, permission_action)
             )
             permission = self.permissions.get(action, default_permission)
             dependency = require(permission)
-            name = (
-                f"{self.name_prefix}-{action}"
-                if self.name_prefix
-                else f"obox:api:{prefix}:{action}"
-            )
+            name = f"obox:api:{prefix}:{action}"
             response_model: Any = read
             if action == "delete":
                 response_model = None

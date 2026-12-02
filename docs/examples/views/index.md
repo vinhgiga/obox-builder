@@ -29,9 +29,7 @@ class ContactImportInput(BaseModel):
 class ContactImportForm(forms.Form[ContactImportInput]):
     schema = ContactImportInput
     field_options: ClassVar[dict[str, Any]] = {
-        "csv_file": forms.FileField(
-            widget=forms.FileInput({"accept": ".csv,text/csv"}, max_size=5 * 1024 * 1024)
-        )
+        "csv_file": forms.FileField(attrs={"accept": ".csv,text/csv"}, max_size=5 * 1024 * 1024)
     }
 
 

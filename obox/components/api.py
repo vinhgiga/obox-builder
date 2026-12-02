@@ -21,12 +21,8 @@ if TYPE_CHECKING:
     from obox.runtime.runtime import _Runtime
 
 
-class ComponentRoute(ApiRoute):
-    cache_control = "private, no-store"
-
-
 def build_component_api(obox: _Runtime, app_label: str) -> APIRouter:
-    router = APIRouter(route_class=ComponentRoute)
+    router = APIRouter(route_class=ApiRoute)
     path = f"{obox.settings.api_prefix}/{app_label}/components"
     dependency = Depends(obox.context_dependency("api"), scope="function")
     services = [service for (label, _), service in obox.components.items() if label == app_label]

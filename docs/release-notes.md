@@ -29,7 +29,10 @@ HTML and native FastAPI REST routes.
 
 - Use `Form[S]` with `field_options` for HTML controls and
   `ModelResource.create()` or `update()` for writes. Inline formsets and
-  automatic ORM relationship selectors have been removed.
+  automatic ORM relationship selectors have been removed. Set control kinds
+  and attributes with `Field(kind=..., attrs=...)` and use the Jinja
+  `render_field` macro in custom templates. Supply defaults through `initial`
+  or `get_form()` and put conditional write rules in the input schema or resource.
 - Use `GridView` for registered HTML collections.
   Put query fields on the resource and bulk operations on application
   routes with their own permissions.
@@ -37,12 +40,14 @@ HTML and native FastAPI REST routes.
   uses `group`. Query field names use Python casing. Use the action names
   `patch` and `delete` in `ModelApi` declarations.
 - Use `@route` on `ModelApi` for custom resource endpoints with a
-  `ctx: Context` parameter.
+  `ctx: Context` parameter. Use `error_status_overrides` to map domain errors
+  to HTTP statuses. Generated route names use `obox:api:<prefix>:<action>`.
 - A `ModelApi.permissions` entry now replaces the default model permission.
   To preserve both checks, change
   `{"delete": "shop.archive_product"}` to
   `{"delete": ("shop.delete_product", "shop.archive_product")}`.
   Use `PUBLIC` for anonymous reads.
+- Resource schemas are available in OpenAPI. The `/v0/meta` endpoint was removed.
 - Use `ModelResource.on_commit` or `Context.on_commit` for callbacks that
   run after a successful unit of work.
 - Bind a resource to the request explicitly with

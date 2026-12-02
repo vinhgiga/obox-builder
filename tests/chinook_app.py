@@ -28,7 +28,7 @@ from obox.core.exceptions import BuilderValidationError
 from obox.core.pagination import Paginator
 from obox.core.principal import Identity, Principal
 from obox.db.filters import FilterGroup, FilterTerm
-from obox.forms import ChoiceField, Field, Form, Widget
+from obox.forms import ChoiceField, Field, Form
 from obox.resources import ModelResource
 from obox.runtime.config import RuntimeConfig
 from obox.views import HomeView
@@ -216,13 +216,11 @@ class ArtistCreate(Create):
 
 class CustomerCreate(Create):
     prefill_fields = ["country", "support_rep_id"]
-    conditional_fields = {"state": ("country", "USA")}
 
 
 class EmployeeForm(Form[Any]):
     field_options = {
-        name: Field(widget=Widget({"type": "date"}), required=False)
-        for name in ("birth_date", "hire_date")
+        name: Field(kind="date", required=False) for name in ("birth_date", "hire_date")
     }
 
     async def input_data(self, *, partial: bool = False) -> dict[str, Any]:

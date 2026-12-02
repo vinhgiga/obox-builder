@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 11:24+0700\n"
+"POT-Creation-Date: 2026-12-02 23:01+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,74 +17,67 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: obox/components/ui.py:202 obox/templates/obox/generic/grid.html:10
+#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:10
 msgid "Empty"
 msgstr ""
 
-#: obox/components/ui.py:203
+#: obox/components/ui.py:201
 msgid "Total"
 msgstr ""
 
-#: obox/components/ui.py:204
+#: obox/components/ui.py:202
 msgid "Loading…"
 msgstr ""
 
-#: obox/components/ui.py:205
+#: obox/components/ui.py:203
 #: obox/contrib/analytics/templates/obox_analytics/records.html:21
 msgid "No records found."
 msgstr ""
 
-#: obox/components/ui.py:206
+#: obox/components/ui.py:204
 msgid "Unable to load data. Try again."
 msgstr ""
 
-#: obox/components/ui.py:207
+#: obox/components/ui.py:205
 msgid "Value"
 msgstr ""
 
-#: obox/components/ui.py:208
+#: obox/components/ui.py:206
 msgid "Series"
 msgstr ""
 
-#: obox/components/ui.py:209
+#: obox/components/ui.py:207
 #: obox/contrib/analytics/templates/obox_analytics/records.html:10
 msgid "View records"
 msgstr ""
 
-#: obox/components/ui.py:210
+#: obox/components/ui.py:208
 msgid "Chart options"
 msgstr ""
 
-#: obox/components/ui.py:211
+#: obox/components/ui.py:209
 msgid "View as table"
 msgstr ""
 
-#: obox/components/ui.py:212
+#: obox/components/ui.py:210
 msgid "View as chart"
 msgstr ""
 
-#: obox/components/ui.py:213
+#: obox/components/ui.py:211
 msgid "Expand"
 msgstr ""
 
-#: obox/components/ui.py:214
+#: obox/components/ui.py:212
 msgid "Close"
 msgstr ""
 
-#: obox/components/ui.py:215
+#: obox/components/ui.py:213
 msgid "All records"
 msgstr ""
 
 #: obox/contrib/analytics/templates/obox_analytics/components.html:81
+#: obox/templates/obox/base.html:153
 msgid "Search"
-msgstr ""
-
-#: obox/templates/obox/base.html
-msgid "Select options"
-msgstr ""
-
-#: obox/templates/obox/base.html
-msgid "No matching options"
 msgstr ""
 
 #: obox/contrib/analytics/templates/obox_analytics/components.html:98
@@ -136,8 +129,8 @@ msgstr ""
 msgid "Superuser access is required."
 msgstr ""
 
-#: obox/contrib/auth/admin.py:232 obox/contrib/auth/password_reset.py:292
-#: obox/contrib/auth/password_reset.py:330 obox/contrib/auth/views.py:206
+#: obox/contrib/auth/admin.py:232 obox/contrib/auth/password_reset.py:291
+#: obox/contrib/auth/password_reset.py:329 obox/contrib/auth/views.py:206
 msgid "Duplicate form fields are not permitted."
 msgstr ""
 
@@ -173,9 +166,9 @@ msgstr ""
 
 #: obox/contrib/auth/admin.py:336 obox/contrib/auth/admin.py:485
 #: obox/contrib/auth/admin.py:533 obox/contrib/auth/authorization.py:104
-#: obox/contrib/auth/password_reset.py:296
-#: obox/contrib/auth/password_reset.py:368
-#: obox/contrib/auth/password_reset.py:372 obox/contrib/auth/views.py:213
+#: obox/contrib/auth/password_reset.py:295
+#: obox/contrib/auth/password_reset.py:367
+#: obox/contrib/auth/password_reset.py:371 obox/contrib/auth/views.py:213
 #: obox/contrib/auth/views.py:221
 msgid "This field is required."
 msgstr ""
@@ -231,15 +224,15 @@ msgstr ""
 msgid "Username"
 msgstr ""
 
-#: obox/contrib/auth/password_reset.py:298
+#: obox/contrib/auth/password_reset.py:297
 msgid "Enter a valid email address."
 msgstr ""
 
-#: obox/contrib/auth/password_reset.py:370 obox/contrib/auth/views.py:215
+#: obox/contrib/auth/password_reset.py:369 obox/contrib/auth/views.py:215
 msgid "Use at most 1024 characters."
 msgstr ""
 
-#: obox/contrib/auth/password_reset.py:374
+#: obox/contrib/auth/password_reset.py:373
 msgid "The two password fields did not match."
 msgstr ""
 
@@ -448,7 +441,7 @@ msgstr ""
 
 #: obox/contrib/auth/templates/obox/auth/roles.html:86
 #: obox/contrib/auth/templates/obox/auth/user_form.html:192
-#: obox/templates/obox/generic/form.html:57
+#: obox/templates/obox/generic/form.html:44
 msgid "Save"
 msgstr ""
 
@@ -483,6 +476,7 @@ msgstr ""
 
 #: obox/contrib/auth/templates/obox/auth/user_form.html:99
 #: obox/contrib/auth/templates/obox/auth/user_form.html:108
+#: obox/templates/obox/base.html:156
 msgid "Remove"
 msgstr ""
 
@@ -528,7 +522,7 @@ msgid "Delete this user?"
 msgstr ""
 
 #: obox/contrib/auth/templates/obox/auth/users.html:40
-#: obox/templates/obox/generic/form.html:69
+#: obox/templates/obox/generic/form.html:56
 msgid "Delete"
 msgstr ""
 
@@ -544,7 +538,7 @@ msgstr ""
 msgid "No users found."
 msgstr ""
 
-#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:125
+#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:127
 msgid "Applications"
 msgstr ""
 
@@ -589,6 +583,14 @@ msgstr ""
 msgid "No tabs match your search."
 msgstr ""
 
+#: obox/templates/obox/base.html:154 obox/templates/obox/generic/fields.html:67
+msgid "Select options"
+msgstr ""
+
+#: obox/templates/obox/base.html:155 obox/templates/obox/generic/fields.html:86
+msgid "No matching options"
+msgstr ""
+
 #: obox/templates/obox/home.html:3
 msgid "Welcome to your workspace."
 msgstr ""
@@ -605,11 +607,11 @@ msgstr ""
 msgid "Forgot your password?"
 msgstr ""
 
-#: obox/templates/obox/generic/form.html:62
+#: obox/templates/obox/generic/form.html:49
 msgid "Save and add another"
 msgstr ""
 
-#: obox/templates/obox/generic/form.html:67
+#: obox/templates/obox/generic/form.html:54
 msgid "Save and continue editing"
 msgstr ""
 
@@ -682,27 +684,27 @@ msgstr ""
 msgid "No image"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:277
+#: obox/templates/obox/generic/grid.html:283
 msgid "No records."
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:316
+#: obox/templates/obox/generic/grid.html:322
 msgid "Loading more records…"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:317
+#: obox/templates/obox/generic/grid.html:323
 msgid "Couldn’t load more records."
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:320
+#: obox/templates/obox/generic/grid.html:326
 msgid "Retry"
 msgstr ""
 
-#: obox/templates/obox/generic/grid.html:371
+#: obox/templates/obox/generic/grid.html:377
 msgid "Scroll records horizontally"
 msgstr ""
 
-#: obox/web/navigation.py:92
+#: obox/web/navigation.py:94
 msgid "Home"
 msgstr ""
 

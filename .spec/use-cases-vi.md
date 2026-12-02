@@ -13,8 +13,8 @@
 - DB sinh khóa chính nguyên cho bản ghi dùng khóa đơn. SQLite dùng khóa nguyên tự sinh. PostgreSQL dùng identity hoặc sequence được đồng bộ sau khi nạp dữ liệu. Bật kiểm tra FK trên SQLite và giữ ràng buộc xóa cha khi còn con ở cả hai DB.
 - Tiền dùng `NUMERIC(10,2)`. Timestamp Chinook thiếu offset được hiểu là UTC khi nạp. `customer.email` bắt buộc. Tên như `playlist.name` có thể trùng.
 - Dùng truy vấn SQL viết tay trên chính fixture để đối chiếu số dòng, thứ tự, số lượng theo nhóm và tổng tiền. Chọn bản ghi thử theo dữ liệu đã nạp và thêm dòng biên khi cần. Cô lập các ca ghi để chúng chạy độc lập.
-- Kiểm tra service và SQL cho quy tắc dữ liệu, HTTP cho API, DOM cho HTML và dùng trình duyệt cho các tương tác như Sort, điều hướng bằng bàn phím và field điều kiện.
-- Ví dụ đường dẫn dùng prefix mặc định `/admin` cho HTML, `/v0/admin` cho API resource và slug khai báo tường minh khi đăng ký. `/v0/meta` nằm dưới prefix API `/v0`.
+- Kiểm tra service và SQL cho quy tắc dữ liệu, HTTP cho API, DOM cho HTML và dùng trình duyệt cho các tương tác như sắp xếp, điều hướng bằng bàn phím và nhập form.
+- Ví dụ đường dẫn dùng prefix mặc định `/admin` cho HTML, `/v0/admin` cho API resource và slug khai báo tường minh khi đăng ký.
 
 ## 3. Nhóm Phổ biến (C01–C70)
 
@@ -123,21 +123,19 @@
 - **M05 · Kanban lane lớn.** **Hoãn.** Nhóm Track theo `media_type_id`. Mỗi lane tải tối đa 50 thẻ ở lần đầu và có “Tải thêm” khi còn kết quả. Tổng từng lane khớp SQL.
 - **M06 · View làm tham số API.** **Hoãn.** `?view=<tên>` áp filter, sort và tập field của view đã lưu lên API. Các bản ghi và thứ tự khớp grid của view đó trong cùng phạm vi truy cập.
 
-### 4.2 Form nâng cao (M07–M11)
+### 4.2 Form nâng cao (M08–M11)
 
-- **M07 · Field điều kiện.** Trên form tạo Customer, `country = "USA"` hiển thị và bắt buộc `state`. Với nước khác, form ẩn `state` và server trả 422 nếu POST gửi giá trị khác rỗng. Form sửa giữ và cho sửa dữ liệu địa chỉ hiện có.
-- **M08 · Prefill từ URL.** Form tạo Customer nhận `country` và `support_rep_id` làm giá trị ban đầu có thể sửa và bỏ qua tham số lạ. Nếu app khóa `support_rep_id`, giá trị lấy từ ngữ cảnh server. URL không ghi đè được field khóa, POST sửa field khóa trả 403 và FK ngoài phạm vi được phép bị từ chối.
+- **M08 · Field khóa và quan hệ.** Nếu app khóa `support_rep_id`, form tạo Customer lấy giá trị từ ngữ cảnh server. POST sửa field khóa trả 403. FK ngoài phạm vi được phép bị từ chối.
 - **M09 · Tìm trong ô chọn FK.** **Hoãn.** Form Album tải từng nhóm lựa chọn Artist theo từ khóa khi người dùng tìm. Người có quyền tạo Artist có thể tạo bản ghi trong luồng chọn và dùng bản ghi mới ngay.
 - **M10 · Sửa quan hệ nhiều-nhiều.** **Hoãn.** Qua form Playlist, thêm hoặc bớt Track qua `playlist_track`. Thêm 20 Track trong một giao dịch và kiểm tra không trùng cặp khóa.
 - **M11 · Ô chọn phụ thuộc.** **Hoãn.** Chọn Artist trong form Track giới hạn Album thuộc về Artist đó. Chọn quốc gia thanh toán giới hạn gợi ý thành phố theo dữ liệu có sẵn.
 
-### 4.3 API nâng cao (M12–M16)
+### 4.3 API nâng cao (M12–M15)
 
 - **M12 · Upsert.** **Hoãn.** Với khóa khớp `Genre.name`, “Rock” cập nhật dòng sẵn có và “Vaporwave” tạo dòng mới. Response phân biệt hai kết quả. Nếu một tên Playlist khớp nhiều dòng, request báo lỗi và rollback. ID được chỉ định nhưng không tồn tại trả 404.
 - **M13 · Ghi theo lô.** **Hoãn.** Tạo, sửa và xóa theo lô có giới hạn cấu hình. Một dòng sai khiến cả lô rollback và lỗi chỉ rõ vị trí dòng. Lô vượt giới hạn trả 422.
 - **M14 · Mở rộng quan hệ.** **Hoãn.** API list Track cho phép mở rộng Album, Artist của Album và Genre thành đối tượng lồng nhau, đồng thời chọn field con. Số truy vấn tải quan hệ không tăng theo số Track.
 - **M15 · Link phân trang và tổng qua HEAD.** **Hoãn.** List có tổng số và link trang tiếp theo. `HEAD` trả tổng qua header với body rỗng. Đi theo các link trang tiếp theo duyệt đủ Track trong fixture.
-- **M16 · Metadata resource.** `GET /v0/meta` chỉ liệt kê resource người gọi có quyền list và các field công khai của chúng. Mỗi field mô tả tên JSON, kiểu, nullable, bắt buộc khi tạo, chỉ đọc, quan hệ và các lựa chọn được khai báo. Đối chiếu metadata với schema dùng để sinh form và kiểm tra theo hai tài khoản có quyền khác nhau.
 
 ### 4.4 Quyền và chia sẻ (M17–M20)
 

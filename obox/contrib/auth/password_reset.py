@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("obox.contrib.auth")
 RESET_URL_TOKEN = "set-password"  # noqa: S105
 _EMAIL_USER_RE = re.compile(
-    r'(^[-!#$%&\'*+/=?^_`{}|~0-9A-Z]+(\.[-!#$%&\'*+/=?^_`{}|~0-9A-Z]+)*\Z'
+    r"(^[-!#$%&\'*+/=?^_`{}|~0-9A-Z]+(\.[-!#$%&\'*+/=?^_`{}|~0-9A-Z]+)*\Z"
     r'|^"([\001-\010\013\014\016-\037!#-\[\]-\177]|'
     r'\\[\001-\011\013\014-\177])*"\Z)',
     re.IGNORECASE,
@@ -99,9 +99,10 @@ def _usable_password(user: Any) -> bool:
 
 
 def _unicode_ci_compare(left: str, right: str) -> bool:
-    return unicodedata.normalize("NFKC", left).casefold() == unicodedata.normalize(
-        "NFKC", right
-    ).casefold()
+    return (
+        unicodedata.normalize("NFKC", left).casefold()
+        == unicodedata.normalize("NFKC", right).casefold()
+    )
 
 
 def _valid_email(email: str) -> bool:
@@ -158,9 +159,7 @@ def _reset_link(request: Request, auth: Auth, uid: str, token: str) -> tuple[str
     return url, parts.scheme, parts.netloc
 
 
-async def _send_reset_emails(
-    app: _Runtime, auth: Auth, request: Request, email: str
-) -> None:
+async def _send_reset_emails(app: _Runtime, auth: Auth, request: Request, email: str) -> None:
     backend = auth.backend
     user_model = getattr(backend, "user_model", None)
     factory = getattr(backend, "session_factory", None)
@@ -378,11 +377,9 @@ def router(app: _Runtime, auth: Auth) -> APIRouter:
                 if not callable(hash_password):
                     raise ImproperlyConfigured("The auth backend does not support password resets.")
                 try:
-                    encoded = await hash_password(password1, user=user)
+                    encoded = await cast(Any, hash_password)(password1, user=user)
                 except BuilderValidationError as error:
-                    errors.setdefault("new_password2", []).extend(
-                        error.errors.get("password", [])
-                    )
+                    errors.setdefault("new_password2", []).extend(error.errors.get("password", []))
             if not errors and encoded is not None:
                 factory = getattr(backend, "session_factory", None)
                 if factory is None:

@@ -7,13 +7,14 @@ from fastapi.responses import Response
 
 from obox.core.async_utils import invoke
 from obox.core.exceptions import NotFound
-from obox.views.generic._model import ModelContextMixin, ModelT, ModelTemplateMixin
+from obox.views.generic._model import ModelPage, ModelT
 from obox.web.query import parameters
 
+HISTORY_PERMISSION = "activity.access_history"
 
-class HistoryView(ModelTemplateMixin, ModelContextMixin[ModelT]):
-    def get_template_names(self) -> list[str]:
-        return self.model_template_names(self.bound_resource().model, "history")
+
+class HistoryView(ModelPage[ModelT]):
+    template_name_suffix = "history"
 
     async def get(self, request: Request, **kwargs: Any) -> Response:
         from obox.contrib.activity.services import read

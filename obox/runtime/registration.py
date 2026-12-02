@@ -8,9 +8,7 @@ from typing import TYPE_CHECKING, Any
 from obox.api import ModelApi
 from obox.core.exceptions import ImproperlyConfigured
 from obox.resources import ModelResource
-from obox.runtime.metadata import ResourceMetadata, metadata_router
 from obox.views.generic import ModelView
-from obox.web.dependencies import permission_names
 
 if TYPE_CHECKING:
     from obox.apps import AppConfig
@@ -52,8 +50,7 @@ def mount_resource(
     view_path = (app.ui_path() if app else "/admin") + "/" + resource_slug
     ui = view_class.build_router(view_path, resource, permission_prefix=permission_prefix)
     base = app.api_path(runtime.settings) if app else runtime.settings.api_prefix + "/admin"
-    api: ModelApi[Any] = ModelApi()
-    api_router = api.build_resource_router(
+    api_router = ModelApi[Any]().build_resource_router(
         f"{base}/{resource_slug}", resource, permission_prefix=permission_prefix
     )
 
@@ -72,13 +69,6 @@ def mount_resource(
         api_router,
         app_api=app is not None and getattr(app, "api_prefix", None) is not None,
     )
-    policy = api.permissions.get("list", f"{permission_prefix}.list")
-    permissions = permission_names(policy, allow_public=True)
-    if not runtime._resource_metadata:
-        runtime.include_router(
-            metadata_router(runtime.settings.api_prefix, runtime._resource_metadata)
-        )
-    runtime._resource_metadata.append(ResourceMetadata(api_router.prefix, resource, permissions))
     runtime._resources[identity] = model
 
 

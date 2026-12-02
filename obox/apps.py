@@ -33,6 +33,7 @@ def validate_app_prefix(value: str | None, field: str) -> None:
 
 class AppConfig:
     name: str
+    ui_prefix: str | None = None
     routes: Sequence[Any] = ()
 
     def __init__(self, app_name: str) -> None:

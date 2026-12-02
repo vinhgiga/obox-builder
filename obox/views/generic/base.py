@@ -31,9 +31,9 @@ if TYPE_CHECKING:
 async def _html_error(request: Request, exc: Exception) -> Response:
     from jinja2 import TemplateNotFound
 
-    status = error_status(exc)
     if request.headers.get("x-obox-request") == "true":
         return await api_problem(request, exc)
+    status = error_status(exc)
     if status in {403, 404}:
         try:
             return await template_response(
@@ -88,6 +88,7 @@ class HTMLRoute(MethodRoute):
 
 
 class View:
+    template_name: str | None = None
     session: AsyncSession
     principal: Identity
     dependencies: ClassVar[Sequence[Dependency]] = ()
@@ -187,25 +188,12 @@ class View:
             **(self.extra_context or {}),
         }
 
-
-class TemplateResponseMixin(View):
-    template_name: str | None = None
-
-    def check(self) -> None:
-        super().check()
-        if (
-            type(self).get_template_names is TemplateResponseMixin.get_template_names
-            and not self.template_name
-        ):
-            raise ImproperlyConfigured("Define template_name or override get_template_names().")
-
     def get_template_names(self) -> list[str]:
-        if self.template_name is None:
+        if not self.template_name:
             raise ImproperlyConfigured("Define template_name or override get_template_names().")
         return [self.template_name]
 
     def render_to_response(self, context: dict[str, Any], **response_kwargs: Any) -> Response:
-
         runtime = self.request.app.state.obox
         templates = runtime.templates
         names = self.get_template_names()
@@ -224,15 +212,20 @@ class TemplateResponseMixin(View):
         self, context: dict[str, Any], **response_kwargs: Any
     ) -> Response:
         renderer = self.render_to_response
-        if type(self).render_to_response is TemplateResponseMixin.render_to_response:
+        if type(self).render_to_response is View.render_to_response:
             return cast(Response, await run_in_threadpool(renderer, context, **response_kwargs))
         return cast(Response, await invoke(renderer, context, **response_kwargs))
 
 
-class TemplateView(TemplateResponseMixin):
+class TemplateView(View):
     title: str | None = None
     component_names: Sequence[str] = ()
     components: Sequence[ComponentService] = ()
+
+    def check(self) -> None:
+        super().check()
+        if type(self).get_template_names is View.get_template_names:
+            self.get_template_names()
 
     async def get(self, request: Request, **kwargs: Any) -> Response:
         from obox.components.ui import render_components

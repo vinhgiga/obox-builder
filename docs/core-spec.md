@@ -23,9 +23,9 @@ Database/schema management remains SQLAlchemy/Alembic; no QuerySet emulation exi
 
 ## Forms
 
-`Form[S]` binds and renders HTML controls defined by a Pydantic schema. Override a
+`Form[S]` binds HTML controls defined by a Pydantic schema. Override a
 control with `field_options`. Await `is_valid()` before reading `cleaned_data`.
-Use `UploadFile` for multipart upload fields and `FileInput(max_size=...)` to
+Use `UploadFile` for multipart upload fields and `FileField(max_size=...)` to
 enforce a byte limit.
 
 A Resource supplies `write_schema` for model editing and owns the write
@@ -36,7 +36,7 @@ same Resource validation. Patch preserves all omitted fields.
 
 Supported views are `View`, `TemplateView`, `GridView`, `DetailView`, `FormView`,
 `CreateView`, `UpdateView` and `DeleteView`. Each request gets its own view and form.
-The lifecycle is `as_view()` → `setup()` → `dispatch()` → method handler.
+`as_view()` creates a FastAPI endpoint that sets up each request and calls the matching method handler.
 
 `ModelResource.get_queryset()` returns the scoped SQLAlchemy Select. `get_object()` applies
 lookup conversion and executes it. Context includes `object`,
@@ -50,7 +50,7 @@ and permission dependency. Reverse links use the host request's `url_for()`.
 HTML unsafe methods require the `csrftoken` cookie plus `csrfmiddlewaretoken`
 or `X-CSRFToken`. Origin/referer checks apply. Jinja2 context exposes `csrf_token`.
 Generic editing views use FastAPI's request form parsing, bind multipart text and
-files separately, and close uploads when the view exits. Built-in form templates
+files from the same form data, and close uploads when the view exits. Built-in form templates
 set the encoding automatically.
 See [File forms](examples/views/index.md#file-forms) for routing and list integration.
 

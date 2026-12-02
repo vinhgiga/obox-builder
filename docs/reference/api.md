@@ -84,6 +84,9 @@ Set `default_limit` or `max_limit` to change pagination. Use
 `api_context(permission=..., csrf=True)` on standalone FastAPI routes that
 need the Obox context.
 
+Generated route names follow `obox:api:<prefix>:<action>`. Set
+`error_status_overrides` to map domain exception types to HTTP error statuses.
+
 Cookie-authenticated writes require the CSRF token in `X-CSRFToken`. Scoped
 bearer tokens follow their granted permissions. Errors use
 `application/problem+json`. Invalid input returns 422, unavailable records

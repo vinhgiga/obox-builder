@@ -1,22 +1,27 @@
 """Group the HTML views generated for a ModelResource."""
 
-from typing import Generic, TypeVar
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 
+from obox.db.identity import model_permission
 from obox.resources import ModelResource
-from obox.views.generic._model import model_permission
-from obox.views.generic.detail import DetailView, SingleObjectMixin
+from obox.views.generic._model import ModelPage
+from obox.views.generic.detail import DetailView
 from obox.views.generic.edit import CreateView, DeleteView, UpdateView
-from obox.views.generic.history import HistoryView
 from obox.views.generic.list import GridView
 from obox.web.dependencies import permission_required
 
 ModelT = TypeVar("ModelT")
 
+if TYPE_CHECKING:
+    from obox.contrib.activity.views import HistoryView
 
-class _EditRedirectView(SingleObjectMixin[ModelT]):
+
+class _EditRedirectView(ModelPage[ModelT]):
     async def get(self, request: Request, **kwargs: object) -> RedirectResponse:
         await self.get_object()
         return RedirectResponse(
@@ -43,6 +48,8 @@ class ModelView(Generic[ModelT]):
         *,
         permission_prefix: str | None = None,
     ) -> APIRouter:
+        from obox.contrib.activity.views import HISTORY_PERMISSION, HistoryView
+
         resource.check_create()
         router = APIRouter(prefix=prefix, include_in_schema=False)
         routes = (
@@ -72,20 +79,11 @@ class ModelView(Generic[ModelT]):
             permission = (
                 f"{permission_prefix}.{operation}"
                 if permission_prefix is not None
-                else model_permission(
-                    resource.model,
-                    {
-                        "list": "view",
-                        "read": "view",
-                        "create": "add",
-                        "update": "change",
-                        "delete": "delete",
-                    }[operation],
-                )
+                else model_permission(resource.model, operation)
             )
             permissions = [permission]
             if role == "history":
-                permissions.append("activity.access_history")
+                permissions.append(HISTORY_PERMISSION)
             view.as_route(
                 router,
                 path,

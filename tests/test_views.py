@@ -84,7 +84,7 @@ def test_typed_form_view_renders_errors_and_reads_validated_attributes() -> None
     class Contact(forms.Form[ContactInput]):
         schema = ContactInput
         field_options: ClassVar[dict[str, forms.Field]] = {
-            "document": forms.FileField(required=False, widget=forms.FileInput(max_size=10))
+            "document": forms.FileField(required=False, max_size=10)
         }
 
     class ContactView(FormView):

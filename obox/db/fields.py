@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, Any
+from types import UnionType
+from typing import Annotated, Any, Union, get_args, get_origin
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -29,6 +30,29 @@ from obox.core.exceptions import BuilderValidationError, ImproperlyConfigured
 
 FieldRefs = Iterable[Any]
 
+SCALAR_KINDS = {
+    str: "text",
+    bool: "checkbox",
+    int: "number",
+    float: "number",
+    Decimal: "number",
+    date: "date",
+    datetime: "datetime-local",
+    time: "time",
+    UUID: "text",
+}
+
+
+def annotation_type(annotation: Any) -> tuple[Any, bool]:
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return annotation_type(get_args(annotation)[0])
+    if origin in (Union, UnionType):
+        args = get_args(annotation)
+        if len(args) == 2 and type(None) in args:
+            return annotation_type(next(arg for arg in args if arg is not type(None)))[0], True
+    return annotation, False
+
 
 FILTER_EMPTY_OPERATORS = frozenset({"is_empty", "is_not_empty"})
 FILTER_OPERATORS = frozenset(
@@ -44,6 +68,15 @@ class ModelField:
     required: bool
     readonly: bool
     exposed: bool
+
+    @property
+    def choices(self) -> list[str]:
+        column_type = self.column.type
+        return list(column_type.enums) if isinstance(column_type, sa.Enum) else []
+
+    @property
+    def nullable(self) -> bool:
+        return bool(self.column.nullable)
 
     def serialize(self, value: Any) -> Any:
         if "obox_files" in self.column.info and value is not None:
@@ -133,7 +166,7 @@ def inspect_fields(model: type[Any]) -> dict[str, ModelField]:
         except NotImplementedError:
             continue
         if (
-            annotation not in {str, int, bool, float, Decimal, date, datetime, time, UUID}
+            annotation not in SCALAR_KINDS
             and not (isinstance(annotation, type) and issubclass(annotation, Enum))
             and not isinstance(column.type, sa.JSON)
         ):

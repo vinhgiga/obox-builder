@@ -39,7 +39,6 @@ from obox.middleware.csrf import CsrfCookieMiddleware
 from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
-from obox.runtime.metadata import ResourceMetadata
 from obox.web.dependencies import (
     READ_METHODS,
     _RoutePermission,
@@ -188,7 +187,6 @@ class _Runtime:
         self._enforce_permissions = enforce_permissions
         self._public_routes: set[int] = set()
         self._resources: dict[tuple[str, str], type[Any]] = {}
-        self._resource_metadata: list[ResourceMetadata] = []
         self._apps: dict[str, AppConfig] = {}
         self._routes: dict[tuple[str, str], Route] = {}
         self._components: dict[tuple[str, str], ComponentService] = {}
