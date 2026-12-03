@@ -19,7 +19,6 @@ from starlette.routing import NoMatchFound
 from obox.apps import AppConfig
 from obox.contrib.auth.authorization import Authorization
 from obox.contrib.auth.backends import Backend, ModelBackend, TokenBackend
-from obox.contrib.auth.models import user_roles
 from obox.contrib.auth.password_validation import get_password_validators
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import ANONYMOUS, Identity
@@ -32,9 +31,7 @@ if TYPE_CHECKING:
 
 class AuthConfig(AppConfig):
     name = "obox.contrib.auth"
-    label = "auth"
-    verbose_name = N_("Users and roles")
-    migration_tables = [user_roles]
+    _title = N_("Users and roles")
 
     async def get_navigation(
         self, obox: _Runtime, request: Request, ctx: Context
@@ -186,7 +183,6 @@ class Auth:
             or path.startswith(self._api_prefix + "/")
             or path == self._api_prefix + ":describe"
             or file_api
-            or getattr(request.state, "obox_app_api", False)
         ):
             values = request.headers.getlist("authorization")
             parts = values[0].split() if len(values) == 1 else []
@@ -335,10 +331,10 @@ class Auth:
 
             config = app.apps.get(self.name)
             if isinstance(config, AuthConfig):
-                config.ui_prefix = self.prefix
+                config._ui_prefix = self.prefix
             else:
-                config = AuthConfig(AuthConfig.name)
-                config.ui_prefix = self.prefix
+                config = AuthConfig()
+                config._ui_prefix = self.prefix
                 app.add_app(config)
             app.include_router(
                 router(app, self, mapper.class_, roles.mapper.class_),

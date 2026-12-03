@@ -24,30 +24,25 @@ INVENTORY_API = "/v0/inventory/item"
 
 
 class InventoryConfig(AppConfig):
-    name = "tests"
-    label = "inventory"
-
-    def ready(self) -> None:
-        self.register(Items)
+    name = "inventory"
+    routes = [Items]
 
 
 class ItemViews(ModelView[Item]):
     resource = Items
-    slug = "stock-items"
+    name = "stock_items"
 
 
-def test_app_registration_rejects_adapter_arguments() -> None:
+def test_app_routes_replace_registration_method() -> None:
     config = InventoryConfig("tests")
-    with pytest.raises(TypeError):
-        config.register(Items, views=ItemViews)  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        config.register(Items, api=None)  # type: ignore[call-arg]
+    assert config.routes == [Items]
+    assert not hasattr(config, "register")
 
 
 def test_installed_app_exposes_shared_resource_views_and_api() -> None:
     async def scenario() -> None:
         async with configured():
-            settings.INSTALLED_APPS = ["tests.test_declarative_apps.InventoryConfig"]
+            settings.INSTALLED_APPS = [InventoryConfig("tests")]
             app = authenticated_app()
             Obox(app)
             assert INVENTORY_API in app.openapi()["paths"]
@@ -87,10 +82,8 @@ def test_app_declarations_accept_a_model_view() -> None:
         resource = Items
 
     class Inventory(AppConfig):
-        label = "inventory"
-
-        def ready(self) -> None:
-            self.register(ItemPages)
+        name = "inventory"
+        routes = [ItemPages]
 
     async def scenario() -> None:
         async with configured():
@@ -126,13 +119,8 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
         return {"state": "ready"}
 
     class Inventory(AppConfig):
-        label = "inventory"
-        ui_prefix = "/manage/inventory"
-        api_prefix = "/service/inventory"
-        routers: list[APIRouter] = [router]
-
-        def ready(self) -> None:
-            self.register(StockViews)
+        name = "inventory"
+        routes = [StockViews, router]
 
     async def scenario() -> None:
         async with configured():
@@ -140,8 +128,8 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
             app = authenticated_app()
             Obox(app)
             schema = app.openapi()["paths"]
-            assert set(schema["/service/inventory/stock-items"]) == {"get", "post"}
-            assert "/v0/inventory/stock-items" not in schema
+            api_path = "/v0/inventory/stock_items"
+            assert set(schema[api_path]) == {"get", "post"}
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -150,7 +138,7 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
                     headers={"x-test-user": "admin"},
                 ) as client,
             ):
-                root = "/manage/inventory/stock-items"
+                root = "/inventory/stock_items"
                 assert (await client.get(f"{root}/new")).status_code == 200
                 created = await client.post(
                     f"{root}/new",
@@ -161,18 +149,16 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
                     },
                 )
                 assert created.headers["location"] == root
-                rest = await client.get("/service/inventory/stock-items")
+                rest = await client.get(api_path)
                 row = rest.json()["items"][0]
                 assert (await client.get(f"{root}/{row['id']}")).text == "alpha"
-                assert (await client.get("/service/inventory/status")).json() == {"state": "ready"}
-                assert (
-                    await client.get("/service/inventory/stock-items", headers={"x-test-user": ""})
-                ).status_code == 401
+                assert (await client.get("/v0/inventory/status")).json() == {"state": "ready"}
+                assert (await client.get(api_path, headers={"x-test-user": ""})).status_code == 401
 
     asyncio.run(scenario())
 
 
-def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
+def test_token_auth_applies_to_installed_api_routes() -> None:
     router = APIRouter()
     guard = [Depends(permission_required("tests.view_item"))]
 
@@ -182,18 +168,12 @@ def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
     router.add_api_route("/status", status, methods=["GET"], dependencies=guard)
 
     class Inventory(AppConfig):
-        ui_prefix = "/inventory/html"
-        api_prefix = "/inventory"
-        routers: list[APIRouter] = [router]
-
-        def ready(self) -> None:
-            self.register(Items)
+        name = "inventory"
+        routes = [Items, router]
 
     class Shop(AppConfig):
-        label = "shop"
-
-        def ready(self) -> None:
-            self.register(Items)
+        name = "shop"
+        routes = [Items]
 
     async def scenario() -> None:
         async with configured():
@@ -221,17 +201,19 @@ def test_custom_api_prefix_keeps_token_auth_on_installed_api_routes() -> None:
                 transport = httpx.ASGITransport(app=app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                     await login(client)
-                    token = (await issue(client, ["tests.view_item", "tests.item.list"]))["token"]
+                    token = (await issue(client, ["tests.view_item", "inventory.item.list"]))[
+                        "token"
+                    ]
                 async with httpx.AsyncClient(
                     transport=transport,
                     base_url="http://test",
                     headers={"authorization": f"Bearer {token}"},
                 ) as bearer:
-                    api_path = "/inventory/item"
+                    api_path = "/v0/inventory/item"
                     assert (await bearer.get(api_path)).status_code == 200
                     assert (await bearer.get("/v0/shop/item")).status_code == 403
-                    assert (await bearer.get("/inventory/status")).status_code == 200
-                    assert (await bearer.get("/inventory/html/item")).status_code == 401
+                    assert (await bearer.get("/v0/inventory/status")).status_code == 200
+                    assert (await bearer.get("/inventory/item")).status_code == 401
                     assert (await bearer.get("/inventory/raw")).status_code == 401
                     assert (await bearer.post(api_path, json={})).status_code == 403
 
@@ -245,15 +227,12 @@ class ModelOnlyApi(ModelApi[Item]):
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
-        ({"views": [Items, ItemViews]}, "AppConfig.register"),
-        ({"ready": lambda config: config.register(GridView)}, "ModelResource or ModelView"),
-        (
-            {"ready": lambda config: config.register("tests.test_resources.Items")},
-            "ModelResource or ModelView",
-        ),
-        ({"apis": [Items]}, "AppConfig.register"),
-        ({"ui_prefix": "manage"}, "ui_prefix must be an absolute URL path"),
-        ({"api_prefix": "/{app}"}, "api_prefix must be an absolute URL path"),
+        ({"views": [Items, ItemViews]}, "AppConfig.name and AppConfig.routes"),
+        ({"routes": [GridView]}, "mapped SQLAlchemy model"),
+        ({"routes": ["tests.test_resources.Items"]}, "mapped SQLAlchemy model"),
+        ({"apis": [Items]}, "AppConfig.name and AppConfig.routes"),
+        ({"ui_prefix": "manage"}, "AppConfig.name and AppConfig.routes"),
+        ({"api_prefix": "/{app}"}, "AppConfig.name and AppConfig.routes"),
     ],
 )
 def test_invalid_declarative_app_configuration_fails_at_startup(

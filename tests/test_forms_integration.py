@@ -59,8 +59,11 @@ class ItemForm(forms.Form[ItemInput]):
 @asynccontextmanager
 async def configured() -> AsyncIterator[None]:
     from obox.apps import Apps, apps
+    from obox.contrib import admin
 
     registry = vars(apps).copy()
+    admin_registry = admin.site._registry.copy()
+    admin.site._registry.clear()
     vars(apps).clear()
     vars(apps).update(vars(Apps()))
     previous = settings._wrapped
@@ -99,6 +102,8 @@ async def configured() -> AsyncIterator[None]:
                 await connection.execute(sa.schema.DropSchema(schema, cascade=True))
             await provisioner.dispose()
         settings._wrapped = previous
+        admin.site._registry.clear()
+        admin.site._registry.update(admin_registry)
         vars(apps).clear()
         vars(apps).update(registry)
 

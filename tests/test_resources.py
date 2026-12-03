@@ -10,6 +10,7 @@ from obox import ModelResource, Obox, permission_required
 from obox.api import ModelApi
 from obox.apps import AppConfig
 from obox.conf import settings
+from obox.contrib import admin
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal, ScopedIdentity
 from obox.db.engine import default_session_factory
@@ -106,7 +107,8 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
     async def scenario() -> None:
         async with configured():
             app = authenticated_app()
-            Obox(app).register(Items)
+            admin.site.register(Items)
+            Obox(app)
             api_path = "/v0/admin/item"
             item_path = f"{api_path}/1"
             delete_path = item_path
@@ -204,8 +206,8 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
             async with engine.begin() as connection:
                 await connection.run_sync(AlbumBase.metadata.create_all)
             app = authenticated_app()
-            obox = Obox(app)
-            obox.register(AlbumResource)
+            admin.site.register(AlbumResource)
+            Obox(app)
             async with default_session_factory().begin() as session:
                 session.add(
                     Album(
@@ -302,15 +304,12 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
 
     class ItemPages(ModelView[Item]):
         resource = Items
-        slug = "inventory"
+        name = "inventory"
         detail_view = ItemDetail
 
     class Inventory(AppConfig):
         name = "tests"
-        label = "tests"
-
-        def ready(self) -> None:
-            self.register(ItemPages)
+        routes = [ItemPages]
 
     async def scenario() -> None:
         async with configured():
@@ -378,7 +377,8 @@ def test_startup_audits_native_route_permissions_and_order(
             outer = APIRouter()
             outer.include_router(inner)
             app.include_router(outer)
-            Obox(app).register(Items)
+            admin.site.register(Items)
+            Obox(app)
             with pytest.raises(ImproperlyConfigured, match=message):
                 async with app.router.lifespan_context(app):
                     pytest.fail("Invalid route configuration must fail at startup.")

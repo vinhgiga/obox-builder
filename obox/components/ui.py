@@ -146,7 +146,7 @@ def build_component_ui(
             ]
             base = request.url.remove_query_params("offset")
             config = obox.apps[app_label]
-            back = localize(request, config.ui_path())
+            back = localize(request, config._ui_prefix)
             return cast(
                 HTMLResponse,
                 await template_response(

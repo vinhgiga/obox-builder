@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import inspect
+from sqlalchemy.orm import Mapper
+
 from obox.api import ModelApi
 from obox.core.exceptions import ImproperlyConfigured
 from obox.resources import ModelResource
@@ -15,47 +18,59 @@ if TYPE_CHECKING:
     from obox.runtime.runtime import _Runtime
 
 
-def mount_resource(
-    runtime: _Runtime,
-    target: type[Any],
-    *,
-    slug: str | None = None,
-    app: AppConfig | None = None,
-) -> None:
+def mount_resource(runtime: _Runtime, target: object, *, app: AppConfig | None = None) -> None:
     runtime.check_mutable()
-    view_class: type[ModelView[Any]]
-    if isinstance(target, type) and issubclass(target, ModelView):
-        view_class = target
-        resource_class = getattr(target, "resource", None)
-        if not isinstance(resource_class, type) or not issubclass(resource_class, ModelResource):
-            raise ImproperlyConfigured("Define a ModelResource class on the ModelView.")
-        slug = slug or target.slug
-    elif isinstance(target, type) and issubclass(target, ModelResource):
+    view_class: type[ModelView[Any]] = ModelView
+    api_class: type[ModelApi[Any]] = ModelApi
+    name: object = None
+    if isinstance(target, type) and issubclass(target, ModelResource):
         resource_class = target
-        view_class = ModelView
+    elif isinstance(target, type) and issubclass(target, (ModelView, ModelApi)):
+        declared = getattr(target, "resource", None)
+        if not isinstance(declared, type) or not issubclass(declared, ModelResource):
+            raise ImproperlyConfigured("Define a ModelResource class on the model adapter.")
+        resource_class = declared
+        name = target.name
+        if issubclass(target, ModelView):
+            view_class = target
+        else:
+            api_class = target
+    elif isinstance(target, type) and isinstance(inspect(target, raiseerr=False), Mapper):
+        resource_class = type(f"{target.__name__}Resource", (ModelResource,), {"model": target})
     else:
-        raise ImproperlyConfigured("Register a ModelResource or ModelView subclass.")
+        raise ImproperlyConfigured(
+            "Register a mapped SQLAlchemy model, ModelResource, ModelView or ModelApi."
+        )
+
     resource = resource_class()
     model = resource.model
     auth_model = getattr(getattr(runtime.auth, "backend", None), "user_model", None)
     if model is auth_model or model.__module__ == "obox.contrib.auth.models":
         raise ImproperlyConfigured("Authentication models use the dedicated account routes.")
-    resource_slug = _slug(slug or _model_slug(model.__name__))
-    service = app.label if app else "admin"
-    resource_name = resource_slug.replace("-", "_")
-    identity = service, resource_name
-    permission_prefix = f"{service}.{resource_name}"
+    if name is None:
+        name = resource.name if resource.name is not None else _model_name(model)
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        raise ImproperlyConfigured("Resource names must be lowercase identifiers.")
+    if app is None:
+        app = max(
+            (config for config in runtime.apps.values() if config._owns_model(model)),
+            key=lambda config: len(config._package),
+            default=None,
+        )
+    service = app._label if app else "admin"
+    identity = service, name
+    permission_prefix = f"{service}.{name}"
     if identity in runtime._resources:
         raise ImproperlyConfigured(f"Resource {permission_prefix!r} is already registered.")
-    view_path = (app.ui_path() if app else "/admin") + "/" + resource_slug
-    ui = view_class.build_router(view_path, resource, permission_prefix=permission_prefix)
-    base = app.api_path(runtime.settings) if app else runtime.settings.api_prefix + "/admin"
-    api_router = ModelApi[Any]().build_resource_router(
-        f"{base}/{resource_slug}", resource, permission_prefix=permission_prefix
+    path = f"/{service}/{name}"
+    ui = view_class.build_router(path, resource, permission_prefix=permission_prefix)
+    api = api_class().build_resource_router(
+        runtime.settings.api_prefix + path, resource, permission_prefix=permission_prefix
     )
 
     runtime.add_ui_prefix(ui.prefix)
     runtime.include_router(ui, ui=True)
+    runtime.include_router(api)
     if app:
         app._registered_resources.append(
             {
@@ -65,19 +80,10 @@ def mount_resource(
                 "create_permission": f"{permission_prefix}.create",
             }
         )
-    runtime.include_router(
-        api_router,
-        app_api=app is not None and getattr(app, "api_prefix", None) is not None,
-    )
     runtime._resources[identity] = model
 
 
-def _slug(name: str) -> str:
-    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
-        raise ImproperlyConfigured("Use a resource slug starting with a lowercase letter.")
-    return name
-
-
-def _model_slug(name: str) -> str:
-    words = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
-    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", words).lower()
+def _model_name(model: type[Any]) -> object:
+    words = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", model.__name__)
+    default = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", words).lower()
+    return vars(model).get("__obox_name__", default)

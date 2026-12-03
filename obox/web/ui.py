@@ -1,7 +1,6 @@
 """Shared templates and navigation for optional applications."""
 
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -31,7 +30,7 @@ async def template_context(app: Any, request: Request, ctx: Context) -> dict[str
 
 
 def create_templates(settings: RuntimeConfig, apps: Sequence[AppConfig] = ()) -> Jinja2Templates:
-    directories = [*settings.template_dirs, *(Path(app.path) / "templates" for app in apps)]
+    directories = [*settings.template_dirs, *(app._directory / "templates" for app in apps)]
     loader = ChoiceLoader(
         [
             FileSystemLoader(directories),

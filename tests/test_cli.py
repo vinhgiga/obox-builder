@@ -187,7 +187,7 @@ def test_startapp_uses_a_lowercase_label_for_an_uppercase_package(
     monkeypatch.syspath_prepend(str(tmp_path))
     config = AppConfig.create(startapp("StockItems"))
     assert config.name == "StockItems"
-    assert config.label == "stockitems"
+    assert config._label == "stockitems"
 
 
 def test_generated_project_runs_in_an_isolated_process(

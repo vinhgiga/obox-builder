@@ -74,7 +74,7 @@ def test_registry_populates_config_models_ready_in_order(
     registry.populate(["v01_app.apps.Config"])
     assert v01_app.events == ["config", "models", "ready"]
     explicit = AppConfig.create("v01_app.apps.Config")
-    assert explicit.label == "v01_app"
+    assert explicit.name == "v01_app"
     with pytest.raises(ImproperlyConfigured, match="unique"):
         Apps().populate(["v01_app.apps.Config", "v01_app.apps.Config"])
     for name in ("v01_app.apps", "v01_app.models", "v01_app"):

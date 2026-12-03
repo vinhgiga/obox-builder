@@ -24,6 +24,7 @@ from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
 from obox.runtime.runtime import _Runtime
+from obox.views.generic import TemplateView
 from obox.web.identity import get_principal
 from obox.web.schemas import ApiRequest, ApiResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -82,6 +83,10 @@ ACTOR = Principal(
 ROOT = "/v0/metrics/components"
 
 
+class MetricsConfig(AppConfig):
+    name = "metrics"
+
+
 @asynccontextmanager
 async def runtime(
     tmp_path: Path,
@@ -91,10 +96,8 @@ async def runtime(
     actor: Any = ACTOR,
 ) -> AsyncIterator[tuple[_Runtime, httpx.AsyncClient]]:
 
-    config = AppConfig("obox")
-    config.label = "metrics"
-    config.ui_prefix = "/admin/metrics"
-    config.components, config.routes = components, routes
+    config = MetricsConfig("obox")
+    config.routes = [*components, *routes]
     engine = create_async_engine(os.getenv("OBOX_TEST_DATABASE_URL", "sqlite+aiosqlite://"))
     namespace = "component_" + uuid4().hex if engine.dialect.name == "postgresql" else None
     if namespace:
@@ -242,21 +245,21 @@ def test_template_components_use_explicit_names_and_filters(tmp_path: Path) -> N
     template_dir = tmp_path / "metrics"
     template_dir.mkdir()
     (template_dir / "report.html").write_text("{{ components.matrix }}{{ components.east }}")
-    route = Route(
-        "/report",
-        "metrics/report.html",
-        permission="metrics.pages.report",
-        components=["matrix", "east"],
-    )
+
+    class Report(TemplateView):
+        template_name = "metrics/report.html"
+        component_names = ["matrix", "east"]
+
+    route = Route("/report", Report, permission="metrics.pages.report")
 
     async def scenario() -> None:
         east = Matrix(name="east", filters={"region_name": "East"})
         async with runtime(tmp_path, components=[Matrix, east], routes=[route]) as (obox, client):
-            local = "/admin/metrics/_components/"
-            assert (await client.get("/admin/metrics/report")).status_code == 403
+            local = "/metrics/_components/"
+            assert (await client.get("/metrics/report")).status_code == 403
             actor = replace(ACTOR, permissions=ACTOR.permissions | {"metrics.pages.report"})
             obox.app.dependency_overrides[get_principal] = lambda: actor
-            html = await client.get("/vi/admin/metrics/report")
+            html = await client.get("/vi/metrics/report")
             assert html.status_code == 200, html.text
             assert "/vi" + local + "east/data" in html.text
             assert (await client.get(local + "matrix/data")).json()["total"] == ["30.03"]
@@ -363,11 +366,15 @@ def test_template_components_are_escaped_and_isolated(tmp_path: Path) -> None:
             self.state.append("one")
             return {"value": "<img src=x>", "count": len(self.state)}
 
+    class Notes(TemplateView):
+        template_name = "notes.html"
+        component_names = ["note"]
+
     async def scenario() -> None:
-        route = Route("/notes", "notes.html", components=["note"])
+        route = Route("/notes", Notes)
         async with runtime(tmp_path, components=[Note], routes=[route]) as (_, client):
             for _ in range(2):
-                response = await client.get("/admin/metrics/notes")
+                response = await client.get("/metrics/notes")
                 assert response.status_code == 200
                 assert response.text == "&lt;img src=x&gt;:1" * 2
             assert Note.state == []
@@ -377,7 +384,12 @@ def test_template_components_are_escaped_and_isolated(tmp_path: Path) -> None:
 
 def test_template_component_data_requires_each_permission_layer(tmp_path: Path) -> None:
     (tmp_path / "report.html").write_text("{{ components.protected }}")
-    route = Route("/report", "report.html", components=["protected"])
+
+    class Report(TemplateView):
+        template_name = "report.html"
+        component_names = ["protected"]
+
+    route = Route("/report", Report)
     actors = (
         (Principal(), 401),
         (Principal(is_authenticated=True, permissions=frozenset({"tests.view_record"})), 403),
@@ -413,7 +425,7 @@ def test_template_component_data_requires_each_permission_layer(tmp_path: Path) 
                 _,
                 client,
             ):
-                response = await client.get("/admin/metrics/_components/protected/data")
+                response = await client.get("/metrics/_components/protected/data")
                 assert response.status_code == status, response.text
 
     asyncio.run(scenario())
@@ -421,7 +433,12 @@ def test_template_component_data_requires_each_permission_layer(tmp_path: Path) 
 
 def test_unknown_component_fails_before_database_startup() -> None:
     config = AppConfig("obox")
-    config.routes = [Route("/missing", "page.html", components=["missing"])]
+
+    class Missing(TemplateView):
+        template_name = "page.html"
+        component_names = ["missing"]
+
+    config.routes = [Route("/missing", Missing)]
     sessions = sessions_for("sqlite+aiosqlite://")
     with (
         track_checkouts(sessions) as checkouts,
@@ -447,10 +464,8 @@ def test_invalid_components_fail_before_database_startup(
     tmp_path: Path, component: Component
 ) -> None:
 
-    config = AppConfig("obox")
-    config.label = "metrics"
-    config.ui_prefix = "/admin/metrics"
-    config.components = [component]
+    config = MetricsConfig("obox")
+    config.routes = [component]
 
     def build() -> None:
         session_factory = sessions_for("sqlite+aiosqlite://")

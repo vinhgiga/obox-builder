@@ -806,11 +806,8 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
         assert "Related records" in (await response(client, f"{UI}/playlist/1")).text
 
         class Prefixed(AppConfig):
-            label = "records"
-            ui_prefix = "/operations"
-
-            def ready(self) -> None:
-                self.register(RESOURCES[Artist])
+            name = "records"
+            routes = [RESOURCES[Artist]]
 
         host = FastAPI()
 
@@ -819,7 +816,6 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
             return {"ready": True}
 
         config = Prefixed("tests")
-        config.ready()
         build_runtime(
             host,
             RuntimeConfig(
@@ -835,7 +831,7 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
             transport=httpx.ASGITransport(app=host), base_url="http://test"
         ) as integrated:
             assert (await get(integrated, "/host")) == {"ready": True}
-            assert (await response(integrated, "/operations/artist")).is_success
+            assert (await response(integrated, "/records/artist")).is_success
             assert (await get(integrated, "/integration/records/artist/1"))["name"] == "AC/DC"
             assert (await integrated.get("/integration/meta")).status_code == 404
             assert "/integration/meta" not in host.openapi()["paths"]
@@ -1163,7 +1159,7 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
                     ),
                 ),
             )
-            mount_resource(service, views or resource, slug="genre")
+            mount_resource(service, views or resource)
             return service.app
 
         app = make_app(Genres, GenreViews)
@@ -1189,6 +1185,7 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
             genre_alias: Mapped[str | None]
 
         class UpdatedGenreResource(ModelResource[UpdatedGenre]):
+            name = "genre"
             model = UpdatedGenre
 
         async with sessions.begin() as db:

@@ -219,6 +219,7 @@ def check_route_conflicts(routes: Iterable[RouteContext], *, generated_only: boo
 class ModelApi(Generic[ModelT]):
     """Declare CRUD and custom routes for a ModelResource."""
 
+    name: str | None = None
     prefix: str
     resource: type[ModelResource[ModelT]]
     actions: Collection[RouterMethod] | None = None

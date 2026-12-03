@@ -5,6 +5,7 @@ from decimal import Decimal
 import httpx
 import pytest
 from obox import ModelResource, Obox
+from obox.contrib import admin
 from obox.core.exceptions import ImproperlyConfigured, ResourceConflict
 from obox.core.principal import ANONYMOUS
 from obox.db.engine import default_session_factory
@@ -109,6 +110,7 @@ def test_rest_and_html_delete_share_after_commit_hook(caplog: pytest.LogCaptureF
         raise RuntimeError("notification failed")
 
     class Deletions(ModelResource[Item]):
+        name = "items"
         model = Item
 
         async def perform_destroy(self, obj: Item) -> None:
@@ -120,8 +122,8 @@ def test_rest_and_html_delete_share_after_commit_hook(caplog: pytest.LogCaptureF
     async def scenario() -> None:
         async with configured():
             app = authenticated_app()
-            runtime = Obox(app)
-            runtime.register(Deletions, slug="items")
+            admin.site.register(Deletions)
+            Obox(app)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(

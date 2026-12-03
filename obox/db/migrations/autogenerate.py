@@ -32,7 +32,7 @@ from obox.db.migrations.graph import MigrationHistory
 
 
 def _model_tables(app: AppConfig) -> Iterator[sa.Table]:
-    yield from getattr(app, "migration_tables", ())
+    yield from app._tables
     for model in app.models.values():
         mapper = sa.inspect(model, raiseerr=False)
         if isinstance(mapper, Mapper) and isinstance(mapper.local_table, sa.Table):
@@ -45,14 +45,14 @@ def _target_metadata(apps: Sequence[AppConfig]) -> tuple[sa.MetaData, dict[str, 
     for app in apps:
         for table in _model_tables(app):
             if table.key in owners and (
-                owners[table.key] != app.label or tables[table.key] is not table
+                owners[table.key] != app._label or tables[table.key] is not table
             ):
                 raise ValueError(
                     f"Table {table.key!r} is declared more than once "
-                    f"({owners[table.key]!r} and {app.label!r})."
+                    f"({owners[table.key]!r} and {app._label!r})."
                 )
             tables[table.key] = table
-            owners[table.key] = app.label
+            owners[table.key] = app._label
     for table in tables.values():
         for fk in table.foreign_keys:
             try:

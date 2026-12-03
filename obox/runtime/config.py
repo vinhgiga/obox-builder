@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from os import PathLike
@@ -45,7 +46,8 @@ class RuntimeConfig:
             raise ImproperlyConfigured("TEMPLATE_DIRS must be a sequence of paths.")
         if any(not isinstance(path, str | PathLike) for path in self.template_dirs):
             raise ImproperlyConfigured("TEMPLATE_DIRS must contain paths.")
-        from obox.apps import validate_app_prefix
-
-        validate_app_prefix(self.api_prefix or "", "api_prefix")
+        if not isinstance(self.api_prefix, str) or not re.fullmatch(
+            r"(?:/[a-zA-Z0-9_-]+)+", self.api_prefix
+        ):
+            raise ImproperlyConfigured("API prefix must be an absolute URL path.")
         object.__setattr__(self, "template_dirs", tuple(self.template_dirs))

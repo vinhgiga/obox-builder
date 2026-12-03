@@ -43,6 +43,7 @@ WriteAction = Literal["create", "update", "delete"]
 class ModelResource(Generic[ModelT]):
     """Declare fields, visibility and write rules once for both adapters."""
 
+    name: str | None = None
     model: type[ModelT]
     write_schema: type[BaseModel] | None = None
     load_options: Sequence[Any] = ()

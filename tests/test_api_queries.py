@@ -92,7 +92,7 @@ async def application(
             ),
         )
         for model, slug in [(Customer, "customers"), (Invoice, "invoices"), (TypedRow, "types")]:
-            mount_resource(runtime, resource_for(model), slug=slug)
+            mount_resource(runtime, resource_for(model, name=slug))
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

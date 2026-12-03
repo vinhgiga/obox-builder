@@ -24,7 +24,8 @@ from starlette.routing import Route as StarletteRoute
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from obox.apps import AppConfig, validate_app_prefix
+from obox.apps import AppConfig
+from obox.components.declarations import Component
 from obox.components.service import ComponentService
 from obox.core.async_utils import invoke
 from obox.core.exceptions import (
@@ -52,10 +53,6 @@ from obox.web.routes import api_problem
 from obox.web.staticfiles import AssetMount
 
 logger = logging.getLogger(__name__)
-
-
-async def _mark_app_api(request: Request) -> None:
-    request.state.obox_app_api = True
 
 
 def _secure_fastapi_docs(app: FastAPI, permission: str) -> None:
@@ -108,6 +105,7 @@ class _Runtime:
         *,
         settings: RuntimeConfig | None = None,
         app_configs: Sequence[AppConfig] = (),
+        admin_targets: Sequence[type[Any]] = (),
         features: Sequence[Any] = (),
         enforce_permissions: bool = False,
         docs_permission: str = "site.view_api_docs",
@@ -233,11 +231,10 @@ class _Runtime:
         from obox.runtime.registration import mount_resource
 
         self.finish_apps()
-        for config in self._apps.values():
-            for target, slug in config._resource_declarations:
-                mount_resource(self, target, app=config, slug=slug)
+        for target in admin_targets:
+            mount_resource(self, target)
         bind_templates(self)
-        if any(config.routes or config._registered_resources for config in self._apps.values()):
+        if self._routes or any(config._registered_resources for config in self._apps.values()):
             from obox.web.navigation import build_catalog
 
             self.include_router(build_catalog(self), ui=True, permission="site.view_home")
@@ -299,31 +296,19 @@ class _Runtime:
 
     def add_app(self, config: AppConfig) -> None:
         self.check_mutable()
-        if hasattr(config, "views") or hasattr(config, "apis"):
-            raise ImproperlyConfigured("Replace views and apis with AppConfig.register().")
+        config._check_options()
         config = copy(config)
         config._registered_resources = []
-        if (
-            not isinstance(config.label, str)
-            or not re.fullmatch(r"[a-z][a-z0-9_]*", config.label)
-            or config.label in LANGUAGES
-        ):
-            raise ImproperlyConfigured("Application labels must be lowercase identifiers.")
-        tab_bar_color = getattr(config, "tab_bar_color", "#f3f4f6")
-        if not re.fullmatch(r"#[\da-fA-F]{6}", tab_bar_color):
-            raise ImproperlyConfigured("AppConfig.tab_bar_color must be a six-digit hex color.")
-        if any(not isinstance(router, APIRouter) for router in getattr(config, "routers", ())):
-            raise ImproperlyConfigured("AppConfig.routers must contain APIRouter instances.")
-        validate_app_prefix(getattr(config, "api_prefix", None), "api_prefix")
-        if config.label in self._apps or any(c.name == config.name for c in self._apps.values()):
-            raise ImproperlyConfigured(f"Application {config.label!r} is already installed.")
-        self._apps[config.label] = config
+        if config._label in self._apps:
+            raise ImproperlyConfigured(f"Application {config.name!r} is already installed.")
+        self._apps[config._label] = config
 
     def finish_apps(self) -> None:
         from obox.components.api import build_component_api
+        from obox.runtime.registration import mount_resource
         from obox.web.ui import create_templates
 
-        paths = [config.ui_path() for config in self._apps.values()]
+        paths = [config._ui_prefix for config in self._apps.values()]
         if any(path.split("/")[1] in LANGUAGES for path in paths):
             raise ImproperlyConfigured("Application UI paths must not use language prefixes.")
         if any(
@@ -337,39 +322,39 @@ class _Runtime:
         ):
             raise ImproperlyConfigured("Application UI prefixes must not overlap.")
         self.templates = create_templates(self.settings, tuple(self._apps.values()))
-        for config in self._apps.values():
-            components = getattr(config, "components", ())
-            routers = getattr(config, "routers", ())
-            api_prefix = getattr(config, "api_prefix", None)
-            for declaration in components:
-                service = ComponentService.bind(self, declaration, app_label=config.label)
-                key = config.label, service.name
-                if key in self._components:
-                    raise ImproperlyConfigured(
-                        "Component names must be unique within an application."
-                    )
-                self._components[key] = service
-            if components:
+        for label, config in self._apps.items():
+            has_components = False
+            for declaration in config.routes:
+                if isinstance(declaration, Component) or (
+                    isinstance(declaration, type) and issubclass(declaration, Component)
+                ):
+                    service = ComponentService.bind(self, declaration, app_label=label)
+                    key = label, service.name
+                    if key in self._components:
+                        raise ImproperlyConfigured(
+                            "Component names must be unique within an application."
+                        )
+                    self._components[key] = service
+                    has_components = True
+                elif isinstance(declaration, APIRouter):
+                    self.include_router(declaration, prefix=f"{self.settings.api_prefix}/{label}")
+                elif not isinstance(declaration, Route):
+                    mount_resource(self, declaration, app=config)
+            if has_components:
                 self.include_router(
-                    build_component_api(self, config.label),
-                    permission=f"{config.label}.components.access",
+                    build_component_api(self, label),
+                    permission=f"{label}.components.access",
                 )
-            for router in routers:
-                self.include_router(
-                    router,
-                    prefix=config.api_path(self.settings),
-                    app_api=api_prefix is not None,
-                )
-            if config.has_directory("static"):
+            if (config._directory / "static").is_dir():
                 route = Mount(
-                    config.ui_path() + "/_static",
-                    app=StaticFiles(packages=[(config.name, "static")]),
-                    name=f"obox_{config.label}_static",
+                    config._ui_prefix + "/_static",
+                    app=StaticFiles(directory=config._directory / "static"),
+                    name=f"obox_{label}_static",
                 )
                 self.app.routes.append(route)
                 self._public_routes.add(id(route))
                 self._ui_routes.append(route)
-            self.add_ui_prefix(config.ui_path())
+            self.add_ui_prefix(config._ui_prefix)
 
     @property
     def routes(self) -> Mapping[tuple[str, str], Route]:
@@ -447,13 +432,14 @@ class _Runtime:
         ui: bool = False,
         prefix: str = "",
         permission: str | None = None,
-        app_api: bool = False,
     ) -> None:
         self.check_mutable()
-        dependencies = [Depends(_mark_app_api)] if app_api else []
-        if self._enforce_permissions and permission:
-            dependencies.append(Depends(_RoutePermission(permission, ui, csrf=False)))
-        self.app.include_router(router, prefix=prefix, dependencies=dependencies or None)
+        dependencies = (
+            [Depends(_RoutePermission(permission, ui, csrf=False))]
+            if self._enforce_permissions and permission
+            else None
+        )
+        self.app.include_router(router, prefix=prefix, dependencies=dependencies)
         self.app.openapi_schema = None
         if ui:
             owned = {id(r.original_route) for r in iter_route_contexts(router.routes)}

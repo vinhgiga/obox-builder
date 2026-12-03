@@ -394,11 +394,8 @@ class RecordDetail(DetailView[Any]):
 
 
 class ChinookConfig(AppConfig):
-    label = "admin"
-    verbose_name = "Chinook"
-    ui_prefix = UI
-    api_prefix = API
-    components = [
+    name = "admin"
+    routes = [
         Pivot(
             name="revenue",
             source=Invoice,
@@ -406,15 +403,13 @@ class ChinookConfig(AppConfig):
             rows=["billing_country", "billing_city"],
             values=[Measure(), Measure("sum", "total")],
         ),
-    ]
-
-    def ready(self) -> None:
-        for model, resource in RESOURCES.items():
-            views = type(
+        *[
+            type(
                 f"{model.__name__}Views",
                 (ModelView,),
                 {
                     "resource": resource,
+                    "name": alias(model),
                     "list_view": {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
                         model, ChinookGrid
                     ),
@@ -427,7 +422,9 @@ class ChinookConfig(AppConfig):
                     "update_view": EmployeeUpdate if model is Employee else Update,
                 },
             )
-            self.register(views, slug=alias(model))
+            for model, resource in RESOURCES.items()
+        ],
+    ]
 
 
 class ChinookHome(HomeView):
@@ -484,7 +481,7 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
         (Base.metadata, AuthBase.metadata, ReceiptBase.metadata),
     ) as sessions:
         await seed(sessions)
-        app = FastAPI()
+        app = FastAPI(title="Chinook")
         app.add_api_route("/", ChinookHome.as_view(), methods=["GET"], include_in_schema=False)
         auth = Auth(secure=False)
 
@@ -511,7 +508,6 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
             return {"existing": True}
 
         config = ChinookConfig("tests")
-        config.ready()
         runtime = build_runtime(
             app,
             RuntimeConfig(

@@ -1,27 +1,77 @@
+## AppConfig
+
+Declare `name` and `routes` on an installed application config.
+
+```python
+from obox.apps import AppConfig
+
+from .api import QuestionApi
+from .models import Question
+from .resources import PublishedQuestions
+from .views import QuestionViews
+
+
+class PollsConfig(AppConfig):
+    name = "polls"
+    routes = [Question, PublishedQuestions, QuestionViews, QuestionApi]
+```
+
+`name` identifies the application package. The last segment of a dotted name
+provides the app namespace. In a nested package, its `apps.py` may declare the
+short name. OBox discovers `models.py`, `templates`, `static`,
+and `migrations` from the package. Declare standalone migration tables in
+`models.py`.
+
+`routes` accepts mapped SQLAlchemy model classes, `ModelResource`, `ModelView`,
+and `ModelApi` subclasses. It also accepts `Route` instances for template views,
+FastAPI `APIRouter` instances for native API routes, and component classes or instances
+for the component API and template placement.
+
 ## Registered resource routes
 
-Calling `obox.register(ProductResource)` with a `ModelResource` subclass
-exposes the default HTML and REST routes. Passing a `ModelView` subclass binds
-its custom HTML views to the resource. An explicit `slug` replaces `product`
-in both URL prefixes.
+To register a model directly, call `admin.site.register()` before constructing
+`Obox(app)`. OBox imports the `admin.py` modules of installed apps during setup.
 
-An installed app calls `self.register(ProductResource)` in
-`AppConfig.ready()`.
-Its app label is the service in both URL prefixes and in generated permissions.
-For a `shop` app, the collections are `/shop/product` and `/v0/shop/product`,
-with permissions such as `shop.product.list`. Both adapters default to the model
-class name in `snake_case`.
+```python
+from obox.contrib import admin
+
+from .models import Question
+
+admin.site.register(Question)
+```
+
+Both registration APIs accept the same model targets. Each target adds the
+HTML and REST routes. `ModelView` customizes the HTML adapter and `ModelApi`
+customizes the REST adapter. `ModelResource` configures both adapters' data
+access. Give each declaration a distinct resource name within its app.
+
+The name comes from the declared adapter's `name`, then its resource's `name`,
+then the model's logical name. A model defaults to the class name in `snake_case`.
+Set `__obox_name__ = "question"` directly on the model class to set its logical
+name independently of `__tablename__`. Names start with a lowercase
+ASCII letter and may contain lowercase letters, digits, and underscores.
+
+The service comes from the declaring `AppConfig`. `admin.site.register()`
+uses the installed app that owns the model, with `admin` as the fallback.
+
+| Target in `polls` | HTML collection | REST collection | Read permission |
+| --- | --- | --- | --- |
+| `Question` | `/polls/question` | `/v0/polls/question` | `polls.question.read` |
+| Named resource, view, or API | `/polls/{name}` | `/v0/polls/{name}` | `polls.{name}.read` |
+
+The following routes use the `polls.question` resource with the default `/v0`
+API prefix.
 
 ### HTML views
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/admin/product` | List records |
-| GET, POST | `/admin/product/new` | Create a record |
-| GET, POST | `/admin/product/{id}/edit` | Edit a record |
-| GET, POST | `/admin/product/{id}/delete` | Confirm and delete a record |
-| GET | `/admin/product/{id}/history` | Show tracked record activity |
-| GET | `/admin/product/{id}` | Redirect to the edit view |
+| GET | `/polls/question` | List records |
+| GET, POST | `/polls/question/new` | Create a record |
+| GET, POST | `/polls/question/{id}/edit` | Edit a record |
+| GET, POST | `/polls/question/{id}/delete` | Confirm and delete a record |
+| GET | `/polls/question/{id}/history` | Show tracked record activity |
+| GET | `/polls/question/{id}` | Redirect to the edit view |
 
 The history route requires the Activity feature and a tracked model. Otherwise
 it responds with 404.
@@ -30,28 +80,27 @@ it responds with 404.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/v0/admin/product` | List records |
-| GET | `/v0/admin/product:groups` | Group records by configured fields |
-| POST | `/v0/admin/product` | Create a record |
-| GET | `/v0/admin/product/{id}` | Read a record |
-| PUT | `/v0/admin/product/{id}` | Replace writable record fields |
-| PATCH | `/v0/admin/product/{id}` | Partially update writable record fields |
-| DELETE | `/v0/admin/product/{id}` | Delete a record |
+| GET | `/v0/polls/question` | List records |
+| GET | `/v0/polls/question:groups` | Group records by configured fields |
+| POST | `/v0/polls/question` | Create a record |
+| GET | `/v0/polls/question/{id}` | Read a record |
+| PUT | `/v0/polls/question/{id}` | Replace writable record fields |
+| PATCH | `/v0/polls/question/{id}` | Partially update writable record fields |
+| DELETE | `/v0/polls/question/{id}` | Delete a record |
 
 ### Permissions
 
-Registered resources use `service.resource.action`. Direct host registration
-uses the `admin` service:
+Registered resources use `service.resource.action`.
 
 | Permission | Allows |
 | --- | --- |
-| `admin.product.list` | HTML list and API collection GET, including groups |
-| `admin.product.read` | API GET for one record; a custom HTML detail view also uses this permission |
-| `admin.product.create` | HTML create and API collection POST |
-| `admin.product.update` | HTML edit and API PUT |
-| `admin.product.patch` | API PATCH |
-| `admin.product.delete` | HTML delete and API DELETE |
+| `polls.question.list` | HTML list and API collection GET, including groups |
+| `polls.question.read` | API GET for one record and custom HTML detail views |
+| `polls.question.create` | HTML create and API collection POST |
+| `polls.question.update` | HTML edit and API PUT |
+| `polls.question.patch` | API PATCH |
+| `polls.question.delete` | HTML delete and API DELETE |
 
-The default `/admin/product/{id}` redirect requires `admin.product.update`, as
-it redirects to the edit view. The history view requires `admin.product.read`
+The default `/polls/question/{id}` redirect requires `polls.question.update`, as
+it redirects to the edit view. The history view requires `polls.question.read`
 and `activity.access_history`.

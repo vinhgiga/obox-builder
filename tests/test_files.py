@@ -36,6 +36,7 @@ class Document(Base):
 
 
 class Documents(ModelResource[Document]):
+    name = "documents"
     model = Document
     fields = ["id", "name", "attachments"]
 
@@ -62,7 +63,7 @@ async def application(tmp_path: Path) -> AsyncIterator[tuple[_Runtime, httpx.Asy
             ),
             features=[Files(root=tmp_path / "media", models=(Document,))],
         )
-        mount_resource(app, Documents, slug="documents")
+        mount_resource(app, Documents)
         async with (
             app.app.router.lifespan_context(app.app),
             httpx.AsyncClient(

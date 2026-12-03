@@ -23,13 +23,13 @@ def bind_templates(runtime: _Runtime) -> None:
         used = {}
         for declaration in config.routes:
             if not isinstance(declaration, Route):
-                raise ImproperlyConfigured("AppConfig.routes must contain Route instances.")
+                continue
             name = declaration.name
             key = label, name
             if key in runtime._routes:
                 raise ImproperlyConfigured(f"Route {label}.{name} is already registered.")
             permission = declaration.permission
-            page = replace(declaration, path=config.ui_path() + declaration.path)
+            page = replace(declaration, path=config._ui_prefix + declaration.path)
             view = page.view
             components = []
             for component in dict.fromkeys(view.component_names):
@@ -64,5 +64,5 @@ def bind_templates(runtime: _Runtime) -> None:
             runtime.include_router(
                 build_component_ui(runtime, label, services),
                 ui=True,
-                prefix=config.ui_path(),
+                prefix=config._ui_prefix,
             )

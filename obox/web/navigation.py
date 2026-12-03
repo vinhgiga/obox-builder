@@ -28,19 +28,18 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
     ):
         return result
     for config in obox.apps.values():
+        app_label = config._label
         entries: list[dict[str, Any]] = []
         entries.extend(
             {
-                "label": translate(
-                    request, getattr(route.view, "title", None) or str(route.name)
-                ),
+                "label": translate(request, getattr(route.view, "title", None) or str(route.name)),
                 "url": localize(
                     request, str(request.url_for(route.route_name(label)).path), rooted=True
                 ),
                 "kind": "route",
             }
             for (label, _), route in obox.routes.items()
-            if label == config.label
+            if label == app_label
             and route.menu
             and (route.permission is None or has_permission(ctx.principal, route.permission))
         )
@@ -61,10 +60,12 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
         if entries:
             result.append(
                 {
-                    "label": config.label,
-                    "title": translate(request, config.verbose_name),
-                    "url": localize(request, config.ui_path()),
-                    "tab_bar_color": getattr(config, "tab_bar_color", "#f3f4f6"),
+                    "label": app_label,
+                    "title": translate(
+                        request, getattr(config, "_title", app_label.replace("_", " ").title())
+                    ),
+                    "url": localize(request, config._ui_prefix),
+                    "tab_bar_color": "#f3f4f6",
                     "entries": entries,
                 }
             )
@@ -150,9 +151,9 @@ def build_catalog(obox: _Runtime) -> APIRouter:
 
     for config in obox.apps.values():
         router.add_api_route(
-            config.ui_path(),
-            app_home(config.label),
-            name=f"obox_app_{config.label}",
+            config._ui_prefix,
+            app_home(config._label),
+            name=f"obox_app_{config._label}",
             response_class=HTMLResponse,
         )
     return router

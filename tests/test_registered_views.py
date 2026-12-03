@@ -11,9 +11,11 @@ from fastapi import FastAPI
 from obox import ModelResource, Obox
 from obox.apps import AppConfig
 from obox.conf import settings
+from obox.contrib import admin
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import ANONYMOUS, Principal
 from obox.db.session import session_scope
+from obox.runtime.registration import mount_resource
 from obox.views.generic import (
     CreateView,
     DeleteView,
@@ -39,8 +41,8 @@ class Actors:
 
 def install_views(view: type[ModelView[Any]]) -> None:
     class TestConfig(AppConfig):
-        def ready(self) -> None:
-            self.register(view)
+        name = "tests"
+        routes = [view]
 
     settings.INSTALLED_APPS = [TestConfig("tests")]
 
@@ -49,32 +51,27 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
+            with pytest.raises(ImproperlyConfigured, match="mapped SQLAlchemy model"):
+                admin.site.register(GridView)
+            admin.site.register(Item)
             obox = Obox(app)
-            with pytest.raises(ImproperlyConfigured, match="ModelResource or ModelView"):
-                obox.register(GridView)
-            with pytest.raises(ImproperlyConfigured, match="ModelResource or ModelView"):
-                obox.register(Item)
-            with pytest.raises(TypeError):
-                obox.register(ItemResource, api=None)  # type: ignore[call-arg]
-            with pytest.raises(TypeError):
-                obox.register(ItemResource, views=GridView)  # type: ignore[call-arg]
-            with pytest.raises(ImproperlyConfigured, match="resource slug"):
-                obox.register(ItemResource, slug="../unsafe")
-            with pytest.raises(TypeError):
-                obox.register(ItemResource, list_view=GridView)  # type: ignore[call-arg]
+
+            with pytest.raises(ImproperlyConfigured, match="lowercase identifiers"):
+                mount_resource(obox._runtime, resource_for(Item, name="../unsafe"))
 
             class MissingPages(ModelView[Item]):
                 pass
 
-            with pytest.raises(ImproperlyConfigured, match="ModelResource class on the ModelView"):
-                obox.register(MissingPages)
+            with pytest.raises(
+                ImproperlyConfigured, match="ModelResource class on the model adapter"
+            ):
+                mount_resource(obox._runtime, MissingPages)
 
             class MissingResource(GridView[Item]):
                 pass
 
             with pytest.raises(ImproperlyConfigured, match="ModelResource"):
                 MissingResource.as_view()
-            obox.register(ItemResource)
             assert str(app.url_path_for("obox:views:/admin/item:changelist")) == "/admin/item"
             assert obox._runtime.permissions.keys() >= {
                 "admin.item.list",
@@ -85,7 +82,7 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
                 "admin.item.delete",
             }
             with pytest.raises(ImproperlyConfigured, match="already registered"):
-                obox.register(ItemResource)
+                admin.site.register(Item)
 
     asyncio.run(scenario())
 
@@ -191,7 +188,8 @@ def test_view_only_actor_sees_readonly_values_and_cannot_change() -> None:
                     permissions=frozenset({"admin.item.list"}),
                 ),
             )
-            Obox(app).register(ItemResource)
+            admin.site.register(ItemResource)
+            Obox(app)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -223,7 +221,8 @@ def test_registered_api_separates_list_and_read_permissions() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             app.add_middleware(HeaderActors)
-            Obox(app).register(ItemResource)
+            admin.site.register(ItemResource)
+            Obox(app)
             collection = "/v0/admin/item"
             async with (
                 app.router.lifespan_context(app),
@@ -322,6 +321,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
 
     class ItemViews(ModelView[Item]):
         resource = VisibleItems
+        name = "inventory"
         list_view = Items
 
     async def scenario() -> None:
@@ -334,7 +334,8 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(ItemViews, slug="inventory")
+            admin.site.register(ItemViews)
+            Obox(app)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -447,6 +448,7 @@ def test_grid_displays_default_resource_order() -> None:
 
     class ItemViews(ModelView[Item]):
         resource = OrderedItems
+        name = "ordered_items"
         list_view = ItemList
 
     async def scenario() -> None:
@@ -459,14 +461,15 @@ def test_grid_displays_default_resource_order() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(ItemViews, slug="ordered-items")
+            admin.site.register(ItemViews)
+            Obox(app)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                page = await client.get("/admin/ordered-items")
+                page = await client.get("/admin/ordered_items")
                 assert page.status_code == 200
                 assert page.text.index(">beta<") < page.text.index(">alpha<")
                 ordering = re.search(
@@ -475,7 +478,7 @@ def test_grid_displays_default_resource_order() -> None:
                 assert ordering is not None
                 assert re.search(r'<option value="name"\s+selected>Name</option>', ordering[0])
                 assert re.search(r'<option value="-"\s+selected>Descending</option>', ordering[0])
-                cleared = await client.get("/admin/ordered-items", params={"ordering": ""})
+                cleared = await client.get("/admin/ordered_items", params={"ordering": ""})
                 ordering = re.search(
                     r'<form[^>]*data-order-query="ordering".*?</form>', cleared.text, re.DOTALL
                 )
@@ -499,6 +502,7 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
 
     class ItemViews(ModelView[Item]):
         resource = SummaryItems
+        name = "summary"
         list_view = SummaryGrid
 
     async def scenario() -> None:
@@ -512,7 +516,8 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(ItemViews, slug="summary")
+            admin.site.register(ItemViews)
+            Obox(app)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -598,6 +603,7 @@ def test_grid_displays_default_queryset_order() -> None:
 
     class ItemViews(ModelView[Item]):
         resource = OrderedItems
+        name = "ordered_items"
         list_view = ItemList
 
     async def scenario() -> None:
@@ -610,14 +616,15 @@ def test_grid_displays_default_queryset_order() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(ItemViews, slug="ordered-items")
+            admin.site.register(ItemViews)
+            Obox(app)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                page = await client.get("/admin/ordered-items")
+                page = await client.get("/admin/ordered_items")
                 assert page.status_code == 200
                 assert page.text.index(">alpha<") < page.text.index(">beta<")
                 ordering = re.search(
@@ -648,6 +655,7 @@ def test_grid_formats_date_and_datetime_columns() -> None:
 
     class DatedViews(ModelView[DatedRecord]):
         resource = DatedResource
+        name = "dated_records"
         list_view = DatedGrid
 
     async def scenario() -> None:
@@ -665,14 +673,15 @@ def test_grid_formats_date_and_datetime_columns() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app).register(DatedViews, slug="dated-records")
+            admin.site.register(DatedViews)
+            Obox(app)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                page = await client.get("/admin/dated-records")
+                page = await client.get("/admin/dated_records")
                 assert page.status_code == 200
                 assert "Mar 16, 2022" in page.text
                 assert "Mar 16, 2022 22:26" in page.text

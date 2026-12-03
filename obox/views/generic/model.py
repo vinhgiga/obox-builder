@@ -32,7 +32,7 @@ class _EditRedirectView(ModelPage[ModelT]):
 
 class ModelView(Generic[ModelT]):
     resource: type[ModelResource[ModelT]]
-    slug: str | None = None
+    name: str | None = None
     list_view: type[GridView[ModelT]] | None = None
     detail_view: type[DetailView[ModelT]] | None = None
     create_view: type[CreateView[ModelT]] | None = None
