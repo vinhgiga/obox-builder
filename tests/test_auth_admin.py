@@ -24,6 +24,7 @@ from obox.core.principal import Principal, ScopedIdentity
 from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.runtime import _Runtime
+from obox.views.generic import TemplateView
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, selectinload
 from sqlalchemy.pool import StaticPool
@@ -89,9 +90,16 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
     async with engine.begin() as connection:
         await connection.run_sync(AuthBase.metadata.create_all)
         await connection.run_sync(Base.metadata.create_all)
-    config = AppConfig("tests")
-    config.label = "admin"
-    config.routes = [Route("/widgets", "obox/index.html", title="Widgets")]
+
+    class Widgets(TemplateView):
+        template_name = "obox/index.html"
+        title = "Widgets"
+
+    class Admin(AppConfig):
+        name = "admin"
+        routes = [Route("/widgets", Widgets)]
+
+    config = Admin("tests")
     app = build_runtime(
         FastAPI(),
         settings=RuntimeConfig(

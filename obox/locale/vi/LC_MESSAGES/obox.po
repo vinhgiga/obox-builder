@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  obox-builder\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 22:51+0700\n"
+"POT-Creation-Date: 2026-12-03 22:10+0700\n"
 "PO-Revision-Date: 2026-10-31 20:45+0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: vi\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:10
+#: obox/components/ui.py:200 obox/templates/obox/generic/grid.html:11
 msgid "Empty"
 msgstr "Trống"
 
@@ -59,15 +59,15 @@ msgstr "Chọn mục"
 
 #: obox/components/ui.py:209
 msgid "View as table"
-msgstr ""
+msgstr "Xem dạng bảng"
 
 #: obox/components/ui.py:210
 msgid "View as chart"
-msgstr ""
+msgstr "Xem dạng biểu đồ"
 
 #: obox/components/ui.py:211
 msgid "Expand"
-msgstr ""
+msgstr "Mở rộng"
 
 #: obox/components/ui.py:212
 msgid "Close"
@@ -141,7 +141,7 @@ msgstr "Không được gửi trường trùng lặp."
 msgid "User not found."
 msgstr "Không tìm thấy người dùng."
 
-#: obox/contrib/auth/admin.py:255 obox/contrib/auth/apps.py:50
+#: obox/contrib/auth/admin.py:255 obox/contrib/auth/apps.py:47
 #, fuzzy
 msgid "Users"
 msgstr "Đã lưu người dùng."
@@ -191,7 +191,7 @@ msgid "At least one superuser must remain active."
 msgstr "Phải duy trì ít nhất một quản trị viên cấp cao đang hoạt động."
 
 #: obox/contrib/auth/admin.py:471 obox/contrib/auth/admin.py:508
-#: obox/contrib/auth/admin.py:560 obox/contrib/auth/apps.py:51
+#: obox/contrib/auth/admin.py:560 obox/contrib/auth/apps.py:48
 #: obox/contrib/auth/templates/obox/auth/user_form.html:96
 #: obox/contrib/auth/templates/obox/profile.html:34
 msgid "Roles"
@@ -218,11 +218,11 @@ msgstr "Hãy chọn các quyền hợp lệ."
 msgid "Role not found."
 msgstr "Không tìm thấy vai trò."
 
-#: obox/contrib/auth/apps.py:36
+#: obox/contrib/auth/apps.py:34
 msgid "Users and roles"
 msgstr "Người dùng và vai trò"
 
-#: obox/contrib/auth/apps.py:163
+#: obox/contrib/auth/apps.py:160
 #: obox/contrib/auth/templates/obox/auth/user_form.html:19
 #: obox/contrib/auth/templates/obox/auth/users.html:19
 #: obox/contrib/auth/templates/obox/profile.html:14
@@ -454,7 +454,7 @@ msgstr "Tạo vai trò"
 
 #: obox/contrib/auth/templates/obox/auth/roles.html:86
 #: obox/contrib/auth/templates/obox/auth/user_form.html:192
-#: obox/templates/obox/generic/form.html:44
+#: obox/templates/obox/generic/form.html:57
 msgid "Save"
 msgstr "Lưu"
 
@@ -489,7 +489,7 @@ msgstr "Để trống để giữ mật khẩu hiện tại."
 
 #: obox/contrib/auth/templates/obox/auth/user_form.html:99
 #: obox/contrib/auth/templates/obox/auth/user_form.html:108
-#: obox/templates/obox/base.html:156
+#: obox/templates/obox/base.html:156 obox/templates/obox/generic/form.html:50
 msgid "Remove"
 msgstr "Bỏ"
 
@@ -535,7 +535,7 @@ msgid "Delete this user?"
 msgstr "Xoá người dùng này?"
 
 #: obox/contrib/auth/templates/obox/auth/users.html:40
-#: obox/templates/obox/generic/form.html:56
+#: obox/templates/obox/generic/form.html:69
 msgid "Delete"
 msgstr "Xoá"
 
@@ -551,7 +551,7 @@ msgstr "ngừng hoạt động"
 msgid "No users found."
 msgstr "Không tìm thấy người dùng nào."
 
-#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:127
+#: obox/templates/obox/app_index.html:5 obox/web/navigation.py:129
 msgid "Applications"
 msgstr "Ứng dụng"
 
@@ -620,113 +620,118 @@ msgstr "Hiện mật khẩu"
 msgid "Forgot your password?"
 msgstr "Quên mật khẩu?"
 
-#: obox/templates/obox/generic/form.html:49
-msgid "Save and add another"
-msgstr "Lưu và thêm mới"
-
-#: obox/templates/obox/generic/form.html:54
-msgid "Save and continue editing"
-msgstr "Lưu và tiếp tục chỉnh sửa"
-
-#: obox/templates/obox/generic/grid.html:9
-msgid "Grid view"
-msgstr "Dạng lưới"
-
-#: obox/templates/obox/generic/grid.html:9
-msgid "Gallery view"
-msgstr "Dạng thư viện"
-
-#: obox/templates/obox/generic/grid.html:9
-msgid "List view"
-msgstr "Dạng danh sách"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Filled"
-msgstr "Có dữ liệu"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Unique"
-msgstr "Duy nhất"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Percent Empty"
-msgstr "% trống"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Percent Filled"
-msgstr "% có dữ liệu"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Percent Unique"
-msgstr "% duy nhất"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Sum"
-msgstr "Tổng"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Average"
-msgstr "Trung bình"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Minimum"
-msgstr "Nhỏ nhất"
-
-#: obox/templates/obox/generic/grid.html:10
-msgid "Maximum"
-msgstr "Lớn nhất"
-
-#: obox/templates/obox/generic/grid.html:20
-msgid "Toggle views"
-msgstr "Ẩn/hiện danh sách chế độ xem"
-
-#: obox/templates/obox/generic/grid.html:35
-msgid "Download CSV"
-msgstr "Tải CSV"
-
-#: obox/templates/obox/generic/grid.html:37
-msgid "No actions configured."
-msgstr "Chưa có thao tác nào được cấu hình."
-
-#: obox/templates/obox/generic/grid.html:247
-#: obox/templates/obox/generic/grid.html:248
+#: obox/templates/obox/generic/form.html:9
+#: obox/templates/obox/generic/grid.html:251
+#: obox/templates/obox/generic/grid.html:252
 msgid "Views"
 msgstr "Chế độ xem"
 
-#: obox/templates/obox/generic/grid.html:264
+#: obox/templates/obox/generic/form.html:50
+msgid "Add"
+msgstr ""
+
+#: obox/templates/obox/generic/form.html:62
+msgid "Save and add another"
+msgstr "Lưu và thêm mới"
+
+#: obox/templates/obox/generic/form.html:67
+msgid "Save and continue editing"
+msgstr "Lưu và tiếp tục chỉnh sửa"
+
+#: obox/templates/obox/generic/grid.html:10
+msgid "Grid view"
+msgstr "Dạng lưới"
+
+#: obox/templates/obox/generic/grid.html:10
+msgid "Gallery view"
+msgstr "Dạng thư viện"
+
+#: obox/templates/obox/generic/grid.html:10
+msgid "List view"
+msgstr "Dạng danh sách"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Filled"
+msgstr "Có dữ liệu"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Unique"
+msgstr "Duy nhất"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Percent Empty"
+msgstr "% trống"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Percent Filled"
+msgstr "% có dữ liệu"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Percent Unique"
+msgstr "% duy nhất"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Sum"
+msgstr "Tổng"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Average"
+msgstr "Trung bình"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Minimum"
+msgstr "Nhỏ nhất"
+
+#: obox/templates/obox/generic/grid.html:11
+msgid "Maximum"
+msgstr "Lớn nhất"
+
+#: obox/templates/obox/generic/grid.html:22
+msgid "Toggle views"
+msgstr "Ẩn/hiện danh sách chế độ xem"
+
+#: obox/templates/obox/generic/grid.html:38
+msgid "Download CSV"
+msgstr "Tải CSV"
+
+#: obox/templates/obox/generic/grid.html:40
+msgid "No actions configured."
+msgstr "Chưa có thao tác nào được cấu hình."
+
+#: obox/templates/obox/generic/grid.html:271
 msgid "No image"
 msgstr "Chưa có ảnh"
 
-#: obox/templates/obox/generic/grid.html:283
+#: obox/templates/obox/generic/grid.html:290
 #, fuzzy
 msgid "No records."
 msgstr "Không có bản ghi."
 
-#: obox/templates/obox/generic/grid.html:322
+#: obox/templates/obox/generic/grid.html:329
 msgid "Loading more records…"
 msgstr "Đang tải thêm bản ghi…"
 
-#: obox/templates/obox/generic/grid.html:323
+#: obox/templates/obox/generic/grid.html:330
 msgid "Couldn’t load more records."
 msgstr "Không thể tải thêm bản ghi."
 
-#: obox/templates/obox/generic/grid.html:326
+#: obox/templates/obox/generic/grid.html:333
 msgid "Retry"
 msgstr "Thử lại"
 
-#: obox/templates/obox/generic/grid.html:377
+#: obox/templates/obox/generic/grid.html:384
 msgid "Scroll records horizontally"
 msgstr ""
 
-#: obox/web/navigation.py:94
+#: obox/web/navigation.py:96
 msgid "Home"
 msgstr ""
 
-#: obox/web/routes.py:254
+#: obox/web/routes.py:262
 msgid "Internal server error."
 msgstr ""
 
-#: obox/web/routes.py:256
+#: obox/web/routes.py:264
 msgid "Invalid input."
 msgstr ""
 
@@ -786,15 +791,6 @@ msgstr ""
 
 #~ msgid "Chart options"
 #~ msgstr "Tùy chọn biểu đồ"
-
-#~ msgid "View as table"
-#~ msgstr "Xem dạng bảng"
-
-#~ msgid "View as chart"
-#~ msgstr "Xem dạng biểu đồ"
-
-#~ msgid "Expand"
-#~ msgstr "Mở rộng"
 
 #~ msgid "Close"
 #~ msgstr "Đóng"

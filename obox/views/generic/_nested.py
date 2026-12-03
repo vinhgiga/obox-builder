@@ -8,7 +8,7 @@ from typing import Any, get_args, get_origin
 import sqlalchemy as sa
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapper
+from sqlalchemy.orm import Mapper, RelationshipDirection
 
 from obox.core.exceptions import BuilderValidationError, ImproperlyConfigured
 from obox.db.fields import inspect_fields
@@ -97,7 +97,7 @@ def nested_fields(
         args = get_args(annotation)
         if (
             relation is None
-            or relation.direction is not sa.orm.ONETOMANY
+            or relation.direction is not RelationshipDirection.ONETOMANY
             or relation.collection_class not in (None, list)
             or not relation.uselist
             or relation.viewonly

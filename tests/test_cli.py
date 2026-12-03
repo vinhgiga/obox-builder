@@ -21,9 +21,20 @@ _CLI = (sys.executable, "-u", "-c", "from obox.cli import main; raise SystemExit
 def project_env(project: Path) -> dict[str, str]:
     return {
         **os.environ,
-        "OBOX_SETTINGS_MODULE": "settings",
+        "OBOX_SETTINGS_MODULE": "main",
         "OBOX_DATABASE_NAME": str(project / "db.sqlite3"),
     }
+
+
+def project_option(project: Path, declaration: str) -> None:
+    module = project / "main.py"
+    marker = '\n\nos.environ.setdefault("OBOX_SETTINGS_MODULE", "main")'
+    module.write_text(module.read_text().replace(marker, f"\n    {declaration}{marker}", 1))
+
+
+def install_apps(project: Path, *apps: str) -> None:
+    installed = ["obox.contrib.auth.apps.AuthConfig", *apps]
+    project_option(project, f"INSTALLED_APPS: list[str] = {installed!r}")
 
 
 def run_cli(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -72,8 +83,7 @@ def migration_project(tmp_path: Path, request: pytest.FixtureRequest) -> Iterato
         "PORT": url.port,
         "OPTIONS": {"server_settings": {"search_path": schema}},
     }
-    with (project / "settings.py").open("a", encoding="utf-8") as stream:
-        stream.write(f'\nDATABASES["default"] = {database!r}\n')
+    project_option(project, f'DATABASES: dict[str, Any] = {{"default": {database!r}}}')
     asyncio.run(manage_schema(create=True))
     try:
         yield project
@@ -88,12 +98,12 @@ def test_startproject_rejects_invalid_names(name: str, tmp_path: Path) -> None:
     assert not (tmp_path / "project").exists()
 
 
-def test_scaffold_uses_standard_settings_and_keeps_existing_project_files(tmp_path: Path) -> None:
+def test_scaffold_embeds_settings_and_keeps_existing_project_files(tmp_path: Path) -> None:
     marker = tmp_path / "pyproject.toml"
     marker.write_text("# user configuration\n")
     project = startproject("example", tmp_path)
     assert marker.read_text() == "# user configuration\n"
-    assert (project / "settings.py").is_file()
+    assert not (project / "settings.py").exists()
     assert not (project / "models.py").exists()
     assert not (project / "urls.py").exists()
     assert not (project / "setting.py").exists()
@@ -108,14 +118,14 @@ def test_scaffold_uses_standard_settings_and_keeps_existing_project_files(tmp_pa
 def test_generated_secrets_are_unique_and_template_values_are_replaced(tmp_path: Path) -> None:
     one = startproject("one", tmp_path / "one")
     two = startproject("two", tmp_path / "two")
-    settings = [(path / "settings.py").read_text() for path in (one, two)]
+    settings = [(path / "main.py").read_text() for path in (one, two)]
     matches = [re.search(r'"OBOX_SECRET_KEY",\s*"([^"]+)"', value) for value in settings]
     assert all(matches)
     keys = [match[1] for match in matches if match is not None]
     assert keys[0] != keys[1]
     assert "__SECRET_KEY__" not in settings[0]
     assert "__PROJECT_NAME__" not in settings[0]
-    assert 'PROJECT_NAME = "one"' in settings[0]
+    assert 'PROJECT_NAME: str = "one"' in settings[0]
 
 
 def test_commands_write_to_expected_directories(
@@ -123,7 +133,7 @@ def test_commands_write_to_expected_directories(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     assert main(["startproject", "my-shop"]) == 0
-    assert (tmp_path / "my-shop" / "settings.py").is_file()
+    assert (tmp_path / "my-shop" / "main.py").is_file()
     with pytest.raises(FileExistsError, match="not empty"):
         startproject("my-shop")
     capsys.readouterr()
@@ -196,7 +206,9 @@ def test_generated_project_runs_in_an_isolated_process(
     project = migration_project
     inventory = project / "inventory"
     monkeypatch.chdir(project)
-    assert startapp("inventory") == "inventory.apps.InventoryConfig"
+    entry = startapp("inventory")
+    assert entry == "inventory.apps.InventoryConfig"
+    install_apps(project, entry)
     (inventory / "models.py").write_text(
         "from obox.db import Base\n"
         "from sqlalchemy import ForeignKey\n"
@@ -211,8 +223,6 @@ def test_generated_project_runs_in_an_isolated_process(
 import asyncio
 import httpx
 from obox.cli import main
-from obox.conf import settings
-settings.INSTALLED_APPS.append("inventory.apps.InventoryConfig")
 assert main(["migrate", "--plan"]) == 0
 assert main(["migrate"]) == 0
 assert main(["makemigrations", "inventory", "--check"]) == 1
@@ -263,8 +273,7 @@ asyncio.run(run())
 def empty_revision(project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(project)
     entry = startapp("records")
-    with (project / "settings.py").open("a", encoding="utf-8") as stream:
-        stream.write(f"\nINSTALLED_APPS.append({entry!r})\n")
+    install_apps(project, entry)
     created = run_cli(project, "makemigrations", "records", "--empty", "-m", "test revision")
     assert created.returncode == 0, created.stderr
     return next((project / "records/migrations").glob("*.py"))
@@ -355,8 +364,7 @@ def test_makemigrations_orders_new_cross_app_dependencies(
     project = migration_project
     monkeypatch.chdir(project)
     installed = [startapp("inventory"), startapp("orders")]
-    with (project / "settings.py").open("a", encoding="utf-8") as stream:
-        stream.write(f"\nINSTALLED_APPS.extend({installed!r})\n")
+    install_apps(project, *installed)
     (project / "inventory/models.py").write_text(
         "from obox.db import Base\n"
         "from sqlalchemy.orm import Mapped, mapped_column\n"
@@ -490,7 +498,7 @@ asyncio.run(run())
     subprocess.run(  # noqa: S603 - generated project in isolated test directory
         [sys.executable, "-c", script],
         cwd=project,
-        env={**os.environ, "OBOX_SETTINGS_MODULE": "settings"},
+        env={**os.environ, "OBOX_SETTINGS_MODULE": "main"},
         check=True,
         capture_output=True,
         text=True,

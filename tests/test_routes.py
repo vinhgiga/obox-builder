@@ -31,6 +31,10 @@ class ContextView(TemplateView):
         return {**super().get_context_data(**kwargs), "value": "allowed"}
 
 
+def page(template: str, base: type[TemplateView] = TemplateView) -> type[TemplateView]:
+    return type("Page", (base,), {"template_name": template})
+
+
 def test_scoped_identity_requires_a_synchronous_permission_check() -> None:
     scope = "demo.read"
     check = AsyncMock(return_value=True)
@@ -60,13 +64,11 @@ def configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[AppConfig,
         for name in ("t1", "t2", "missing"):
             (templates / f"{name}.html").write_text("{{ title }}:{{ value }}")
         config = AppConfig(f"{package}.{label}")
-        config.ui_prefix = f"/admin/{label}"
         config.routes = [
             Route(
                 f"/{name}",
-                f"{label}/{name}.html",
+                page(f"{label}/{name}.html", ContextView),
                 permission=f"{label}.pages.custom_action1",
-                view=ContextView,
             )
             for name in ("t1", "t2")
         ]
@@ -95,7 +97,7 @@ def test_routes_bind_once_without_mutating_shared_declarations(
         for name in ("t1", "t2"):
             bound = first.routes[label, name]
             assert bound.permission == f"{label}.pages.custom_action1"
-            assert bound.path == f"/admin/{label}/{name}"
+            assert bound.path == f"/{label}/{name}"
             assert second.routes[label, name] is not bound
     assert set(first.permissions) == {"first.pages.custom_action1", "second.pages.custom_action1"}
     assert configs[0].routes[0].permission == "first.pages.custom_action1"
@@ -135,7 +137,7 @@ def test_route_permissions_enforce_exact_grants(
             ) as client,
         ):
             for name in ("t1", "t2"):
-                response = await client.get(f"/admin/first/{name}")
+                response = await client.get(f"/first/{name}")
                 assert response.status_code == status
                 if status == 200:
                     assert "allowed" in response.text
@@ -146,14 +148,14 @@ def test_route_permissions_enforce_exact_grants(
 def test_route_name_path_and_template_do_not_define_permission(
     configs: tuple[AppConfig, ...],
 ) -> None:
-    configs[0].routes = [Route("/reports", "first/t1.html", permission="first.pages.export")]
+    configs[0].routes = [Route("/reports", page("first/t1.html"), permission="first.pages.export")]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     assert obox.routes["first", "reports"].permission == "first.pages.export"
     obox.check()
 
 
 def test_routes_without_permission_are_public(configs: tuple[AppConfig, ...]) -> None:
-    configs[0].routes = [Route("/open", "first/t1.html")]
+    configs[0].routes = [Route("/open", page("first/t1.html"))]
 
     async def scenario() -> None:
         app = FastAPI()
@@ -164,7 +166,7 @@ def test_routes_without_permission_are_public(configs: tuple[AppConfig, ...]) ->
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client,
         ):
-            assert (await client.get("/admin/first/open")).status_code == 200
+            assert (await client.get("/first/open")).status_code == 200
 
     asyncio.run(scenario())
 
@@ -174,17 +176,17 @@ def test_routes_without_permission_are_public(configs: tuple[AppConfig, ...]) ->
 )
 def test_invalid_route_permissions_fail(permission: Any) -> None:
     with pytest.raises(ImproperlyConfigured, match="permission"):
-        Route("/report", "report.html", permission=permission)
+        Route("/report", page("report.html"), permission=permission)
 
 
 @pytest.mark.parametrize("path", ["report", "/", "/bad/", "/a//b", "/../secret", "/a/{id}"])
 def test_invalid_route_paths_fail(path: str) -> None:
     with pytest.raises(ImproperlyConfigured, match="path"):
-        Route(path, "report.html")
+        Route(path, page("report.html"))
 
 
 def test_missing_template_fails_before_opening_database(configs: tuple[AppConfig, ...]) -> None:
-    configs[0].routes = [Route("/missing", "first/absent.html")]
+    configs[0].routes = [Route("/missing", page("first/absent.html"))]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     with (
         track_checkouts(obox.session_factory) as checkouts,
@@ -197,9 +199,9 @@ def test_missing_template_fails_before_opening_database(configs: tuple[AppConfig
 def test_dynamic_template_includes_are_allowed(
     configs: tuple[AppConfig, ...],
 ) -> None:
-    templates = Path(configs[0].path) / "templates" / "first"
+    templates = configs[0]._directory / "templates" / "first"
     (templates / "dynamic.html").write_text("{% include selected_template %}")
-    configs[0].routes = [Route("/dynamic", "first/dynamic.html")]
+    configs[0].routes = [Route("/dynamic", page("first/dynamic.html"))]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     obox.check()
 
@@ -210,20 +212,20 @@ def test_dynamic_template_includes_are_allowed(
 def test_app_ui_prefix_conflicts_fail_before_startup(
     configs: tuple[AppConfig, ...], paths: tuple[str, str]
 ) -> None:
-    configs[0].ui_prefix, configs[1].ui_prefix = paths
+    configs[0]._ui_prefix, configs[1]._ui_prefix = paths
     with pytest.raises(ImproperlyConfigured, match="must not overlap"):
         build_runtime(FastAPI(), configured(configs), app_configs=configs)
 
 
 def test_reserved_language_prefix_fails_at_registration(configs: tuple[AppConfig, ...]) -> None:
-    configs[0].ui_prefix = "/vi/reports"
+    configs[0]._ui_prefix = "/vi/reports"
     with pytest.raises(ImproperlyConfigured, match="language prefixes"):
         build_runtime(FastAPI(), configured(configs), app_configs=configs)
 
 
 def test_invalid_route_view_is_rejected() -> None:
     with pytest.raises(ImproperlyConfigured, match="TemplateView"):
-        Route("/report", "report.html", view=object)  # type: ignore[arg-type]
+        Route("/report", object)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("field", ["routers", "routes"])
@@ -232,7 +234,8 @@ def test_invalid_app_route_configuration_is_rejected(
 ) -> None:
     app = FastAPI()
     setattr(configs[0], field, (object(),))
-    with pytest.raises(ImproperlyConfigured, match=field):
+    message = "Use only AppConfig" if field == "routers" else "mapped SQLAlchemy model"
+    with pytest.raises(ImproperlyConfigured, match=message):
         build_runtime(app, configured(configs), app_configs=configs)
     with pytest.raises(ImproperlyConfigured, match="Application setup failed"):
         app.state.obox.check()
@@ -263,7 +266,7 @@ def test_api_routers_preserve_dependencies_lifespan_and_security_metadata(
     ) -> dict[str, str]:
         return {"source": ctx.source}
 
-    configs[0].routers = (public, private)
+    configs[0].routes = [*configs[0].routes, public, private]
 
     async def scenario() -> None:
         app = FastAPI()

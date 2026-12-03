@@ -422,7 +422,7 @@ def test_C27_C28_C29_C30_C32_C33_related_records(run: Run) -> None:
         assert created.json()["albumId"] is None
         page = await response(client, f"{UI}/track/{ident}/edit")
         assert 'name="album_id"' in page.text
-        assert 'value="" selected' in page.text
+        assert re.search(r'<option value=""\s+selected>', page.text)
         assert (
             await post_form(client, f"{UI}/track/{ident}/edit", {"album_id": 1})
         ).status_code == 303
@@ -881,7 +881,7 @@ def test_customer_create_rejects_locked_and_unavailable_fields(run: Run) -> None
         prefilled = await response(client, path, params={"country": "Brazil", "support_rep_id": 3})
         assert 'name="country"' in prefilled.text
         assert 'value="Brazil"' in prefilled.text
-        assert 'option value="3" selected' in prefilled.text
+        assert re.search(r'<option value="3"\s+selected>', prefilled.text)
         assert "Save and add another" in prefilled.text
         assert "Save and continue editing" in prefilled.text
         added = await client.post(

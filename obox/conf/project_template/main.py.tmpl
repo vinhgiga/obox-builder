@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Any
 
 from fastapi import Depends, FastAPI
 from obox import Obox, login_required
@@ -8,45 +9,45 @@ from obox.views import HomeView
 
 
 class Settings(BaseSettings):
-    BASE_DIR = Path(__file__).resolve().parent
-    PROJECT_NAME = __PROJECT_NAME__
-    DEBUG = os.getenv("OBOX_DEBUG", "true").lower() in {"1", "true", "yes", "on"}
-    CSRF_COOKIE_SECURE = not DEBUG
-    API_PREFIX = "/v0"
-    SECRET_KEY = os.getenv("OBOX_SECRET_KEY", "__SECRET_KEY__")
-    INSTALLED_APPS = ["obox.contrib.auth.apps.AuthConfig"]
-    DATABASES = {
+    BASE_DIR: Path = Path(__file__).resolve().parent
+    PROJECT_NAME: str = __PROJECT_NAME__
+    DEBUG: bool = os.getenv("OBOX_DEBUG", "true").lower() in {"1", "true", "yes", "on"}
+    CSRF_COOKIE_SECURE: bool = not DEBUG
+    API_PREFIX: str = "/v0"
+    SECRET_KEY: str = os.getenv("OBOX_SECRET_KEY", "__SECRET_KEY__")
+    INSTALLED_APPS: list[str] = ["obox.contrib.auth.apps.AuthConfig"]
+    DATABASES: dict[str, Any] = {
         "default": {
             "ENGINE": "obox.db.backends.sqlite3",
             "NAME": os.getenv("OBOX_DATABASE_NAME", str(BASE_DIR / "db.sqlite3")),
         }
     }
-    TEMPLATE_DIRS = [BASE_DIR / "templates"]
-    TIME_ZONE = "UTC"
-    USE_TZ = True
-    AUTH_PASSWORD_VALIDATORS = [
+    TEMPLATE_DIRS: list[str | Path] = [BASE_DIR / "templates"]
+    TIME_ZONE: str = "UTC"
+    USE_TZ: bool = True
+    AUTH_PASSWORD_VALIDATORS: list[dict[str, Any]] = [
         {"NAME": "obox.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
         {"NAME": "obox.contrib.auth.password_validation.MinimumLengthValidator"},
         {"NAME": "obox.contrib.auth.password_validation.NumericPasswordValidator"},
     ]
-    PASSWORD_RESET_BASE_URL = os.getenv("OBOX_PUBLIC_URL")
-    EMAIL_HOST = os.getenv("OBOX_EMAIL_HOST", "localhost")
-    EMAIL_PORT = int(os.getenv("OBOX_EMAIL_PORT", "25"))
-    EMAIL_HOST_USER = os.getenv("OBOX_EMAIL_HOST_USER", "")
-    EMAIL_HOST_PASSWORD = os.getenv("OBOX_EMAIL_HOST_PASSWORD", "")
-    EMAIL_USE_TLS = os.getenv("OBOX_EMAIL_USE_TLS", "false").lower() in {
+    PASSWORD_RESET_BASE_URL: str | None = os.getenv("OBOX_PUBLIC_URL")
+    EMAIL_HOST: str = os.getenv("OBOX_EMAIL_HOST", "localhost")
+    EMAIL_PORT: int = int(os.getenv("OBOX_EMAIL_PORT", "25"))
+    EMAIL_HOST_USER: str = os.getenv("OBOX_EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD: str = os.getenv("OBOX_EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS: bool = os.getenv("OBOX_EMAIL_USE_TLS", "false").lower() in {
         "1",
         "true",
         "yes",
         "on",
     }
-    EMAIL_USE_SSL = os.getenv("OBOX_EMAIL_USE_SSL", "false").lower() in {
+    EMAIL_USE_SSL: bool = os.getenv("OBOX_EMAIL_USE_SSL", "false").lower() in {
         "1",
         "true",
         "yes",
         "on",
     }
-    DEFAULT_FROM_EMAIL = os.getenv("OBOX_DEFAULT_FROM_EMAIL", "webmaster@localhost")
+    DEFAULT_FROM_EMAIL: str = os.getenv("OBOX_DEFAULT_FROM_EMAIL", "webmaster@localhost")
 
 
 os.environ.setdefault("OBOX_SETTINGS_MODULE", "main")

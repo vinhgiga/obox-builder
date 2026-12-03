@@ -62,12 +62,12 @@ async def application(
         dependency(action) for action in ("list", "retrieve", "create", "history")
     )
 
-    @router.get("/api/admin/notes")
+    @router.get("/v0/notes/records")
     async def notes(ctx: Context = list_context) -> Any:
         rows = await ctx.session.scalars(sa.select(Note).where(Note.owner_id == ctx.principal.id))
         return {"items": [{"id": str(row.id), "titleText": row.title_text} for row in rows]}
 
-    @router.get("/api/admin/notes/{id}")
+    @router.get("/v0/notes/records/{id}")
     async def note(id: int, ctx: Context = read_context) -> Any:
         row = await ctx.session.scalar(
             sa.select(Note).where(Note.owner_id == ctx.principal.id, Note.id == id)
@@ -76,25 +76,25 @@ async def application(
             raise NotFound("Unknown note.")
         return {"id": str(row.id), "titleText": row.title_text}
 
-    @router.post("/api/admin/notes", status_code=201)
+    @router.post("/v0/notes/records", status_code=201)
     async def create(data: dict[str, Any], ctx: Context = create_context) -> Any:
         row = Note(title_text=data["titleText"], owner_id=ctx.principal.id)
         ctx.session.add(row)
         await ctx.session.flush()
         return {"id": str(row.id), "titleText": row.title_text}
 
-    @router.get("/api/admin/notes/{id}/activity")
+    @router.get("/v0/notes/records/{id}/activity")
     async def history(id: int, ctx: Context = history_context) -> Any:
         return {}
 
-    @router.get("/api/admin/status")
+    @router.get("/v0/notes/status")
     async def status(
         ctx: Annotated[Context, Depends(api_context(permission=PUBLIC))],
     ) -> dict[str, bool]:
         return {"authenticated": ctx.principal.is_authenticated}
 
-    app.include_router(router, app_api=True)
     try:
+        app.include_router(router)
         async with app.app.router.lifespan_context(app.app):
             async with engine.begin() as conn:
                 await conn.run_sync(AuthBase.metadata.create_all)
@@ -136,11 +136,11 @@ async def csrf(client: httpx.AsyncClient) -> str:
 def test_public_route_documents_optional_authentication(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with application(tmp_path) as (runtime, client):
-            path = "/api/admin/status"
+            path = "/v0/notes/status"
             assert (await client.get(path)).json() == {"authenticated": False}
             paths = runtime.app.openapi()["paths"]
             assert paths[path]["get"]["security"] == [{}, {"cookieAuth": []}, {"bearerAuth": []}]
-            assert paths["/api/admin/notes"]["get"]["security"] == [
+            assert paths["/v0/notes/records"]["get"]["security"] == [
                 {"cookieAuth": []},
                 {"bearerAuth": []},
             ]
@@ -205,12 +205,12 @@ def test_json_session_login_csrf_rotation_and_logout(tmp_path: Path) -> None:
             assert (await client.get("/v0/auth/me")).json() == signed_in.json()
             assert "httponly" in signed_in.headers["set-cookie"].lower()
             stale = await client.post(
-                "/api/admin/notes", json={"titleText": "New"}, headers={"X-CSRFToken": before}
+                "/v0/notes/records", json={"titleText": "New"}, headers={"X-CSRFToken": before}
             )
             assert stale.status_code == 403
             headers = {"X-CSRFToken": await csrf(client)}
             assert (
-                await client.post("/api/admin/notes", json={"titleText": "New"}, headers=headers)
+                await client.post("/v0/notes/records", json={"titleText": "New"}, headers=headers)
             ).status_code == 201
             cookies = httpx.Cookies(client.cookies)
             assert (await client.post("/v0/auth/logout")).status_code == 403
@@ -241,7 +241,7 @@ def test_api_token_scopes_hashing_row_scope_and_cookie_isolation(tmp_path: Path)
                 assert stored.token_hash != token
             writer = await issue(client, ["notes.records.create"])
             created = await client.post(
-                "/api/admin/notes",
+                "/v0/notes/records",
                 json={"titleText": "Bearer write"},
                 headers={"authorization": "Bearer " + writer["token"]},
             )
@@ -251,25 +251,25 @@ def test_api_token_scopes_hashing_row_scope_and_cookie_isolation(tmp_path: Path)
                 base_url="http://test",
                 headers={"authorization": "Bearer " + token},
             ) as bearer:
-                rows = await bearer.get("/api/admin/notes")
+                rows = await bearer.get("/v0/notes/records")
                 assert [row["titleText"] for row in rows.json()["items"]] == [
                     "Alice",
                     "Bearer write",
                 ]
-                assert (await bearer.get("/api/admin/notes/2")).status_code == 404
-                assert (await bearer.get("/api/admin/notes/1")).status_code == 200
+                assert (await bearer.get("/v0/notes/records/2")).status_code == 404
+                assert (await bearer.get("/v0/notes/records/1")).status_code == 200
                 assert (
-                    await bearer.post("/api/admin/notes", json={"titleText": "Forbidden"})
+                    await bearer.post("/v0/notes/records", json={"titleText": "Forbidden"})
                 ).status_code == 403
-                assert (await bearer.get("/api/admin/notes/1/activity")).status_code == 403
+                assert (await bearer.get("/v0/notes/records/1/activity")).status_code == 403
                 assert (await bearer.get("/v0/auth/tokens")).status_code == 403
                 assert (await bearer.get("/admin/admin/notes")).status_code == 404
                 async with app.session_factory.begin() as db:
                     role = (await db.scalars(sa.select(Role))).one()
                     role.permissions = []
-                assert (await bearer.get("/api/admin/notes")).status_code == 403
+                assert (await bearer.get("/v0/notes/records")).status_code == 403
             invalid = await client.get(
-                "/api/admin/notes", headers={"authorization": "Bearer invalid"}
+                "/v0/notes/records", headers={"authorization": "Bearer invalid"}
             )
             assert invalid.status_code == 401
             assert invalid.headers["www-authenticate"] == 'Bearer realm="obox"'
@@ -307,7 +307,7 @@ def test_api_tokens_recheck_expiry_revocation_password_and_user(
                 transport=httpx.ASGITransport(app=app.app), base_url="http://test"
             ) as bearer:
                 response = await bearer.get(
-                    "/api/admin/notes", headers={"authorization": "Bearer " + token["token"]}
+                    "/v0/notes/records", headers={"authorization": "Bearer " + token["token"]}
                 )
                 assert response.status_code == 401
 

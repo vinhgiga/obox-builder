@@ -40,6 +40,7 @@ from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
 from obox.runtime.runtime import _Runtime
+from obox.views.generic import TemplateView
 from obox.web.identity import get_principal
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -229,18 +230,17 @@ async def application(
             + "{% endblock %}"
         )
         (templates / "report.html").write_text(source)
-        config = AppConfig("obox")
-        config.label = "admin"
-        config.ui_prefix = "/admin/admin"
-        config.components = widgets
-        config.routes = [
-            Route(
-                "/report",
-                "admin/report.html",
-                title="Sales <report>",
-                components=[str(widget.name) for widget in widgets],
-            ),
-        ]
+
+        class Report(TemplateView):
+            template_name = "admin/report.html"
+            title = "Sales <report>"
+            component_names = [str(widget.name) for widget in widgets]
+
+        class Reports(AppConfig):
+            name = "admin"
+            routes = [Route("/report", Report), *widgets]
+
+        config = Reports("obox")
         settings = RuntimeConfig(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             principal_dependency=lambda: STAFF,
@@ -399,13 +399,13 @@ def test_filters_weighted_average_empty_and_null(tmp_path: Path) -> None:
                 assert null.total == [None]
                 assert null.records == 1
             response = await client.get(
-                "/admin/admin/_components/fixed/data",
+                "/admin/_components/fixed/data",
                 params={"fixed.filter.distributor": "A"},
             )
             assert response.json()["total"] == [2]
             assert (
                 await client.get(
-                    "/admin/admin/_components/fixed/data",
+                    "/admin/_components/fixed/data",
                     params={"fixed.filter.region": "West"},
                 )
             ).json()["records"] == 0
@@ -417,7 +417,7 @@ def test_http_page_data_records_and_permissions(tmp_path: Path) -> None:
 
     async def scenario() -> None:
         async with application(tmp_path) as (app, client, policy):
-            page = await client.get("/admin/admin/report")
+            page = await client.get("/admin/report")
             assert page.status_code == 200, page.text
             assert "Sales &lt;report&gt;" in page.text
             assert "data-widget" in page.text
@@ -433,56 +433,56 @@ def test_http_page_data_records_and_permissions(tmp_path: Path) -> None:
             assert page.text.index("analytics.css") < head_end
             assert page.text.index("chart.umd.js") < head_end
             assert head_end < page.text.index("analytics.js") < body_end
-            localized = await client.get("/vi/admin/admin/report")
+            localized = await client.get("/vi/admin/report")
             assert localized.status_code == 200
-            assert 'data-url="/vi/admin/admin/_components/pivot/data"' in localized.text
+            assert 'data-url="/vi/admin/_components/pivot/data"' in localized.text
             assert "Áp dụng bộ lọc" in localized.text
             assert "Xem dạng bảng" in localized.text
             assert "Xem dạng biểu đồ" in localized.text
             assert "Mở rộng" in localized.text
-            localized_data = await client.get("/vi/admin/admin/_components/pivot/data")
+            localized_data = await client.get("/vi/admin/_components/pivot/data")
             assert localized_data.status_code == 200, localized_data.text
             assert localized_data.headers["content-language"] == "vi"
             for file in ("analytics.js", "analytics.css", "chart.umd.js", "http.js"):
                 assert (await client.get("/_components/static/" + file)).status_code == 200
-            response = await client.get("/admin/admin/_components/pivot/data")
+            response = await client.get("/admin/_components/pivot/data")
             assert response.status_code == 200, response.text
             assert response.headers["cache-control"] == "private, no-store"
             assert response.json()["total"] == ["85.00"]
             assert "SECRET" not in response.text
             rows = await client.get(
-                "/admin/admin/_components/pivot/records",
+                "/admin/_components/pivot/records",
                 params={"row": '[["str", "A"]]', "column": '[["str", "East"]]', "limit": 1},
             )
             assert rows.status_code == 200, rows.text
             assert "Next" in rows.text
             assert "10.00" in rows.text
             null = await client.get(
-                "/admin/admin/_components/pivot/records", params={"row": '[["NoneType", null]]'}
+                "/admin/_components/pivot/records", params={"row": '[["NoneType", null]]'}
             )
             blank = await client.get(
-                "/admin/admin/_components/pivot/records", params={"row": '[["str", ""]]'}
+                "/admin/_components/pivot/records", params={"row": '[["str", ""]]'}
             )
             assert "0.00" in null.text
             assert "-5.00" not in null.text
             assert "-5.00" in blank.text
             denied = await client.get(
-                "/admin/admin/_components/pivot/records", params={"row": '[["str", "B"]]'}
+                "/admin/_components/pivot/records", params={"row": '[["str", "B"]]'}
             )
             assert denied.status_code == 200
-            assert "/admin/admin/sales/4" not in denied.text
-            negative = await client.get("/admin/admin/_components/pie/data")
+            assert "/admin/sales/4" not in denied.text
+            negative = await client.get("/admin/_components/pie/data")
             assert negative.status_code == 422
             assert negative.json()["code"] == "negative_chart"
             assert negative.headers["cache-control"] == "private, no-store"
             policy.granted = False
-            assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 403
-            assert (await client.get("/admin/admin/_components/pivot/records")).status_code == 403
+            assert (await client.get("/admin/_components/pivot/data")).status_code == 403
+            assert (await client.get("/admin/_components/pivot/records")).status_code == 403
             policy.granted, policy.hidden = (True, True)
-            assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 403
+            assert (await client.get("/admin/_components/pivot/data")).status_code == 403
             policy.hidden = False
             app.app.dependency_overrides[get_principal] = lambda: Principal()
-            assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 401
+            assert (await client.get("/admin/_components/pivot/data")).status_code == 401
 
     asyncio.run(scenario())
 
@@ -505,7 +505,7 @@ def test_rejects_invalid_queries(tmp_path: Path, params: Any) -> None:
     async def scenario() -> None:
         async with application(tmp_path) as (_, client, _):
             response = await client.get(
-                "/admin/admin/_components/pivot/data",
+                "/admin/_components/pivot/data",
                 params={
                     key if key in {"row", "column", "offset", "limit"} else "pivot." + key: value
                     for key, value in params.items()
@@ -525,7 +525,7 @@ def test_rejects_invalid_record_queries(tmp_path: Path, params: Any) -> None:
     async def scenario() -> None:
         async with application(tmp_path) as (_, client, _):
             assert (
-                await client.get("/admin/admin/_components/pivot/records", params=params)
+                await client.get("/admin/_components/pivot/records", params=params)
             ).status_code == 422
 
     asyncio.run(scenario())
@@ -552,7 +552,7 @@ def test_group_limits_do_not_return_partial_totals(tmp_path: Path, limits: Any) 
                 if "max_pie_groups" in limits
                 else "pivot"
             )
-            response = await client.get(f"/admin/admin/_components/{widget}/data")
+            response = await client.get(f"/admin/_components/{widget}/data")
             assert response.status_code == 422
             assert response.json()["code"] == "aggregate_limit"
 
@@ -567,11 +567,9 @@ def test_boundaries_sorting_keys_and_masking(tmp_path: Path) -> None:
             client,
             policy,
         ):
-            assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 200
+            assert (await client.get("/admin/_components/pivot/data")).status_code == 200
             assert (
-                await client.get(
-                    "/admin/admin/_components/pivot/data?pivot.search=A&pivot.search=B"
-                )
+                await client.get("/admin/_components/pivot/data?pivot.search=A&pivot.search=B")
             ).status_code == 422
             async with app.uow(principal=STAFF) as ctx:
                 service = app.component("pivot", app_label="admin").dataset
@@ -598,15 +596,15 @@ def test_boundaries_sorting_keys_and_masking(tmp_path: Path) -> None:
                 obj.quantity = 9
                 obj.distributor = '<img src=x onerror="alert(1)">'
             response = await client.get(
-                "/admin/admin/_components/pivot/records",
+                "/admin/_components/pivot/records",
                 params={"row": json.dumps([["str", '<img src=x onerror="alert(1)">']])},
             )
             assert "&lt;img" in response.text
             assert "<img src=x" not in response.text
             assert "10.00" not in response.text
             policy.joined = True
-            first = await client.get("/admin/admin/_components/pivot/records?limit=2")
-            second = await client.get("/admin/admin/_components/pivot/records?limit=2&offset=2")
+            first = await client.get("/admin/_components/pivot/records?limit=2")
+            second = await client.get("/admin/_components/pivot/records?limit=2&offset=2")
             assert first.status_code == second.status_code == 200
             assert "10.00" in first.text
             assert "40.00" in second.text
@@ -650,12 +648,12 @@ def test_datetime_keys_account_and_api_field_scope(tmp_path: Path) -> None:
 
     async def scenario() -> None:
         async with application(tmp_path) as (app, client, policy):
-            response = await client.get("/admin/admin/_components/moment/data")
+            response = await client.get("/admin/_components/moment/data")
             assert response.status_code == 200, response.text
             key = response.json()["categories"][0]
             assert key.endswith(("Z", "+00:00"))
             records = await client.get(
-                "/admin/admin/_components/moment/records",
+                "/admin/_components/moment/records",
                 params={"selector": response.json()["series"][0]["points"][0]["selector"]},
             )
             assert records.status_code == 200, records.text
@@ -663,15 +661,13 @@ def test_datetime_keys_account_and_api_field_scope(tmp_path: Path) -> None:
             app.app.dependency_overrides[get_principal] = lambda: Principal(
                 id=2, is_authenticated=True, is_superuser=True
             )
-            assert (await client.get("/admin/admin/_components/pivot/data")).json()["total"] == [
-                "999.00"
-            ]
+            assert (await client.get("/admin/_components/pivot/data")).json()["total"] == ["999.00"]
             policy.hidden = True
             app.app.dependency_overrides[get_principal] = lambda: ScopedIdentity(
                 STAFF, frozenset({"admin.sales.list"})
             )
-            assert (await client.get("/admin/admin/_components/pivot/data")).status_code == 403
-            assert (await client.get("/admin/admin/_components/pivot/records")).status_code == 403
+            assert (await client.get("/admin/_components/pivot/data")).status_code == 403
+            assert (await client.get("/admin/_components/pivot/records")).status_code == 403
 
     asyncio.run(scenario())
 
@@ -702,7 +698,7 @@ def test_reference_component_totals_match_all_widgets(tmp_path: Path) -> None:
                     ]
                 )
             for widget in ("pivot", "bar", "region", "pie", "donut"):
-                response = await client.get(f"/admin/admin/_components/{widget}/data")
+                response = await client.get(f"/admin/_components/{widget}/data")
                 assert response.status_code == 200, response.text
                 data = response.json()
                 assert data["records"] == 12
@@ -725,15 +721,15 @@ def test_postgres_timeout_rolls_back_and_connection_recovers(tmp_path: Path) -> 
     async def scenario() -> None:
         async with application(tmp_path, timeout_ms=20) as (_, client, policy):
             policy.slow = True
-            response = await client.get("/admin/admin/_components/pivot/data")
+            response = await client.get("/admin/_components/pivot/data")
             assert response.status_code == 503, response.text
             assert response.json()["code"] == "aggregate_timeout"
             assert response.headers["cache-control"] == "private, no-store"
             policy.slow = False
-            response = await client.get("/admin/admin/_components/pivot/data")
+            response = await client.get("/admin/_components/pivot/data")
             assert response.status_code == 200, response.text
             assert response.json()["total"] == ["85.00"]
-            response = await client.get("/admin/admin/_components/pivot/records")
+            response = await client.get("/admin/_components/pivot/records")
             assert response.status_code == 200
 
     asyncio.run(scenario())
@@ -785,7 +781,7 @@ def test_chart_json_axes_and_widget_keys(tmp_path: Path) -> None:
         async with application(tmp_path, widgets=(chart,)) as (_, client, _):
             manifest = await client.get("/v0/admin/components:describe")
             assert manifest.json()["components"][0]["name"] == "userKey"
-            response = await client.get("/admin/admin/_components/userKey/data")
+            response = await client.get("/admin/_components/userKey/data")
             assert response.status_code == 200, response.text
             data = response.json()
             assert data["config"]["primaryAxis"]["minimum"] == -10
@@ -845,7 +841,7 @@ def test_multidimensional_sql_pivot_and_drill_match_scoped_source(tmp_path: Path
                 await ctx.session.flush()
                 ctx.session.add_all([Duplicate(sale_id=9), Duplicate(sale_id=10)])
 
-            response = await client.get("/admin/admin/_components/multi/data")
+            response = await client.get("/admin/_components/multi/data")
             assert response.status_code == 200, response.text
             data = response.json()
             assert data["rowFields"] == ["distributor", "region"]
@@ -872,7 +868,7 @@ def test_multidimensional_sql_pivot_and_drill_match_scoped_source(tmp_path: Path
             assert data["cells"][row][column] == [1, 1, 1, 0, "5.00", "5.00", "5.00", "5.00"]
 
             records = await client.get(
-                "/admin/admin/_components/multi/records",
+                "/admin/_components/multi/records",
                 params={
                     "row": json.dumps([["str", "C"], ["str", "North"]]),
                     "column": json.dumps([["bool", False], ["date", "2026-02-01"]]),
@@ -881,13 +877,11 @@ def test_multidimensional_sql_pivot_and_drill_match_scoped_source(tmp_path: Path
             assert records.status_code == 200, records.text
             assert "5.00" in records.text
             assert "South" not in records.text
-            invalid = await client.get(
-                "/admin/admin/_components/multi/records", params={"row": "{}"}
-            )
+            invalid = await client.get("/admin/_components/multi/records", params={"row": "{}"})
             assert invalid.status_code == 422
 
             empty = await client.get(
-                "/admin/admin/_components/multi/data",
+                "/admin/_components/multi/data",
                 params={"multi.search": "no matching row"},
             )
             assert empty.status_code == 200, empty.text
@@ -896,7 +890,7 @@ def test_multidimensional_sql_pivot_and_drill_match_scoped_source(tmp_path: Path
             assert empty.json()["total"] == [None] * len(data["values"])
 
             policy.joined = True
-            joined = await client.get("/admin/admin/_components/multi/data")
+            joined = await client.get("/admin/_components/multi/data")
             assert joined.json() == data
             assert "SECRET" not in joined.text
 
@@ -913,7 +907,7 @@ def test_sql_pivot_without_dimensions_returns_one_grand_total(tmp_path: Path) ->
 
     async def scenario() -> None:
         async with application(tmp_path, widgets=(widget,)) as (_, client, _):
-            response = await client.get("/admin/admin/_components/summary/data")
+            response = await client.get("/admin/_components/summary/data")
             assert response.status_code == 200, response.text
             data = response.json()
             assert data["rowFields"] == []
