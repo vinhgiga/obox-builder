@@ -62,6 +62,28 @@ uses the installed app that owns the model, with `admin` as the fallback.
 The following routes use the `polls.question` resource with the default `/v0`
 API prefix.
 
+### Saved views
+
+Declare a list of named HTML views that share one resource.
+
+```python
+class QuestionPages(ModelView[Question]):
+    resource = Questions
+    saved_views = [AllQuestions, OpenQuestions, ListView, QuestionForm]
+```
+
+`GridView` and `ListView` subclasses each declare their own fields, layout, and
+`ViewConfig` defaults. Use a `CreateView` subclass for a form that creates a
+record through the shared resource, or a configured `FormView` for a custom
+form. Set `name` for the URL segment and `title` for the menu label. The default
+name is the class name in `snake_case`. Names are unique within a `ModelView`.
+
+The first collection view handles `/polls/question`. OBox provides a default
+grid when the list has no collection view. Additional views use
+`/polls/question/-/views/{name}` and appear in declaration order. Collection
+views use the resource's `list` permission and forms use its `create`
+permission. The built-in selector filters links by those permissions.
+
 ### HTML views
 
 | Method | Path | Behavior |

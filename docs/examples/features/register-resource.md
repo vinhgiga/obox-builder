@@ -12,6 +12,7 @@ Chinook's `album` table:
 
 ```python
 from obox import ModelResource
+from obox.contrib import admin
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -31,7 +32,7 @@ class AlbumResource(ModelResource[Album]):
     model = Album
 
 
-obox.register(AlbumResource)
+admin.site.register(AlbumResource)
 ```
 
 `GET /v0/admin/album/1` returns one detail record with camelCase JSON keys:
@@ -76,19 +77,16 @@ class ProductResource(ModelResource[Product]):
     ordering = ["name"]
 ```
 
-Register it at the root with `obox.register(ProductResource)`, or in
-`AppConfig.ready()` for app-prefixed URLs.
+Use `admin.site.register(ProductResource)` for direct registration or declare
+the resource in `AppConfig.routes`.
 
 ```python
 from obox.apps import AppConfig
 
 
 class ProductsConfig(AppConfig):
-    name = "app.products"
-    label = "catalog"
-
-    def ready(self) -> None:
-        self.register(ProductResource)
+    name = "catalog"
+    routes = [ProductResource]
 ```
 
 The app-prefixed collections are `/catalog/product` and
@@ -96,7 +94,7 @@ The app-prefixed collections are `/catalog/product` and
 default. A resource registration exposes both surfaces.
 
 Customize the generated HTML by registering a `ModelView` subclass. It owns
-the resource association, URL slug, and custom view classes.
+the resource association, route name, and custom view classes.
 
 ```python
 from obox.views.generic import CreateView, GridView, ModelView
@@ -112,20 +110,17 @@ class ProductCreate(CreateView[Product]):
 
 class ProductPages(ModelView[Product]):
     resource = ProductResource
-    slug = "products"
-    list_view = ProductGrid
+    name = "products"
+    saved_views = [ProductGrid]
     create_view = ProductCreate
 
 
 class ProductsConfig(AppConfig):
-    name = "app.products"
-    label = "catalog"
-
-    def ready(self) -> None:
-        self.register(ProductPages)
+    name = "catalog"
+    routes = [ProductPages]
 ```
 
-For direct registration, call `obox.register(ProductPages)`. To customize REST
+For direct registration, call `admin.site.register(ProductPages)`. To customize REST
 routes, mount a `ModelApi` subclass separately. See the [custom REST route
 example](../apis/custom-action.md).
 

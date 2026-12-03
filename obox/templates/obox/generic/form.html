@@ -4,6 +4,15 @@
 {% block title %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block heading %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block content %}
+  {% if saved_views %}
+    <nav class="nav nav-pills mb-3" aria-label="{{ _('Views') }}">
+      {% for saved_view in saved_views %}
+        <a class="nav-link{% if saved_view.active %} active{% endif %}"
+           href="{{ saved_view.url }}"
+           {% if saved_view.active %}aria-current="page"{% endif %}>{{ saved_view.title }}</a>
+      {% endfor %}
+    </nav>
+  {% endif %}
   <div class="record-form-panel p-0">
     {% for error in form.non_field_errors() %}
       <div class="alert alert-danger" role="alert">{{ error }}</div>

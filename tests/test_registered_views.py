@@ -125,7 +125,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
 
     class ItemViews(ModelView[Item]):
         resource = ItemsResource
-        list_view = ItemList
+        saved_views = [ItemList]
         create_view = ItemCreate
         update_view = ItemUpdate
         delete_view = ItemDelete
@@ -270,7 +270,7 @@ def test_registered_grid_links_and_pagination() -> None:
 
             class LockedItemViews(ModelView[Item]):
                 resource = LockedItems
-                list_view = Items
+                saved_views = [Items]
 
             app = FastAPI(openapi_url=None)
             app.add_middleware(
@@ -322,7 +322,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
     class ItemViews(ModelView[Item]):
         resource = VisibleItems
         name = "inventory"
-        list_view = Items
+        saved_views = [Items]
 
     async def scenario() -> None:
         async with configured():
@@ -449,7 +449,7 @@ def test_grid_displays_default_resource_order() -> None:
     class ItemViews(ModelView[Item]):
         resource = OrderedItems
         name = "ordered_items"
-        list_view = ItemList
+        saved_views = [ItemList]
 
     async def scenario() -> None:
         async with configured():
@@ -503,7 +503,7 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
     class ItemViews(ModelView[Item]):
         resource = SummaryItems
         name = "summary"
-        list_view = SummaryGrid
+        saved_views = [SummaryGrid]
 
     async def scenario() -> None:
         async with configured():
@@ -526,7 +526,7 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
             ):
                 response = await client.get("/admin/summary")
                 assert response.status_code == 200
-                assert 'aria-label="Grid view menu"' in response.text
+                assert 'aria-label="Summary grid menu"' in response.text
                 assert (
                     'role="menuitem" href="http://test/admin/summary?format=csv"' in response.text
                 )
@@ -604,7 +604,7 @@ def test_grid_displays_default_queryset_order() -> None:
     class ItemViews(ModelView[Item]):
         resource = OrderedItems
         name = "ordered_items"
-        list_view = ItemList
+        saved_views = [ItemList]
 
     async def scenario() -> None:
         async with configured():
@@ -656,7 +656,7 @@ def test_grid_formats_date_and_datetime_columns() -> None:
     class DatedViews(ModelView[DatedRecord]):
         resource = DatedResource
         name = "dated_records"
-        list_view = DatedGrid
+        saved_views = [DatedGrid]
 
     async def scenario() -> None:
         async with configured():

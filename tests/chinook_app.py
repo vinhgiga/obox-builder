@@ -410,9 +410,11 @@ class ChinookConfig(AppConfig):
                 {
                     "resource": resource,
                     "name": alias(model),
-                    "list_view": {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
-                        model, ChinookGrid
-                    ),
+                    "saved_views": [
+                        {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
+                            model, ChinookGrid
+                        ),
+                    ],
                     "detail_view": RecordDetail if model in CHILD else None,
                     "create_view": {
                         Artist: ArtistCreate,

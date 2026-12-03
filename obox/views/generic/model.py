@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Generic, TypeVar
+import re
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 
+from obox.core.exceptions import ImproperlyConfigured
 from obox.db.identity import model_permission
 from obox.resources import ModelResource
 from obox.views.generic._model import ModelPage
+from obox.views.generic.base import View, _ViewLink
 from obox.views.generic.detail import DetailView
-from obox.views.generic.edit import CreateView, DeleteView, UpdateView
+from obox.views.generic.edit import CreateView, DeleteView, FormView, UpdateView
 from obox.views.generic.list import GridView
 from obox.web.dependencies import permission_required
 
@@ -33,7 +37,7 @@ class _EditRedirectView(ModelPage[ModelT]):
 class ModelView(Generic[ModelT]):
     resource: type[ModelResource[ModelT]]
     name: str | None = None
-    list_view: type[GridView[ModelT]] | None = None
+    saved_views: Sequence[type[GridView[ModelT]] | type[FormView]] = ()
     detail_view: type[DetailView[ModelT]] | None = None
     create_view: type[CreateView[ModelT]] | None = None
     update_view: type[UpdateView[ModelT]] | None = None
@@ -52,8 +56,56 @@ class ModelView(Generic[ModelT]):
 
         resource.check_create()
         router = APIRouter(prefix=prefix, include_in_schema=False)
+
+        def permission_for(action: str) -> str:
+            if permission_prefix is not None:
+                return f"{permission_prefix}.{action}"
+            return model_permission(resource.model, action)
+
+        declarations: object = cls.saved_views
+        if not isinstance(declarations, Sequence) or isinstance(declarations, str | bytes):
+            raise ImproperlyConfigured("ModelView.saved_views must be a sequence of view classes.")
+        views: list[type[View]] = list(cls.saved_views)
+        for view in views:
+            if (
+                not isinstance(view, type)
+                or not issubclass(view, (GridView, FormView))
+                or issubclass(view, (UpdateView, DeleteView))
+            ):
+                raise ImproperlyConfigured("Use GridView or form classes in ModelView.saved_views.")
+        default_view = next((view for view in views if issubclass(view, GridView)), GridView)
+        if default_view not in views:
+            views.insert(0, default_view)
+
+        saved_routes: list[tuple[str, str, str, type[View], str]] = []
+        links: dict[str, _ViewLink] = {}
+        seen: set[str] = set()
+        for view in views:
+            name = view.name
+            if name is None:
+                name = re.sub(
+                    r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", view.__name__
+                ).lower()
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+                raise ImproperlyConfigured("Saved view names must be lowercase identifiers.")
+            if name in seen:
+                raise ImproperlyConfigured(f"Saved view {name!r} is already declared.")
+            seen.add(name)
+            action = "list" if issubclass(view, GridView) else "create"
+            if view is default_view:
+                role, suffix, path = "list", "changelist", ""
+            else:
+                role = suffix = f"saved:{name}"
+                path = f"/-/views/{name}"
+            saved_routes.append((role, suffix, path, view, action))
+            links[role] = _ViewLink(
+                f"obox:views:{prefix}:{suffix}",
+                view.title or name.replace("_", " ").capitalize(),
+                permission_for(action),
+            )
+
         routes = (
-            ("list", "changelist", "", cls.list_view or GridView, "list"),
+            *saved_routes,
             ("create", "new", "/new", cls.create_view or CreateView, "create"),
             (
                 "detail",
@@ -75,24 +127,27 @@ class ModelView(Generic[ModelT]):
         names = {role: f"obox:views:{prefix}:{name}" for role, name, *_ in routes}
         if cls.detail_view is not None:
             names["read_detail"] = names["detail"]
+        saved_links = tuple(links.values())
         for role, _, path, view, operation in routes:
-            permission = (
-                f"{permission_prefix}.{operation}"
-                if permission_prefix is not None
-                else model_permission(resource.model, operation)
-            )
-            permissions = [permission]
+            permissions = [permission_for(operation)]
             if role == "history":
                 permissions.append(HISTORY_PERMISSION)
+            options: dict[str, Any] = {}
+            if issubclass(view, ModelPage):
+                options.update(
+                    resource=resource,
+                    route_names={**names, "create": names[role]}
+                    if role in links and issubclass(view, CreateView)
+                    else names,
+                    permission_prefix=permission_prefix,
+                )
+            if role in links:
+                options.update(_saved_view_links=saved_links, _active_view_route=names[role])
             view.as_route(
                 router,
                 path,
                 name=names[role],
-                initkwargs={
-                    "resource": resource,
-                    "route_names": names,
-                    "permission_prefix": permission_prefix,
-                },
+                initkwargs=options,
                 dependencies=[
                     Depends(permission_required(name, html=True)) for name in permissions
                 ],

@@ -1482,12 +1482,13 @@ button.filter-add:disabled {
   padding: 0.5rem;
   color: var(--tblr-body-color);
   text-align: left;
-  background: var(--tblr-bg-surface-secondary);
-  border: 0;
   border-radius: 0.25rem;
 }
-.grid-view-sidebar-icon {
-  color: var(--tblr-primary);
+.grid-view-sidebar-item:hover,
+.grid-view-sidebar-item[aria-current="page"] {
+  color: var(--tblr-body-color);
+  background: var(--tblr-bg-surface-secondary);
+  text-decoration: none;
 }
 .collection-body > .grid-body {
   flex: 1;

@@ -12,6 +12,7 @@ They are separate from the generated JSON routes documented in the
 | `View` | Dispatch a request to a method handler. |
 | `TemplateView` | Render a template with context data. |
 | `GridView` | Query and render a collection as a spreadsheet. |
+| `ListView` | Render a collection as a compact list with the same query options as `GridView`. |
 | `DetailView` | Load one record and render its detail page. |
 | `FormView` | Validate a form and run custom success behavior. |
 | `CreateView` | Create a model record from a model form. |
@@ -43,10 +44,12 @@ are prepared by the runtime.
 
 ## Registration
 
-Use `Obox.register()` or an installed `AppConfig` to create model routes:
+Use `admin.site.register()` or an installed `AppConfig` to create model routes.
 
 ```python
-obox.register(Products)
+from obox.contrib import admin
+
+admin.site.register(Products)
 ```
 
 Use [`ModelView`](model-view.md) to customize the views of an installed app.

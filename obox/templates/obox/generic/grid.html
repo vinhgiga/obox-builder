@@ -6,26 +6,29 @@
 {% block content_class %}grid-content{% endblock %}
 {% block content %}
   {% set sorted_column = (query.group or query.sort)|first|default(none) %}
-  {% set current_view_name = {"grid": _("Grid view"), "gallery": _("Gallery view"), "list": _("List view")}[layout] %}
+  {% set active_view = saved_views|selectattr("active")|first|default(none) %}
+  {% set current_view_name = active_view.title if active_view else {"grid": _("Grid view"), "gallery": _("Gallery view"), "list": _("List view")}[layout] %}
   {% set summary_labels = {"empty": _("Empty"), "filled": _("Filled"), "unique": _("Unique"), "percent-empty": _("Percent Empty"), "percent-filled": _("Percent Filled"), "percent-unique": _("Percent Unique"), "sum": _("Sum"), "average": _("Average"), "minimum": _("Minimum"), "maximum": _("Maximum")} %}
   <script type="application/json"
           data-list-config>{{ {"fields": query.fields, "filter": query.filter}|tojson }}</script>
   <div class="grid-toolbar">
     <div class="grid-toolbar-start">
-      <button class="grid-view-sidebar-toggle"
-              type="button"
-              data-view-sidebar-toggle
-              aria-controls="grid-view-sidebar"
-              aria-expanded="true"
-              aria-label="{{ _('Toggle views') }}">
-        <svg viewBox="0 0 24 24"
-             fill="none"
-             stroke="currentColor"
-             stroke-width="1.75"
-             aria-hidden="true">
-          <path d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>
+      {% if saved_views %}
+        <button class="grid-view-sidebar-toggle"
+                type="button"
+                data-view-sidebar-toggle
+                aria-controls="grid-view-sidebar"
+                aria-expanded="true"
+                aria-label="{{ _('Toggle views') }}">
+          <svg viewBox="0 0 24 24"
+               fill="none"
+               stroke="currentColor"
+               stroke-width="1.75"
+               aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+      {% endif %}
       <details class="grid-view-menu">
         <summary aria-label="{{ current_view_name }} menu">
           {{ current_view_name }}<span class="grid-view-chevron" aria-hidden="true">⌄</span>
@@ -241,15 +244,19 @@
     </div>
   </div>
   <div class="collection-body">
-    <aside class="grid-view-sidebar"
-           id="grid-view-sidebar"
-           data-view-sidebar
-           aria-label="{{ _('Views') }}">
-      <p class="grid-view-sidebar-title">{% trans %}Views{% endtrans %}</p>
-      <button class="grid-view-sidebar-item" type="button" aria-current="page">
-        <span class="grid-view-sidebar-icon" aria-hidden="true">▦</span>{{ current_view_name }}
-      </button>
-    </aside>
+    {% if saved_views %}
+      <aside class="grid-view-sidebar"
+             id="grid-view-sidebar"
+             data-view-sidebar
+             aria-label="{{ _('Views') }}">
+        <p class="grid-view-sidebar-title">{% trans %}Views{% endtrans %}</p>
+        {% for saved_view in saved_views %}
+          <a class="grid-view-sidebar-item"
+             href="{{ saved_view.url }}"
+             {% if saved_view.active %}aria-current="page"{% endif %}>{{ saved_view.title }}</a>
+        {% endfor %}
+      </aside>
+    {% endif %}
     <div class="grid-body">
       {% if layout in ("gallery", "list") %}
         <div class="grid-scroll px-3 pt-3">

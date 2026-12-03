@@ -469,3 +469,7 @@ class GridView(ModelPage[ModelT]):
             "next_url": self._collection_url(page=number + 1) if page.has_next else None,
         }
         return await self._render_to_response(await invoke(self.get_context_data, **context))
+
+
+class ListView(GridView[ModelT]):
+    layout = "list"

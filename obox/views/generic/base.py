@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,7 +17,8 @@ from starlette.types import Message, Receive, Scope, Send
 
 from obox.core.async_utils import invoke
 from obox.core.exceptions import DomainError, ImproperlyConfigured
-from obox.core.principal import Identity
+from obox.core.principal import Identity, has_permission
+from obox.web.i18n import localize, translate
 from obox.web.identity import identify
 from obox.web.rendering import template_response
 from obox.web.routes import MethodRoute, api_problem, authentication_response, error_status
@@ -87,7 +88,15 @@ class HTMLRoute(MethodRoute):
             await response(scope, receive, respond)
 
 
+class _ViewLink(NamedTuple):
+    route: str
+    title: str
+    permission: str
+
+
 class View:
+    name: str | None = None
+    title: str | None = None
     template_name: str | None = None
     session: AsyncSession
     principal: Identity
@@ -97,6 +106,8 @@ class View:
     request: Request
     kwargs: dict[str, Any]
     http_method_names = ("get", "post", "put", "patch", "delete", "head", "options")
+    _saved_view_links: tuple[_ViewLink, ...] = ()
+    _active_view_route: str | None = None
 
     def __init__(self, **kwargs: Any) -> None:
         for key, value in kwargs.items():
@@ -181,6 +192,16 @@ class View:
         return view
 
     def get_context_data(self, **kwargs: Any) -> Any:
+        if self._saved_view_links:
+            kwargs["saved_views"] = [
+                {
+                    "title": translate(self.request, link.title),
+                    "url": localize(self.request, self.reverse(link.route), rooted=True),
+                    "active": link.route == self._active_view_route,
+                }
+                for link in self._saved_view_links
+                if has_permission(self.principal, link.permission)
+            ]
         return {
             "view": self,
             "principal": getattr(self, "principal", None),
@@ -218,7 +239,6 @@ class View:
 
 
 class TemplateView(View):
-    title: str | None = None
     component_names: Sequence[str] = ()
     components: Sequence[ComponentService] = ()
 
@@ -229,7 +249,6 @@ class TemplateView(View):
 
     async def get(self, request: Request, **kwargs: Any) -> Response:
         from obox.components.ui import render_components
-        from obox.web.i18n import translate
 
         if self.title:
             kwargs["title"] = translate(request, self.title)
