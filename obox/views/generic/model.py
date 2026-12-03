@@ -21,6 +21,7 @@ from obox.web.dependencies import permission_required
 
 ModelT = TypeVar("ModelT")
 
+
 if TYPE_CHECKING:
     from obox.contrib.activity.views import HistoryView
 
@@ -43,6 +44,7 @@ class ModelView(Generic[ModelT]):
     update_view: type[UpdateView[ModelT]] | None = None
     delete_view: type[DeleteView[ModelT]] | None = None
     history_view: type[HistoryView[ModelT]] | None = None
+    form_view: type[CreateView[ModelT] | UpdateView[ModelT]] | None = None
 
     @classmethod
     def build_router(
@@ -106,7 +108,7 @@ class ModelView(Generic[ModelT]):
 
         routes = (
             *saved_routes,
-            ("create", "new", "/new", cls.create_view or CreateView, "create"),
+            ("create", "new", "/new", cls.create_view or cls.form_view or CreateView, "create"),
             (
                 "detail",
                 "detail",
@@ -114,7 +116,13 @@ class ModelView(Generic[ModelT]):
                 cls.detail_view or _EditRedirectView,
                 "read" if cls.detail_view else "update",
             ),
-            ("update", "edit", "/{pk}/edit", cls.update_view or UpdateView, "update"),
+            (
+                "update",
+                "edit",
+                "/{pk}/edit",
+                cls.update_view or cls.form_view or UpdateView,
+                "update",
+            ),
             ("delete", "delete", "/{pk}/delete", cls.delete_view or DeleteView, "delete"),
             (
                 "history",
@@ -141,6 +149,8 @@ class ModelView(Generic[ModelT]):
                     else names,
                     permission_prefix=permission_prefix,
                 )
+            if role in {"create", "update"} and view is cls.form_view:
+                options["action"] = operation
             if role in links:
                 options.update(_saved_view_links=saved_links, _active_view_route=names[role])
             view.as_route(
