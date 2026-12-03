@@ -532,10 +532,15 @@ def test_C34_C35_C36_C37_C38_C39_C40_C41_C42_C43_C44_C45_forms(run: Run) -> None
         genre = await api_write(client, "POST", f"{API}/genre", json={"name": "Delete me"})
         path = f"{UI}/genre/{genre.json()['genreId']}/delete"
         confirm = {"csrfmiddlewaretoken": token(await response(client, path))}
-        assert (await client.post(path, data=confirm)).status_code == 303
+        deleted = await client.post(path, data=confirm)
+        assert deleted.status_code == 303
+        assert deleted.headers["location"] == f"{UI}/genre"
         assert (await client.post(path, data=confirm)).status_code == 404
         assert (await client.get(path)).status_code == 404
-        assert (await post_form(client, f"{UI}/artist/1/delete", {})).status_code == 409
+        conflict = await post_form(client, f"{UI}/artist/1/delete", {})
+        assert conflict.status_code == 409
+        assert "The transaction conflicts with current database state." in conflict.text
+        assert "Confirm delete" in conflict.text
         assert (await api_write(client, "DELETE", f"{API}/artist/1")).status_code == 409
         assert await sql(sessions, "SELECT album_id FROM album WHERE artist_id = 1")
         assert await sql(sessions, "SELECT artist_id FROM artist WHERE artist_id = 1")

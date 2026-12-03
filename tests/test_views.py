@@ -215,6 +215,17 @@ def test_generic_views_create_update_delete_and_queryset_contract() -> None:
                 assert updated.status_code == 303
                 assert updated.headers["location"] == "/items/1/"
                 assert (await client.get("/items/999/")).status_code == 404
+                confirm = await client.get("/items/1/delete/")
+                assert confirm.status_code == 200
+                assert "delete <strong>Beta</strong>" in confirm.text
+                assert (await client.post("/items/1/delete/")).status_code == 403
+                non_form = await client.post(
+                    "/items/1/delete/",
+                    json={},
+                    headers={"X-CSRFToken": token[1], "X-Obox-Request": "true"},
+                )
+                assert non_form.status_code == 422
+                assert non_form.json()["errors"][0]["detail"] == "Use form data."
                 unsupported = await client.put(
                     "/items/1/delete/", headers={"X-CSRFToken": token[1]}
                 )
@@ -224,6 +235,8 @@ def test_generic_views_create_update_delete_and_queryset_contract() -> None:
                     "/items/1/delete/", data={"csrfmiddlewaretoken": token[1]}
                 )
                 assert deleted.status_code == 303
+                assert deleted.headers["location"] == "/items/"
+                assert (await client.get("/items/1/delete/")).status_code == 404
                 assert (await client.get("/items/")).status_code == 200
 
     asyncio.run(scenario())

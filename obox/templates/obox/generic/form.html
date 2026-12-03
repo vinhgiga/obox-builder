@@ -75,6 +75,7 @@
 {% block scripts %}
   {{ super() }}
   {% if nested_rows %}
-    <script type="module" src="{{ request.url_for('obox_static', path='nested-rows.js') }}"></script>
+    <script type="module"
+            src="{{ request.url_for('obox_static', path='nested-rows.js') }}"></script>
   {% endif %}
 {% endblock %}

@@ -1,21 +1,14 @@
 {% extends base_template|default("obox/base.html") %}
-{% set routes = view.route_names|default({}) %}
 {% set resource = view.bound_resource() %}
+{% set model_label = resource.model.__name__ %}
 {% set record = namespace(label=none) %}
-{% set model_label = resource.model.__name__ if resource else object.__class__.__name__ %}
-{% if resource %}
-  {% for name in resource.readable %}
-    {% if name != resource.pk_name and record.label is none %}
-      {% set candidate = object|attr(name) %}
-      {% if candidate is not none and candidate != "" %}
-        {% set record.label = candidate %}
-      {% endif %}
-    {% endif %}
-  {% endfor %}
-  {% set object_label = record.label if record.label is not none else model_label ~ ' #' ~ (object|attr(resource.pk_name)) %}
-{% else %}
-  {% set object_label = model_label %}
-{% endif %}
+{% for name in resource.readable if name != resource.pk_name and record.label is none %}
+  {% set value = object|attr(name) %}
+  {% if value is not none and value != "" %}
+    {% set record.label = value %}
+  {% endif %}
+{% endfor %}
+{% set object_label = record.label if record.label is not none else model_label ~ ' #' ~ (object|attr(resource.pk_name)) %}
 {% block title %}Delete {{ model_label }}{% endblock %}
 {% block heading %}Delete {{ model_label }}{% endblock %}
 {% block content %}
@@ -29,9 +22,9 @@
   <form method="post" class="submit-row mt-4">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <button class="btn btn-danger" type="submit">Confirm delete</button>
-    {% if routes.get("list") %}
+    {% if view.route_names.get("list") %}
       <a class="btn btn-outline-secondary"
-         href="{{ request.url_for(routes['list']) }}">Cancel</a>
+         href="{{ request.url_for(view.route_names['list']) }}">Cancel</a>
     {% endif %}
   </form>
 {% endblock %}

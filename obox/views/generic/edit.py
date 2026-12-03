@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import nullcontext
 from copy import deepcopy
 from typing import Any, ClassVar, Literal, cast
 from uuid import uuid4
@@ -21,7 +22,6 @@ from obox.core.exceptions import (
     RuleViolation,
 )
 from obox.forms import Form, JSONField
-from obox.resources import WriteAction
 from obox.views.generic._model import ModelPage, ModelT
 from obox.views.generic._nested import NestedRows, nested_fields
 from obox.views.generic.base import TemplateView
@@ -96,8 +96,28 @@ class FormView(TemplateView):
         )
 
 
-class _RecordFormView(ModelPage[ModelT], FormView):
-    action: WriteAction
+class _ModelFormView(FormView, ModelPage[ModelT]):
+    def check(self) -> None:
+        super().check()
+        if (
+            not self.success_url
+            and not self.route_names.get("list")
+            and type(self).get_success_url is _ModelFormView.get_success_url
+        ):
+            raise ImproperlyConfigured("Provide a success_url.")
+
+    def get_success_url(self) -> str:
+        if not self.success_url and (url := self.route_url("list")):
+            return url
+        return super().get_success_url()
+
+    async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        kwargs.setdefault("title", self.bound_resource().model.__name__)
+        return await super().get_context_data(**kwargs)
+
+
+class _RecordFormView(_ModelFormView[ModelT]):
+    action: Literal["create", "update"]
     schema: type[BaseModel] | None = None
     _nested: dict[str, NestedRows] = {}
     _nested_errors: dict[str, list[str]] = {}
@@ -113,25 +133,12 @@ class _RecordFormView(ModelPage[ModelT], FormView):
                 raise ImproperlyConfigured("Form schema must be a Pydantic model.")
             resource = self.resource() if isinstance(self.resource, type) else self.resource
             nested_fields(resource, self.schema, creating=self.action == "create")
-        if (
-            not self.success_url
-            and not self.route_names.get("list")
-            and type(self).get_success_url is _RecordFormView.get_success_url
-        ):
-            raise ImproperlyConfigured("Provide a success_url.")
-
-    def get_success_url(self) -> str:
-        if not self.success_url and (url := self.route_url("list")):
-            return url
-        return super().get_success_url()
 
     async def get_form(self) -> Form[Any]:
         resource = self.bound_resource()
         self.object = obj = None if self.action == "create" else await self.get_object()
         if obj is None:
             await resource.check_permission("create")
-        if self.action == "delete":
-            return await self._form(schema=_DeleteInput)
         schema = self.schema or resource.input_schema
         self._nested = (
             nested_fields(resource, schema, creating=self.action == "create")
@@ -174,8 +181,7 @@ class _RecordFormView(ModelPage[ModelT], FormView):
             elif isinstance(resource.specs[name].column.type, sa.JSON):
                 field.parse_json = True
         permitted = {name for name, field in form.fields.items() if not field.disabled}
-        controls = {"csrfmiddlewaretoken"}
-        controls.add("_obox_action")
+        controls = {"csrfmiddlewaretoken", "_obox_action"}
         if self.idempotent:
             controls.add("obox_submission")
         if form.data.keys() - permitted - controls:
@@ -184,14 +190,11 @@ class _RecordFormView(ModelPage[ModelT], FormView):
 
     async def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         form = await self.get_form()
-        if self.action != "delete":
-            getlist = getattr(form.data, "getlist", None)
-            actions = getlist("_obox_action") if getlist else []
-            if len(actions) > 1 or (
-                actions and actions[0] not in {"save", "add_another", "continue"}
-            ):
-                raise BuilderValidationError({"__all__": ["Choose a valid save action."]})
-            self.submit_action = actions[0] if actions else "save"
+        getlist = getattr(form.data, "getlist", None)
+        actions = getlist("_obox_action") if getlist else []
+        if len(actions) > 1 or (actions and actions[0] not in {"save", "add_another", "continue"}):
+            raise BuilderValidationError({"__all__": ["Choose a valid save action."]})
+        self.submit_action = actions[0] if actions else "save"
         return cast(Response, await invoke(self.form_valid, form))
 
     async def form_valid(self, form: Form[Any]) -> Response:
@@ -201,7 +204,7 @@ class _RecordFormView(ModelPage[ModelT], FormView):
         resource = self.bound_resource()
         try:
             nested = {}
-            if self.schema is not None and self.action != "delete":
+            if self.schema is not None:
                 try:
                     parsed = self.schema.model_validate(data, by_name=True, by_alias=False)
                 except SchemaError as exc:
@@ -217,23 +220,16 @@ class _RecordFormView(ModelPage[ModelT], FormView):
                     if not form.fields[name].disabled
                 }
                 nested = {name: data.pop(name) for name in self._nested if name in data}
-            if nested:
-                async with resource._write():
-                    obj = (
-                        await resource.create(data)
-                        if self.object is None
-                        else await resource.update(self.object, data)
-                    )
+            async with resource._write() if nested else nullcontext():
+                if self.object is None:
+                    obj = await resource.create(data)
+                else:
+                    obj = await resource.update(self.object, data)
+                if nested:
                     for name, rows in nested.items():
                         await self._nested[name].save(self.session, obj, rows)
                     await self.session.flush()
-                self.object = obj
-            elif self.object is None:
-                self.object = await resource.create(data)
-            elif self.action == "delete":
-                await resource.destroy(self.object)
-            else:
-                self.object = await resource.update(self.object, data)
+            self.object = obj
         except (BuilderValidationError, RuleViolation, ResourceConflict) as exc:
             if self.object is not None:
                 self.object = await resource.reload(self.object)
@@ -256,41 +252,28 @@ class _RecordFormView(ModelPage[ModelT], FormView):
                     field if field in form.fields and not form.fields[field].disabled else None,
                     messages,
                 )
-            response = await self.form_invalid(form)
-            if isinstance(exc, ResourceConflict) and self.action == "delete":
-                response.status_code = 409
-            return response
-        if (
-            self.action != "delete"
-            and self.submit_action == "add_another"
-            and (url := await self.write_url("create", resource))
-        ):
-            return RedirectResponse(url, status_code=303)
-        if (
-            self.action != "delete"
-            and self.submit_action == "continue"
-            and self.object is not None
-            and (url := await self.write_url("update", resource, self.object))
-        ):
+            return await self.form_invalid(form)
+        if self.submit_action == "add_another":
+            url = await self.write_url("create", resource)
+        elif self.submit_action == "continue" and self.object is not None:
+            url = await self.write_url("update", resource, self.object)
+        else:
+            url = None
+        if url:
             return RedirectResponse(url, status_code=303)
         return await super().form_valid(form)
 
     async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        if "form" not in kwargs:
-            kwargs["form"] = await self.get_form()
         context = await super().get_context_data(**kwargs)
         resource = self.bound_resource()
         form = context["form"]
-        context["can_add_another"] = (
-            self.action != "delete" and await self.write_url("create", resource) is not None
-        )
+        context["can_add_another"] = await self.write_url("create", resource) is not None
         readonly = {
             name: getattr(self.object, name, "") if self.object is not None else ""
             for name in resource.readable
             if name not in form.fields or form.fields[name].disabled
         }
         return {
-            "title": resource.model.__name__,
             "nested_rows": {
                 name: relation.context(form, self._nested_errors)
                 for name, relation in self._nested.items()
@@ -306,7 +289,7 @@ class _RecordFormView(ModelPage[ModelT], FormView):
             "readonly_fields": readonly.keys(),
             "readonly_values": readonly,
             "delete_url": await self.write_url("delete", resource, self.object)
-            if self.object is not None and self.action != "delete"
+            if self.object is not None
             else None,
             **context,
         }
@@ -395,6 +378,30 @@ class _DeleteInput(BaseModel):
     pass
 
 
-class DeleteView(_RecordFormView[ModelT]):
+class DeleteView(_ModelFormView[ModelT]):
     action = "delete"
     template_name_suffix = "confirm_delete"
+
+    async def get_form(self) -> Form[Any]:
+        self.object = await self.get_object()
+        return await self._form(schema=_DeleteInput)
+
+    async def form_valid(self, form: Form[Any]) -> Response:
+        obj = self.object
+        if obj is None:
+            raise ImproperlyConfigured("Load the record before deleting it.")
+        resource = self.bound_resource()
+        try:
+            await resource.destroy(obj)
+        except (BuilderValidationError, RuleViolation, ResourceConflict) as exc:
+            self.object = await resource.reload(obj)
+            if isinstance(exc, BuilderValidationError):
+                for messages in exc.errors.values():
+                    form.add_error(None, messages)
+            else:
+                form.add_error(None, str(exc))
+            response = await self.form_invalid(form)
+            if isinstance(exc, ResourceConflict):
+                response.status_code = 409
+            return response
+        return await super().form_valid(form)

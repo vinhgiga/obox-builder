@@ -51,9 +51,7 @@ class PasswordResetTokenGenerator:
         timestamp = _seconds(current_time)
         return self._token(user, timestamp, self.secret)
 
-    def check_token(
-        self, user: Any, token: str | None, *, now: datetime | None = None
-    ) -> bool:
+    def check_token(self, user: Any, token: str | None, *, now: datetime | None = None) -> bool:
         if not user or not token:
             return False
         parts = token.split("-")

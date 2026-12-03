@@ -89,7 +89,8 @@
     </fieldset>
   {% elif field.kind == "select" %}
     {% set selected = bound.selected_values() %}
-    <select {{ control_attrs(bound, prefix, submit) }}{% if field.multiple %} multiple{% endif %}>
+    <select {{ control_attrs(bound, prefix, submit) }}
+            {% if field.multiple %} multiple{% endif %}>
       {% for value, label in field.choices %}
         <option value="{{ value }}"
                 {% if value|string in selected %} selected{% endif %}>{{ label }}</option>
