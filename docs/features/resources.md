@@ -35,7 +35,7 @@ admin.site.register(ProductResource)
 ```
 
 Use `ModelView` to attach custom HTML views to a resource. Register the view
-class to apply its views, resource, and optional route name together.
+class to apply its view declarations under a required route name.
 
 ```python
 from obox.views.generic import GridView, ModelView
@@ -49,15 +49,15 @@ class ProductGrid(GridView[Product]):
     page_size = 25
 
 
-class ProductPages(ModelView[Product]):
-    resource = ProductResource
-    saved_views = [ProductGrid]
+class ProductPages(ModelView):
+    name = "product"
+    views = [ProductGrid, ProductResource.as_view()]
 ```
 
 Use `admin.site.register(ProductPages)` to select custom views directly.
 `GridView` accepts `fields`, `page_size`, `view` and `template_name`. Edit
-views accept `fieldsets` and `form_class`. To customize REST routes, mount a
-`ModelApi` router separately.
+views accept `fieldsets` and `form_class`. Register a `ModelApi` group to expose
+REST routes alongside these views.
 
 Declare `routes = [ProductPages]` on the app's `AppConfig` for app-prefixed
 routes and permissions such as `catalog.product.list`.

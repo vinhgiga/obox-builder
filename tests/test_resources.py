@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request
 from obox import ModelResource, Obox, permission_required
-from obox.api import ModelApi
+from obox.api import BaseApi, ModelApi
 from obox.apps import AppConfig
 from obox.conf import settings
 from obox.contrib import admin
@@ -286,7 +286,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
 
 
 def test_app_registration_custom_views_and_direct_adapters() -> None:
-    class ItemApi(ModelApi[Item]):
+    class ItemApi(BaseApi[Item]):
         resource = Items
 
     class ItemDetail(DetailView):
@@ -302,14 +302,17 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
 
             return PlainTextResponse(context["label"])
 
-    class ItemPages(ModelView[Item]):
-        resource = Items
+    class ItemPages(ModelView):
         name = "inventory"
-        detail_view = ItemDetail
+        views = [ItemDetail, Items.as_view()]
+
+    class InventoryApi(ModelApi):
+        name = "inventory"
+        apis = [Items.as_api()]
 
     class Inventory(AppConfig):
         name = "tests"
-        routes = [ItemPages]
+        routes = [ItemPages, InventoryApi]
 
     async def scenario() -> None:
         async with configured():

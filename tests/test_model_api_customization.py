@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from obox import ModelResource, Obox
-from obox.api import ModelApi, action
+from obox.api import BaseApi, action
 from obox.core.exceptions import ImproperlyConfigured, NotFound, PermissionDenied
 from obox.core.principal import Principal
 from obox.db.engine import default_session_factory
@@ -47,7 +47,7 @@ def test_crud_scopes_data_and_native_routes_set_custom_permissions() -> None:
     class PublicItems(Items):
         group_fields = ["quantity"]
 
-    class ItemApi(ModelApi[Item]):
+    class ItemApi(BaseApi[Item]):
         resource = PublicItems
 
     class ArchiveItems(Items):
@@ -197,7 +197,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
         if request.headers.get("x-test-feature") != "enabled":
             raise PermissionDenied("Feature disabled.")
 
-    class BaseApi(ModelApi[Item]):
+    class ParentApi(BaseApi[Item]):
         @action("GET", "/sync", permission=PUBLIC)
         def sync(self, ctx: Context) -> dict[str, bool]:
             return {"authenticated": ctx.principal.is_authenticated}
@@ -206,7 +206,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
         def removed(self) -> None:
             pass
 
-    class ItemApi(BaseApi):
+    class ItemApi(ParentApi):
         resource = Items
         removed = None  # type: ignore[assignment]
 
@@ -292,7 +292,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
 
 
 def test_router_builds_use_their_own_resource() -> None:
-    class ItemApi(ModelApi[Item]):
+    class ItemApi(BaseApi[Item]):
         resource = Items
 
     class CompactItems(ModelResource[Item]):
@@ -334,7 +334,7 @@ def test_crud_api_uses_its_create_schema_and_links_to_the_record() -> None:
         name: str
         price: Decimal
 
-    class ItemApi(ModelApi[Item]):
+    class ItemApi(BaseApi[Item]):
         resource = Items
         create_schema = ItemCreate
 
@@ -361,9 +361,9 @@ def test_crud_api_uses_its_create_schema_and_links_to_the_record() -> None:
 
 def test_model_api_router_validates_its_resource_and_prefix() -> None:
     with pytest.raises(ImproperlyConfigured, match="ModelResource"):
-        ModelApi.as_router("/missing")
+        BaseApi.as_router("/missing")
 
-    class ItemsApi(ModelApi[Item]):
+    class ItemsApi(BaseApi[Item]):
         resource = Items
 
     with pytest.raises(ImproperlyConfigured, match="absolute API prefix"):
@@ -371,21 +371,21 @@ def test_model_api_router_validates_its_resource_and_prefix() -> None:
 
 
 def test_public_write_configuration_is_rejected() -> None:
-    with pytest.raises(ImproperlyConfigured, match="Removed ModelApi options: permissions"):
-        type("Unsafe", (ModelApi,), {"permissions": {"delete": PUBLIC}})
+    with pytest.raises(ImproperlyConfigured, match="Removed BaseApi options: permissions"):
+        type("Unsafe", (BaseApi,), {"permissions": {"delete": PUBLIC}})
 
 
 def test_invalid_model_api_routes_and_error_policies_are_rejected() -> None:
     with pytest.raises(ImproperlyConfigured, match=r"PUBLIC.*GET and HEAD"):
         action("POST", "/unsafe", permission=PUBLIC)
-    with pytest.raises(ImproperlyConfigured, match="Invalid ModelApi route path"):
+    with pytest.raises(ImproperlyConfigured, match="Invalid API route path"):
         action("GET", "/{id:no_such_converter}", permission=PUBLIC)
     with pytest.raises(
-        ImproperlyConfigured, match="Removed ModelApi options: error_status_overrides"
+        ImproperlyConfigured, match="Removed BaseApi options: error_status_overrides"
     ):
-        type("Invalid", (ModelApi,), {"error_status_overrides": {NotFound: 200}})
+        type("Invalid", (BaseApi,), {"error_status_overrides": {NotFound: 200}})
 
-    class ConflictingApi(ModelApi[Item]):
+    class ConflictingApi(BaseApi[Item]):
         resource = Items
 
         @action("GET", "/{alias}", permission=PUBLIC)
@@ -419,9 +419,9 @@ def test_model_action_and_commit_callback_typing(tmp_path: Path, checker: str) -
     example = """
 from typing import assert_type
 from obox import ModelResource
-from obox.api import PUBLIC, Context, ModelApi, action
+from obox.api import PUBLIC, Context, BaseApi, action
 
-class Items(ModelApi[int]):
+class Items(BaseApi[int]):
     @action("GET", "/status", permission=PUBLIC)
     async def status(self, ctx: Context, count: int) -> str:
         return str(count)

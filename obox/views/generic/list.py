@@ -198,7 +198,9 @@ class GridView(ModelPage[ModelT]):
         }
         for obj in page.items:
             url = None
-            if "detail" in self.route_names and self.has_model_permission(resource.model, "view"):
+            if {"detail", "update"} & self.route_names.keys() and self.has_model_permission(
+                resource.model, "view"
+            ):
                 try:
                     await resource.check_permission("retrieve", obj)
                 except (NotFound, PermissionDenied):

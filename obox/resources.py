@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import copy
+from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
 from typing import TYPE_CHECKING, Any, Generic, Literal, ParamSpec, TypeVar, cast
 from uuid import UUID
@@ -40,6 +41,16 @@ P = ParamSpec("P")
 WriteAction = Literal["create", "update", "delete"]
 
 
+@dataclass(frozen=True)
+class _ResourceView:
+    resource: type[ModelResource[Any]]
+
+
+@dataclass(frozen=True)
+class _ResourceApi:
+    resource: type[ModelResource[Any]]
+
+
 class ModelResource(Generic[ModelT]):
     """Declare fields, visibility and write rules once for both adapters."""
 
@@ -57,6 +68,16 @@ class ModelResource(Generic[ModelT]):
     ordering_fields: Sequence[str] | None = None
     filter_fields: Sequence[str] | None = None
     group_fields: Sequence[str] | None = None
+
+    @classmethod
+    def as_view(cls) -> _ResourceView:
+        """Declare the default HTML views for this resource."""
+        return _ResourceView(cls)
+
+    @classmethod
+    def as_api(cls) -> _ResourceApi:
+        """Declare the default REST endpoints for this resource."""
+        return _ResourceApi(cls)
 
     def __init__(
         self,

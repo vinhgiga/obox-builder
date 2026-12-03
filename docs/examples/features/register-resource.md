@@ -109,11 +109,9 @@ class ProductCreate(CreateView[Product]):
     fieldsets = [("Details", {"fields": ["name", "price"]})]
 
 
-class ProductPages(ModelView[Product]):
-    resource = ProductResource
+class ProductPages(ModelView):
     name = "products"
-    saved_views = [ProductGrid]
-    create_view = ProductCreate
+    views = [ProductGrid, ProductCreate, ProductResource.as_view()]
 
 
 class ProductsConfig(AppConfig):

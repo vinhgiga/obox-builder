@@ -36,9 +36,9 @@ class ProductCreate(CreateView[Product]):
     form_class = ProductForm
 
 
-class ProductPages(ModelView[Product]):
-    resource = Products
-    create_view = ProductCreate
+class ProductPages(ModelView):
+    name = "product"
+    views = [ProductCreate, Products.as_view()]
 
 
 admin.site.register(ProductPages)

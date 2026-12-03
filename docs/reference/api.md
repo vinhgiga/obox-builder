@@ -1,14 +1,13 @@
 # Model REST API
 
-Register a `ModelResource` to generate HTML and REST CRUD. Use `ModelApi` to
-customize REST schemas or add actions. To mount a custom API on a native
-FastAPI router, pass an explicit prefix to `ProductApi.as_router("/v0/product")`.
+Register a `ModelResource` to generate HTML and REST CRUD together. Use
+`ModelApi` to group REST endpoints under an app namespace.
 
 ## Generated routes
 
 `admin.site.register(Products)` exposes `/v0/admin/product` for resources outside
-an installed app. `AppConfig.routes` uses the app namespace. Set `name` on the
-registered resource or adapter to choose the suffix shared by REST and HTML.
+an installed app. `AppConfig.routes` mounts a `ModelApi` at
+`/v0/<app>/<name>`, using the configured API version prefix.
 
 | Action | Method and path | Success | Permission |
 | --- | --- | --- | --- |
@@ -61,18 +60,27 @@ with a `key` and `count` for each group. It includes `total` when requested.
 
 ## Customization and permissions
 
-`ModelApi` supports `resource`, `name`, `read_schema`, `create_schema` and
-`update_schema`. Specify only the schemas that customize REST. The read schema
+`ModelApi` requires a `name` and accepts `apis`, a sequence of `BaseApi`
+classes and an optional `ModelResource.as_api()` declaration. The latter adds
+the default REST operations. An explicit API endpoint replaces a default
+with the same HTTP method and path.
+
+`BaseApi.operations` selects generated operations from the table above.
+Set `resource` on the class or supply it through `ModelResource.as_api()` in
+the group. A `BaseApi` can also be mounted on a native FastAPI router with
+`ProductApi.as_router("/v0/product")`.
+
+Set `read_schema`, `create_schema`, or `update_schema` on `BaseApi` to customize
+the schemas for its generated operations. The read schema
 selects from the resource's readable fields. Create and update schemas add
 validation within the resource's writable fields. `update_schema` covers PUT
 and PATCH. The resource applies its own validation and write policy.
 
 Generated CRUD uses the permissions in the table. The `list` permission also
-applies to `:groups`. Use native FastAPI routes for a read-only API or a different
-CRUD permission policy.
+applies to `:groups`. Select `["list", "retrieve"]` for a read-only API.
 
 Declare extra methods with `@action("POST", "/sync", permission=...)` on the
-`ModelApi` subclass. The decorator takes an HTTP method, a relative path, and
+`BaseApi` subclass. The decorator takes an HTTP method, a relative path, and
 FastAPI route options such as `status_code`. Use a permission string or a tuple
 that requires every permission. A required `ctx: Context` parameter
 receives the request context. A GET action supports HEAD and accepts

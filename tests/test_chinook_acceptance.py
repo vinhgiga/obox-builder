@@ -1112,6 +1112,7 @@ def test_A05_A08_analytics_sql_parity(run: Run) -> None:
 
 def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
     async def case(_client: Client, sessions: Sessions, _app: FastAPI) -> None:
+        from obox.api import ModelApi
         from obox.forms import Field, Form
         from obox.resources import ModelResource
         from obox.runtime.config import RuntimeConfig
@@ -1145,11 +1146,15 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
         class GenreCreate(CreateView[Genre]):
             form_class = GenreForm
 
-        class GenreViews(ModelView[Genre]):
-            resource = Genres
-            create_view = GenreCreate
+        class GenreViews(ModelView):
+            name = "genre"
+            views = [GenreCreate, Genres.as_view()]
 
-        def make_app(resource: type[Any], views: type[Any] | None = None) -> FastAPI:
+        class GenreApi(ModelApi):
+            name = "genre"
+            apis = [Genres.as_api()]
+
+        def make_app(*targets: type[Any]) -> FastAPI:
             service = build_runtime(
                 FastAPI(),
                 RuntimeConfig(
@@ -1159,10 +1164,11 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
                     ),
                 ),
             )
-            mount_resource(service, views or resource)
+            for target in targets:
+                mount_resource(service, target)
             return service.app
 
-        app = make_app(Genres, GenreViews)
+        app = make_app(GenreViews, GenreApi)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:

@@ -1,8 +1,8 @@
 # Model REST API
 
-`ModelApi` builds typed FastAPI routes for a shared `ModelResource`. Register the
-resource through Obox or include a subclass's router with
-`ProductApi.as_router("/v0/product")`.
+`ModelApi` groups REST endpoints under an app and resource name. Use
+`ModelResource.as_api()` for its generated endpoints. A `BaseApi` subclass can
+also be mounted with an explicit prefix via `ProductApi.as_router("/v0/product")`.
 
 The collection supports GET and POST. `/{id}` supports GET, PUT, PATCH and DELETE.
 The list route accepts `q`, `ordering`, and JSON `filter` on allowed fields.
@@ -23,9 +23,9 @@ conflicts as 409.
 
 | Task | Declaration |
 | --- | --- |
-| Override a REST schema | `ModelApi.read_schema`, `create_schema`, or `update_schema` |
-| Define a different set of endpoints or permissions | Native FastAPI routes with `api_context` |
-| Add a named API operation | `@action` on a `ModelApi` method |
+| Override a REST schema | `BaseApi.read_schema`, `create_schema`, or `update_schema` |
+| Select generated endpoints | `BaseApi.operations` |
+| Add a named API operation | `@action` on a `BaseApi` method |
 | Add behavior shared by REST and HTML writes | `ModelResource.perform_create`, `perform_update` or `perform_destroy` |
 | Reuse a business operation across routes, jobs and commands | `ModelResource.service_class` |
 

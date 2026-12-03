@@ -5,7 +5,7 @@ from typing import Any, ClassVar, cast
 
 import pytest
 from fastapi import FastAPI
-from obox.api import ModelApi
+from obox.api import BaseApi
 from obox.contrib.activity import Activity
 from obox.contrib.analytics import Analytics
 from obox.core.exceptions import ImproperlyConfigured, NotFound
@@ -47,21 +47,21 @@ class Example(Base):
     title: Mapped[str]
 
 
-class Examples(ModelApi[Example]):
+class Examples(BaseApi[Example]):
     resource = resource_for(Example)
 
 
 @pytest.mark.parametrize(
     ("attribute", "value", "message"),
     [
-        ("actions", ["list"], "Removed ModelApi options: actions"),
-        ("permissions", {"list": PUBLIC}, "Removed ModelApi options: permissions"),
-        ("default_limit", 10, "Removed ModelApi options: default_limit"),
-        ("max_limit", 100, "Removed ModelApi options: max_limit"),
-        ("prefix", "/examples", "Removed ModelApi options: prefix"),
-        ("read_schema", "example", "ModelApi.read_schema must be a Pydantic model"),
-        ("create_schema", int, "ModelApi.create_schema must be a Pydantic model"),
-        ("update_schema", {}, "ModelApi.update_schema must be a Pydantic model"),
+        ("actions", ["list"], "Removed BaseApi options: actions"),
+        ("permissions", {"list": PUBLIC}, "Removed BaseApi options: permissions"),
+        ("default_limit", 10, "Removed BaseApi options: default_limit"),
+        ("max_limit", 100, "Removed BaseApi options: max_limit"),
+        ("prefix", "/examples", "Removed BaseApi options: prefix"),
+        ("read_schema", "example", "BaseApi.read_schema must be a Pydantic model"),
+        ("create_schema", int, "BaseApi.create_schema must be a Pydantic model"),
+        ("update_schema", {}, "BaseApi.update_schema must be a Pydantic model"),
     ],
 )
 def test_api_rejects_invalid_declarations(attribute: str, value: Any, message: str) -> None:

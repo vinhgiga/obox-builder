@@ -27,9 +27,9 @@ class ProductGrid(GridView[Product]):
     )
 
 
-class ProductPages(ModelView[Product]):
-    resource = Products
-    saved_views = [ProductGrid]
+class ProductPages(ModelView):
+    name = "product"
+    views = [ProductGrid, Products.as_view()]
 
 
 admin.site.register(ProductPages)

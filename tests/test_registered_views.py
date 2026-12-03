@@ -9,6 +9,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi import FastAPI
 from obox import ModelResource, Obox
+from obox.api import ModelApi
 from obox.apps import AppConfig
 from obox.conf import settings
 from obox.contrib import admin
@@ -39,10 +40,10 @@ class Actors:
         await self.app(scope, receive, send)
 
 
-def install_views(view: type[ModelView[Any]]) -> None:
+def install_views(*declarations: type[ModelView] | type[ModelApi]) -> None:
     class TestConfig(AppConfig):
         name = "tests"
-        routes = [view]
+        routes = list(declarations)
 
     settings.INSTALLED_APPS = [TestConfig("tests")]
 
@@ -59,12 +60,10 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
             with pytest.raises(ImproperlyConfigured, match="lowercase identifiers"):
                 mount_resource(obox._runtime, resource_for(Item, name="../unsafe"))
 
-            class MissingPages(ModelView[Item]):
+            class MissingPages(ModelView):
                 pass
 
-            with pytest.raises(
-                ImproperlyConfigured, match="ModelResource class on the model adapter"
-            ):
+            with pytest.raises(ImproperlyConfigured, match="ModelView names are required"):
                 mount_resource(obox._runtime, MissingPages)
 
             class MissingResource(GridView[Item]):
@@ -123,12 +122,13 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 events.append(("delete", obj.id))
             return True
 
-    class ItemViews(ModelView[Item]):
-        resource = ItemsResource
-        saved_views = [ItemList]
-        create_view = ItemCreate
-        update_view = ItemUpdate
-        delete_view = ItemDelete
+    class ItemViews(ModelView):
+        name = "item"
+        views = [ItemList, ItemCreate, ItemUpdate, ItemDelete, ItemsResource.as_view()]
+
+    class ItemApi(ModelApi):
+        name = "item"
+        apis = [ItemsResource.as_api()]
 
     async def scenario() -> None:
         async with configured():
@@ -137,7 +137,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 Actors,
                 actor=Principal(id=1, is_authenticated=True, is_superuser=True),
             )
-            install_views(ItemViews)
+            install_views(ItemViews, ItemApi)
             Obox(app)
             async with (
                 app.router.lifespan_context(app),
@@ -268,9 +268,9 @@ def test_registered_grid_links_and_pagination() -> None:
                 async def can(self, action: str, obj: Item | None, actor: Any) -> bool:
                     return not (action == "delete" and obj is not None and obj.name == "gamma")
 
-            class LockedItemViews(ModelView[Item]):
-                resource = LockedItems
-                saved_views = [Items]
+            class LockedItemViews(ModelView):
+                name = "item"
+                views = [Items, LockedItems.as_view()]
 
             app = FastAPI(openapi_url=None)
             app.add_middleware(
@@ -319,10 +319,13 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
             group=["quantity"],
         )
 
-    class ItemViews(ModelView[Item]):
-        resource = VisibleItems
+    class ItemViews(ModelView):
         name = "inventory"
-        saved_views = [Items]
+        views = [Items, VisibleItems.as_view()]
+
+    class ItemApi(ModelApi):
+        name = "inventory"
+        apis = [VisibleItems.as_api()]
 
     async def scenario() -> None:
         async with configured():
@@ -335,6 +338,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
             admin.site.register(ItemViews)
+            admin.site.register(ItemApi)
             Obox(app)
             async with (
                 app.router.lifespan_context(app),
@@ -446,10 +450,9 @@ def test_grid_displays_default_resource_order() -> None:
     class ItemList(GridView[Item]):
         fields = ["name"]
 
-    class ItemViews(ModelView[Item]):
-        resource = OrderedItems
+    class ItemViews(ModelView):
         name = "ordered_items"
-        saved_views = [ItemList]
+        views = [ItemList, OrderedItems.as_view()]
 
     async def scenario() -> None:
         async with configured():
@@ -500,10 +503,9 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
         export_csv = True
         summaries = {"price": "sum", "name": "unique", "quantity": "percent-filled"}
 
-    class ItemViews(ModelView[Item]):
-        resource = SummaryItems
+    class ItemViews(ModelView):
         name = "summary"
-        saved_views = [SummaryGrid]
+        views = [SummaryGrid, SummaryItems.as_view()]
 
     async def scenario() -> None:
         async with configured():
@@ -601,10 +603,9 @@ def test_grid_displays_default_queryset_order() -> None:
     class ItemList(GridView[Item]):
         fields = ["name"]
 
-    class ItemViews(ModelView[Item]):
-        resource = OrderedItems
+    class ItemViews(ModelView):
         name = "ordered_items"
-        saved_views = [ItemList]
+        views = [ItemList, OrderedItems.as_view()]
 
     async def scenario() -> None:
         async with configured():
@@ -653,10 +654,9 @@ def test_grid_formats_date_and_datetime_columns() -> None:
     class DatedGrid(GridView[DatedRecord]):
         fields = ["day", "updated", "starts_at"]
 
-    class DatedViews(ModelView[DatedRecord]):
-        resource = DatedResource
+    class DatedViews(ModelView):
         name = "dated_records"
-        saved_views = [DatedGrid]
+        views = [DatedGrid, DatedResource.as_view()]
 
     async def scenario() -> None:
         async with configured():

@@ -17,6 +17,7 @@ import httpx
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request
 from markupsafe import Markup
+from obox.api import ModelApi
 from obox.apps import AppConfig
 from obox.conf import settings
 from obox.contrib.analytics import Analytics, Measure, Pivot
@@ -408,21 +409,29 @@ class ChinookConfig(AppConfig):
                 f"{model.__name__}Views",
                 (ModelView,),
                 {
-                    "resource": resource,
                     "name": alias(model),
-                    "saved_views": [
+                    "views": [
                         {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
                             model, ChinookGrid
                         ),
+                        *([RecordDetail] if model in CHILD else []),
+                        {
+                            Artist: ArtistCreate,
+                            Customer: CustomerCreate,
+                            Employee: EmployeeCreate,
+                        }.get(model, Create),
+                        EmployeeUpdate if model is Employee else Update,
+                        resource.as_view(),
                     ],
-                    "detail_view": RecordDetail if model in CHILD else None,
-                    "create_view": {
-                        Artist: ArtistCreate,
-                        Customer: CustomerCreate,
-                        Employee: EmployeeCreate,
-                    }.get(model, Create),
-                    "update_view": EmployeeUpdate if model is Employee else Update,
                 },
+            )
+            for model, resource in RESOURCES.items()
+        ],
+        *[
+            type(
+                f"{model.__name__}Api",
+                (ModelApi,),
+                {"name": alias(model), "apis": [resource.as_api()]},
             )
             for model, resource in RESOURCES.items()
         ],

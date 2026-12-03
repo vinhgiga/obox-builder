@@ -15,9 +15,8 @@ from obox.contrib.auth.passwords import hash_password
 from obox.core.exceptions import ImproperlyConfigured
 from obox.views.generic import DetailView, GridView, ModelView
 
-from tests.runtime import resource_for
 from tests.test_auth_api import PASSWORD, issue, login
-from tests.test_forms_integration import Item, configured
+from tests.test_forms_integration import configured
 from tests.test_resources import Items, authenticated_app
 
 INVENTORY_API = "/v0/inventory/item"
@@ -28,9 +27,9 @@ class InventoryConfig(AppConfig):
     routes = [Items]
 
 
-class ItemViews(ModelView[Item]):
-    resource = Items
+class ItemViews(ModelView):
     name = "stock_items"
+    views = [Items.as_view()]
 
 
 def test_app_routes_replace_registration_method() -> None:
@@ -78,8 +77,9 @@ def test_installed_app_exposes_shared_resource_views_and_api() -> None:
 
 
 def test_app_declarations_accept_a_model_view() -> None:
-    class ItemPages(ModelView[Item]):
-        resource = Items
+    class ItemPages(ModelView):
+        name = "item"
+        views = [Items.as_view()]
 
     class Inventory(AppConfig):
         name = "inventory"
@@ -99,7 +99,7 @@ def test_app_declarations_accept_a_model_view() -> None:
                 ) as client,
             ):
                 assert (await client.get("/inventory/item")).status_code == 200
-                assert (await client.get(INVENTORY_API)).status_code == 200
+                assert (await client.get(INVENTORY_API)).status_code == 404
 
     asyncio.run(scenario())
 
@@ -110,7 +110,11 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
             return PlainTextResponse(context["object"].name)
 
     class StockViews(ItemViews):
-        detail_view = ItemDetail
+        views = [ItemDetail, Items.as_view()]
+
+    class StockApi(ModelApi):
+        name = "stock_items"
+        apis = [Items.as_api()]
 
     router = APIRouter()
 
@@ -120,7 +124,7 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
 
     class Inventory(AppConfig):
         name = "inventory"
-        routes = [StockViews, router]
+        routes = [StockViews, StockApi, router]
 
     async def scenario() -> None:
         async with configured():
@@ -218,10 +222,6 @@ def test_token_auth_applies_to_installed_api_routes() -> None:
                     assert (await bearer.post(api_path, json={})).status_code == 403
 
     asyncio.run(scenario())
-
-
-class ModelOnlyApi(ModelApi[Item]):
-    resource = resource_for(Item)
 
 
 @pytest.mark.parametrize(

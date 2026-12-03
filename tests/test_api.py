@@ -12,7 +12,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request
 from obox import ModelResource
-from obox.api import ModelApi
+from obox.api import BaseApi
 from obox.core.exceptions import ImproperlyConfigured, PermissionDenied
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
@@ -99,17 +99,17 @@ class PostResource(ModelResource[Post]):
         return {**values, "owner_id": self.principal.id} if obj is None else values
 
 
-class Posts(ModelApi[Post]):
+class Posts(BaseApi[Post]):
     resource = PostResource
     search_fields: Sequence[str] = ["title_text"]
     ordering_fields: Sequence[str] = ["title_text"]
 
 
-class Albums(ModelApi[Album]):
+class Albums(BaseApi[Album]):
     resource = resource_for(Album)
 
 
-class AlbumsWithRelationship(ModelApi[AlbumWithRelationship]):
+class AlbumsWithRelationship(BaseApi[AlbumWithRelationship]):
     resource = resource_for(AlbumWithRelationship)
 
 
@@ -504,7 +504,7 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
     class RecordWrite(ApiRequest):
         title_text: str
 
-    class Records(ModelApi[Record]):
+    class Records(BaseApi[Record]):
         resource = resource_for(Record)
         create_schema = RecordWrite
         read_schema = RecordRead

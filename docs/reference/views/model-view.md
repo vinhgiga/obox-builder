@@ -1,15 +1,13 @@
 # `ModelView`
 
-`ModelView` binds one shared `ModelResource` to its HTML routes. Register the
-`ModelView` subclass to apply its resource, route name, and custom view classes.
-Registration also creates the resource's default REST routes.
-
-The shared HTML and REST suffix defaults to the model class name in
-`snake_case`, so `Product` uses `/product`.
+`ModelView` groups HTML routes under an app and resource name. Set the required
+`name` and list the view classes in `views`. Add `ModelResource.as_view()` to
+fill in the default HTML routes and supply the shared resource to the views.
+Register REST routes separately through [`ModelApi`](../api.md).
 
 ```python
 from obox.apps import AppConfig
-from obox.views.generic import CreateView, GridView, ListView, ModelView, ViewConfig
+from obox.views.generic import GridView, ModelView, ViewConfig
 
 from .models import Product
 from .resources import Products
@@ -27,10 +25,9 @@ class ProductsByPrice(GridView[Product]):
     view = ViewConfig(sort=["-price"])
 
 
-class ProductPages(ModelView[Product]):
-    resource = Products
+class ProductPages(ModelView):
     name = "products"
-    saved_views = [ProductGrid, ProductsByPrice, ListView, CreateView]
+    views = [ProductGrid, ProductsByPrice, Products.as_view()]
 
 
 class CatalogConfig(AppConfig):
@@ -39,7 +36,7 @@ class CatalogConfig(AppConfig):
 ```
 
 `ProductGrid` handles `/catalog/products`. The selector links to the sorted grid
-at `/catalog/products/-/views/by_price`, the list, and the creation form.
+at `/catalog/products/-/views/by_price`.
 Each grid keeps its own fields and query defaults. Use `name` on a saved view
 to choose its URL segment and `title` to set the visible label. Configure
 `Products.ordering_fields` to allow the `price` sort used in this example.
@@ -48,14 +45,12 @@ to choose its URL segment and `title` to set the visible label. Configure
 
 | Attribute | Default | Description |
 | --- | --- | --- |
-| `resource` | required | `ModelResource` class whose query and write policy is shared by these routes. |
-| `name` | `None` | URL suffix used for the registered model routes. |
-| `saved_views` | empty | Ordered grid, list, or form view classes. The first collection view handles the resource URL. A built-in grid fills that role when none is declared. |
-| `detail_view` | `None` | `DetailView` subclass for the record page. |
-| `create_view` | `None` | `CreateView` subclass for the create page. |
-| `update_view` | `None` | `UpdateView` subclass for the edit page. |
-| `delete_view` | `None` | `DeleteView` subclass for the delete page. |
-| `history_view` | `None` | Subclass of `obox.contrib.activity.views.HistoryView` for tracked records. |
+| `name` | required | URL segment following the app namespace. |
+| `views` | empty | View classes and an optional `ModelResource.as_view()` declaration. |
+
+The first grid handles the collection URL. A `DetailView`, `CreateView`,
+`UpdateView`, `DeleteView`, or `HistoryView` takes the corresponding route.
+Further grids and custom forms use `/-/views/<name>`.
 
 Collection views require the resource's `list` permission. Forms require its
 `create` permission. `CreateView` writes through the resource. A configured

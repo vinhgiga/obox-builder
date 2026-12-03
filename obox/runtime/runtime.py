@@ -184,7 +184,7 @@ class _Runtime:
         self._features: dict[str, Any] = {}
         self._enforce_permissions = enforce_permissions
         self._public_routes: set[int] = set()
-        self._resources: dict[tuple[str, str], type[Any]] = {}
+        self._resources: dict[tuple[str, str, str], set[type[Any]]] = {}
         self._apps: dict[str, AppConfig] = {}
         self._routes: dict[tuple[str, str], Route] = {}
         self._components: dict[tuple[str, str], ComponentService] = {}
@@ -267,7 +267,7 @@ class _Runtime:
             for action in ("add", "change", "delete", "view", "comment"):
                 name = f"{label}.{action}_{model_name}"
                 result[name] = Permission(name, action.title(), "model")
-        for model in self._resources.values():
+        for model in set().union(*self._resources.values()):
             label, model_name = model_label(model)
             for action in ("add", "change", "delete", "view"):
                 name = f"{label}.{action}_{model_name}"

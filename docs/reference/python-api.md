@@ -13,15 +13,15 @@ registration signatures.
 | `from obox.routes import Route` | HTML route declarations that bind views and permissions |
 | `from obox.components import Component` | Reusable component declarations |
 | `from obox.views.generic import ModelView, GridView, ListView, ViewConfig, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
-| `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, action, api_context` | Native FastAPI REST adapter, authorization and schemas |
+| `from obox.api import BaseApi, ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, action, api_context` | REST routes, authorization and schemas |
 | `from obox import forms` | Typed HTML forms and field controls |
 | `from obox.db import atomic` | Async transaction boundary |
 
 `admin.site.register(target)` and `AppConfig.routes` accept mapped SQLAlchemy
-models and `ModelResource`, `ModelView`, and `ModelApi` subclasses. Both
-registration methods publish HTML and REST routes. The registered name comes
-from the adapter's `name`, the resource's `name`, or the model's
-`__obox_name__`. The default is the model class name in `snake_case`.
+models and `ModelResource`, `ModelView`, and `ModelApi` subclasses. A model or
+resource publishes both HTML and REST routes. Its registered name comes from
+the resource's `name` or the model's `__obox_name__`, with the model's
+`snake_case` name as a fallback.
 
 `ModelResource` accepts a mapped `model`, optional shared Pydantic `schema`,
 `fields`, `readonly_fields`, `ordering`, `page_size`, `lookup_field` and
@@ -30,15 +30,15 @@ from the adapter's `name`, the resource's `name`, or the model's
 `get_queryset()` for scoped reads and `can()` and `get_writable_fields()` for
 write policy. `prepare_write()` can supply trusted values after validation.
 
-`ModelView` groups a `resource` with a route `name`, an ordered list of
-`saved_views`, and custom `detail_view`, `create_view`, `update_view`,
-`delete_view`, and `history_view` classes.
+`ModelView` uses a required `name` and a sequence of `views`. Register it in an
+app to expose HTML at `/<app>/<name>`. Use `ModelResource.as_view()` to include
+the generated views.
 `GridView` accepts `fields`, `page_size`, and `view`. Use `template_name` for
 a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldsets`.
 
-`ModelApi` accepts `resource`, `name`, `read_schema`, `create_schema` and
-`update_schema`. Add endpoints with `@action`. Call
-`ProductApi.as_router("/v0/product")` to mount a custom adapter at an explicit prefix.
+`ModelApi` uses a required `name` and a sequence of `apis`. Register it in an
+app to expose REST at `/v0/<app>/<name>`. Use `ModelResource.as_api()` to include
+generated REST endpoints. Declare custom actions and schemas on `BaseApi`.
 
 `AppConfig.routes` accepts `Route` declarations that bind paths to `TemplateView` subclasses. Set the view's
 `template_name`, `title`, and `component_names` on the class. Routes may set
