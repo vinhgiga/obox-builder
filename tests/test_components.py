@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from obox.apps import AppConfig
 from obox.components.declarations import Component
+from obox.components.views import ComponentView
 from obox.contrib.analytics import Analytics, Bar, Pivot, Sum
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal, ScopedIdentity
@@ -246,7 +247,7 @@ def test_template_components_use_explicit_names_and_filters(tmp_path: Path) -> N
     template_dir.mkdir()
     (template_dir / "report.html").write_text("{{ components.matrix }}{{ components.east }}")
 
-    class Report(TemplateView):
+    class Report(ComponentView):
         template_name = "metrics/report.html"
         component_names = ["matrix", "east"]
 
@@ -366,13 +367,19 @@ def test_template_components_are_escaped_and_isolated(tmp_path: Path) -> None:
             self.state.append("one")
             return {"value": "<img src=x>", "count": len(self.state)}
 
-    class Notes(TemplateView):
+    class Notes(ComponentView):
         template_name = "notes.html"
         component_names = ["note"]
 
+    class Plain(TemplateView):
+        template_name = "plain.html"
+
+    (tmp_path / "plain.html").write_text("{{ components is defined }}")
+
     async def scenario() -> None:
-        route = Route("/notes", Notes)
-        async with runtime(tmp_path, components=[Note], routes=[route]) as (_, client):
+        routes = [Route("/notes", Notes), Route("/plain", Plain)]
+        async with runtime(tmp_path, components=[Note], routes=routes) as (_, client):
+            assert (await client.get("/metrics/plain")).text == "False"
             for _ in range(2):
                 response = await client.get("/metrics/notes")
                 assert response.status_code == 200
@@ -385,7 +392,7 @@ def test_template_components_are_escaped_and_isolated(tmp_path: Path) -> None:
 def test_template_component_data_requires_each_permission_layer(tmp_path: Path) -> None:
     (tmp_path / "report.html").write_text("{{ components.protected }}")
 
-    class Report(TemplateView):
+    class Report(ComponentView):
         template_name = "report.html"
         component_names = ["protected"]
 
@@ -431,18 +438,23 @@ def test_template_component_data_requires_each_permission_layer(tmp_path: Path) 
     asyncio.run(scenario())
 
 
-def test_unknown_component_fails_before_database_startup() -> None:
+@pytest.mark.parametrize(
+    ("base", "message"),
+    [
+        (ComponentView, "Unknown component 'missing'"),
+        (TemplateView, "must use ComponentView to declare component_names"),
+    ],
+)
+def test_invalid_component_page_fails_before_database_startup(
+    base: type[TemplateView], message: str
+) -> None:
     config = AppConfig("obox")
-
-    class Missing(TemplateView):
-        template_name = "page.html"
-        component_names = ["missing"]
-
-    config.routes = [Route("/missing", Missing)]
+    view = type("Missing", (base,), {"template_name": "page.html", "component_names": ["missing"]})
+    config.routes = [Route("/missing", view)]
     sessions = sessions_for("sqlite+aiosqlite://")
     with (
         track_checkouts(sessions) as checkouts,
-        pytest.raises(ImproperlyConfigured, match="Unknown component 'missing'"),
+        pytest.raises(ImproperlyConfigured, match=message),
     ):
         build_runtime(FastAPI(), RuntimeConfig(session_factory=sessions), app_configs=[config])
     assert not checkouts

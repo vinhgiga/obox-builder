@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from fastapi.routing import iter_route_contexts
 
 from obox.components.ui import build_component_ui
+from obox.components.views import ComponentView
 from obox.core.exceptions import ImproperlyConfigured
 from obox.routes import Route
 from obox.web.dependencies import permission_required
@@ -31,22 +32,29 @@ def bind_templates(runtime: _Runtime) -> None:
             permission = declaration.permission
             page = replace(declaration, path=config._ui_prefix + declaration.path)
             view = page.view
-            components = []
-            for component in dict.fromkeys(view.component_names):
-                service = runtime.components.get((label, component))
-                if service is None:
-                    raise ImproperlyConfigured(
-                        f"Unknown component {component!r} on {label}.{name}."
-                    )
-                components.append(service)
-                used[component] = service
+            initkwargs = {}
+            if issubclass(view, ComponentView):
+                components = []
+                for component in dict.fromkeys(view.component_names):
+                    service = runtime.components.get((label, component))
+                    if service is None:
+                        raise ImproperlyConfigured(
+                            f"Unknown component {component!r} on {label}.{name}."
+                        )
+                    components.append(service)
+                    used[component] = service
+                initkwargs["components"] = components
+            elif getattr(view, "component_names", ()):
+                raise ImproperlyConfigured(
+                    f"Route {label}.{name} must use ComponentView to declare component_names."
+                )
             runtime._routes[key] = page
             route_name = page.route_name(label)
             view.as_route(
                 router,
                 page.path,
                 name=route_name,
-                initkwargs={"components": components},
+                initkwargs=initkwargs,
                 dependencies=[Depends(permission_required(permission, html=True))]
                 if permission
                 else [],

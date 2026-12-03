@@ -16,6 +16,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi import FastAPI
 from obox.apps import AppConfig
+from obox.components.views import ComponentView
 from obox.contrib.analytics import (
     Analytics,
     Avg,
@@ -40,7 +41,6 @@ from obox.routes import Route
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.context import Context
 from obox.runtime.runtime import _Runtime
-from obox.views.generic import TemplateView
 from obox.web.identity import get_principal
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -231,7 +231,7 @@ async def application(
         )
         (templates / "report.html").write_text(source)
 
-        class Report(TemplateView):
+        class Report(ComponentView):
             template_name = "admin/report.html"
             title = "Sales <report>"
             component_names = [str(widget.name) for widget in widgets]

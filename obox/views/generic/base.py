@@ -26,8 +26,6 @@ from obox.web.routes import MethodRoute, api_problem, authentication_response, e
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from obox.components.service import ComponentService
-
 
 async def _html_error(request: Request, exc: Exception) -> Response:
     from jinja2 import TemplateNotFound
@@ -239,23 +237,12 @@ class View:
 
 
 class TemplateView(View):
-    component_names: Sequence[str] = ()
-    components: Sequence[ComponentService] = ()
-
     def check(self) -> None:
         super().check()
         if type(self).get_template_names is View.get_template_names:
             self.get_template_names()
 
     async def get(self, request: Request, **kwargs: Any) -> Response:
-        from obox.components.ui import render_components
-
         if self.title:
             kwargs["title"] = translate(request, self.title)
-        if self.components:
-            kwargs.update(
-                await render_components(
-                    request.app.state.obox, self.components, request, request.state.obox_context
-                )
-            )
         return await self._render_to_response(await invoke(self.get_context_data, **kwargs))
