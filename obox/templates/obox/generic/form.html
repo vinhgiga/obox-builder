@@ -1,5 +1,6 @@
 {% extends base_template|default("obox/base.html") %}
 {% from "obox/generic/fields.html" import render_field %}
+{% from "obox/generic/nested_rows.html" import render_nested %}
 {% set form_title = title|default("Form", true) %}
 {% block title %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block heading %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
@@ -40,10 +41,13 @@
         </fieldset>
       {% else %}
         <div class="generic-form-fields">
-          {% for field in form %}
+          {% for field in form if field.name not in nested_rows|default({}) %}
             <div class="mb-3" data-record-field>{{ render_field(field) }}</div>
           {% endfor %}
         </div>
+      {% endfor %}
+      {% for group in (nested_rows|default({})).values() %}
+        {{ render_nested(group, _('Add'), _('Remove')) }}
       {% endfor %}
       {% if has_change_permission | default(true) %}
         <div class="submit-row mt-4">
@@ -67,4 +71,10 @@
       {% endif %}
     </form>
   </div>
+{% endblock %}
+{% block scripts %}
+  {{ super() }}
+  {% if nested_rows %}
+    <script type="module" src="{{ request.url_for('obox_static', path='nested-rows.js') }}"></script>
+  {% endif %}
 {% endblock %}

@@ -1,10 +1,10 @@
-{% macro control_attrs(bound) -%}
-  id="{{ bound.id_for_label }}" name="{{ bound.name }}"
+{% macro control_attrs(bound, prefix='', submit=true) -%}
+  id="{{ prefix }}{{ bound.id_for_label }}"{% if submit %} name="{{ bound.name }}"{% endif %}
   {%- if bound.field.required %}required{% endif %}
   {%- if bound.field.disabled %}disabled{% endif %}
   {%- if bound.errors %}aria-invalid="true"{% endif %}
   {%- if bound.field.help_text or bound.errors %}
-    aria-describedby="{% if bound.field.help_text %}{{ bound.id_for_label }}-hint{% endif %}{% if bound.field.help_text and bound.errors %} {% endif %}{% if bound.errors %}{{ bound.id_for_label }}-errors{% endif %}"
+    aria-describedby="{% if bound.field.help_text %}{{ prefix }}{{ bound.id_for_label }}-hint{% endif %}{% if bound.field.help_text and bound.errors %} {% endif %}{% if bound.errors %}{{ prefix }}{{ bound.id_for_label }}-errors{% endif %}"
   {%- endif %}
   {{- bound.field.attrs|xmlattr }}
 {%- endmacro %}
@@ -47,7 +47,7 @@
     {% endif %}
   {% endfor %}
 {% endmacro %}
-{% macro render_control(bound) %}
+{% macro render_control(bound, prefix='', submit=true) %}
   {% set field = bound.field %}
   {% if field.kind == "tree" %}
     {% set selected = bound.selected_values() %}
@@ -89,7 +89,7 @@
     </fieldset>
   {% elif field.kind == "select" %}
     {% set selected = bound.selected_values() %}
-    <select {{ control_attrs(bound) }}{% if field.multiple %} multiple{% endif %}>
+    <select {{ control_attrs(bound, prefix, submit) }}{% if field.multiple %} multiple{% endif %}>
       {% for value, label in field.choices %}
         <option value="{{ value }}"
                 {% if value|string in selected %} selected{% endif %}>{{ label }}</option>
@@ -97,9 +97,9 @@
     </select>
   {% elif field.kind == "textarea" %}
     {% set value = bound.display_value() %}
-    <textarea {{ control_attrs(bound) }}>{{ value if value is not none else '' }}</textarea>
+    <textarea {{ control_attrs(bound, prefix, submit) }}>{{ value if value is not none else '' }}</textarea>
   {% else %}
-    <input type="{{ field.kind }}" {{ control_attrs(bound) }} {%- if field.kind == 'checkbox' %} {%- if bound.value() not in (none, false, '', 'false', 'False', '0') %} checked{% endif %} {%- elif field.kind not in ('file', 'password') %} {%- set value = bound.display_value() %} {%- if value not in (none, '') %} value="{{ value }}"{% endif %} {%- endif %}>
+    <input type="{{ field.kind }}" {{ control_attrs(bound, prefix, submit) }} {%- if field.kind == 'checkbox' %} {%- if bound.value() not in (none, false, '', 'false', 'False', '0') %} checked{% endif %} {%- elif field.kind not in ('file', 'password') %} {%- set value = bound.display_value() %} {%- if value is not none and value != '' %} value="{{ value }}"{% endif %} {%- endif %}>
   {% endif %}
 {% endmacro %}
 {% macro render_field(bound) %}

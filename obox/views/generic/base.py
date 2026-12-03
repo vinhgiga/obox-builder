@@ -105,7 +105,7 @@ class View:
     csrf_protect = True
     request: Request
     kwargs: dict[str, Any]
-    http_method_names = ("get", "post", "put", "patch", "delete", "head", "options")
+    http_method_names: Sequence[str] = ("get", "post", "put", "patch", "delete", "head", "options")
     _saved_view_links: tuple[_ViewLink, ...] = ()
     _active_view_route: str | None = None
 

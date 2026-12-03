@@ -51,6 +51,12 @@ def _control(info: FieldInfo, annotation: Any, nullable: bool) -> Field:
     if origin is dict or annotation in {dict, list}:
         return JSONField(**options)
     attrs = {"step": "any"} if annotation in (float, Decimal) else {}
+    if (
+        annotation is str
+        and isinstance(info.json_schema_extra, dict)
+        and info.json_schema_extra.get("widget") == "textarea"
+    ):
+        return Field(kind="textarea", **options)
     return Field(kind=SCALAR_KINDS.get(annotation, "text"), attrs=attrs, **options)
 
 

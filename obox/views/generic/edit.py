@@ -20,9 +20,10 @@ from obox.core.exceptions import (
     ResourceConflict,
     RuleViolation,
 )
-from obox.forms import Form
+from obox.forms import Form, JSONField
 from obox.resources import WriteAction
 from obox.views.generic._model import ModelPage, ModelT
+from obox.views.generic._nested import NestedRows, nested_fields
 from obox.views.generic.base import TemplateView
 from obox.web.http import form_media_type
 
@@ -97,6 +98,9 @@ class FormView(TemplateView):
 
 class _RecordFormView(ModelPage[ModelT], FormView):
     action: WriteAction
+    schema: type[BaseModel] | None = None
+    _nested: dict[str, NestedRows] = {}
+    _nested_errors: dict[str, list[str]] = {}
     fieldsets: Sequence[tuple[str | None, dict[str, Any]]] = ()
     template_name_suffix = "form"
     idempotent = False
@@ -104,6 +108,11 @@ class _RecordFormView(ModelPage[ModelT], FormView):
 
     def check(self) -> None:
         super().check()
+        if self.schema is not None:
+            if not isinstance(self.schema, type) or not issubclass(self.schema, BaseModel):
+                raise ImproperlyConfigured("Form schema must be a Pydantic model.")
+            resource = self.resource() if isinstance(self.resource, type) else self.resource
+            nested_fields(resource, self.schema, creating=self.action == "create")
         if (
             not self.success_url
             and not self.route_names.get("list")
@@ -123,19 +132,36 @@ class _RecordFormView(ModelPage[ModelT], FormView):
             await resource.check_permission("create")
         if self.action == "delete":
             return await self._form(schema=_DeleteInput)
+        schema = self.schema or resource.input_schema
+        self._nested = (
+            nested_fields(resource, schema, creating=self.action == "create")
+            if self.schema is not None
+            else {}
+        )
         initial = {}
-        for name in resource.input_schema.model_fields:
+        for name in schema.model_fields:
+            if name in self._nested:
+                if obj is not None:
+                    await self.session.refresh(obj, attribute_names=[name])
+                    initial[name] = self._nested[name].values(obj)
+                continue
             spec = resource.specs[name]
             default = spec.column.default
             if obj is not None:
                 initial[name] = spec.serialize(getattr(obj, name))
             elif default is not None and default.is_scalar:
                 initial[name] = default.arg
-        form = await self._form(schema=resource.input_schema, initial=initial)
+        form = await self._form(schema=schema, initial=initial)
         allowed = await resource.writable_fields(self.action, obj)
         relationships = cast("Mapper[ModelT]", sa.inspect(resource.model)).relationships
         for name, field in tuple(form.fields.items()):
-            if name not in resource.writable:
+            if name in self._nested:
+                form.fields[name] = JSONField(label=field.label, required=field.required)
+                if form.is_bound and self.request.method == "POST":
+                    values = (await self.request.form()).getlist(name)
+                    if len(values) > 1 or (values and not isinstance(values[0], str)):
+                        raise BuilderValidationError({name: ["Submit one list of rows."]})
+            elif name not in resource.writable:
                 del form.fields[name]
             elif name not in allowed:
                 field.disabled = True
@@ -169,12 +195,40 @@ class _RecordFormView(ModelPage[ModelT], FormView):
         return cast(Response, await invoke(self.form_valid, form))
 
     async def form_valid(self, form: Form[Any]) -> Response:
-        data = await form.input_data(partial=True)
+        data = await form.input_data(partial=self.schema is None)
         if form.errors:
             return await self.form_invalid(form)
         resource = self.bound_resource()
         try:
-            if self.object is None:
+            nested = {}
+            if self.schema is not None and self.action != "delete":
+                try:
+                    parsed = self.schema.model_validate(data, by_name=True, by_alias=False)
+                except SchemaError as exc:
+                    errors: dict[str, list[str]] = {}
+                    for error in exc.errors(include_input=False, include_url=False):
+                        name = ".".join(map(str, error["loc"])) or "__all__"
+                        errors.setdefault(name, []).append(error["msg"])
+                    raise BuilderValidationError(errors) from exc
+                names = parsed.model_fields_set if self.object is not None else set(form.fields)
+                data = {
+                    name: getattr(parsed, name)
+                    for name in names & form.fields.keys()
+                    if not form.fields[name].disabled
+                }
+                nested = {name: data.pop(name) for name in self._nested if name in data}
+            if nested:
+                async with resource._write():
+                    obj = (
+                        await resource.create(data)
+                        if self.object is None
+                        else await resource.update(self.object, data)
+                    )
+                    for name, rows in nested.items():
+                        await self._nested[name].save(self.session, obj, rows)
+                    await self.session.flush()
+                self.object = obj
+            elif self.object is None:
                 self.object = await resource.create(data)
             elif self.action == "delete":
                 await resource.destroy(self.object)
@@ -186,8 +240,18 @@ class _RecordFormView(ModelPage[ModelT], FormView):
             errors = (
                 exc.errors if isinstance(exc, BuilderValidationError) else {"__all__": [str(exc)]}
             )
+            self._nested_errors = {}
             for name, messages in errors.items():
-                field = name.partition(".")[0]
+                field, _, path = name.partition(".")
+                relation = self._nested.get(field)
+                row_field = path.partition(".")[2]
+                if (
+                    relation
+                    and row_field in relation.schema.model_fields
+                    and row_field != relation.key
+                ):
+                    self._nested_errors[name] = messages
+                    continue
                 form.add_error(
                     field if field in form.fields and not form.fields[field].disabled else None,
                     messages,
@@ -227,6 +291,10 @@ class _RecordFormView(ModelPage[ModelT], FormView):
         }
         return {
             "title": resource.model.__name__,
+            "nested_rows": {
+                name: relation.context(form, self._nested_errors)
+                for name, relation in self._nested.items()
+            },
             "fieldsets": [
                 {
                     "title": title,

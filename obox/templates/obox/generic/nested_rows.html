@@ -1,0 +1,53 @@
+{% from "obox/generic/fields.html" import render_control %}
+
+{% macro row(form, prefix, remove_label) %}
+  <tr data-nested-row>
+    <td data-row-index>
+    </td>
+    {% for bound in form if bound.field.kind != 'hidden' %}
+      <td>
+        <label class="visually-hidden" for="{{ prefix }}{{ bound.id_for_label }}">{{ bound.label }}</label>
+        <div class="form-control-wrap">{{ render_control(bound, prefix, false) }}</div>
+        {% if bound.field.help_text %}
+          <div id="{{ prefix }}{{ bound.id_for_label }}-hint" class="form-hint">{{ bound.field.help_text }}</div>
+        {% endif %}
+        {% if bound.errors %}
+          <div id="{{ prefix }}{{ bound.id_for_label }}-errors" class="invalid-feedback d-block" role="alert">{{ bound.errors|join(' ') }}</div>
+        {% endif %}
+      </td>
+    {% endfor %}
+    <td>
+      {% for bound in form if bound.field.kind == 'hidden' %}
+        {{ render_control(bound, prefix, false) }}
+      {% endfor %}
+      <button type="button" class="btn btn-outline-danger btn-sm" data-remove-row>{{ remove_label }}</button>
+    </td>
+  </tr>
+{% endmacro %}
+
+{% macro render_nested(group, add_label, remove_label) %}
+  <section class="mb-4" data-nested-field="{{ group.name }}" aria-labelledby="{{ group.name }}-rows-heading">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <h2 class="h3 mb-0" id="{{ group.name }}-rows-heading">{{ group.label }}</h2>
+      <button type="button" class="btn btn-outline-primary btn-sm" data-add-row>{{ add_label }}</button>
+    </div>
+    {% for error in group.errors %}
+      <div class="text-danger mb-2" role="alert">{{ error }}</div>
+    {% endfor %}
+    <div class="table-responsive card">
+      <table class="table table-vcenter mb-0">
+        <thead>
+          <tr>
+            <th scope="col">#</th>
+            {% for bound in group.blank if bound.field.kind != 'hidden' %}<th scope="col">{{ bound.label }}</th>{% endfor %}
+            <th scope="col"><span class="visually-hidden">{{ remove_label }}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for form in group.rows %}{{ row(form, group.name ~ '-' ~ loop.index ~ '-', remove_label) }}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <template>{{ row(group.blank, group.name ~ '-NEW-', remove_label) }}</template>
+  </section>
+{% endmacro %}
