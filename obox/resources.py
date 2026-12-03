@@ -59,6 +59,7 @@ class ModelResource(Generic[ModelT]):
     schema: type[BaseModel] | None = None
     _request_schema: type[BaseModel] | None = None
     load_options: Sequence[Any] = ()
+    retrieve_load_options: Sequence[Any] = ()
     page_size: int | None = None
     lookup_field: str | None = None
     fields: Sequence[str] | None = None
@@ -203,6 +204,8 @@ class ModelResource(Generic[ModelT]):
         except (TypeError, ValueError) as exc:
             raise NotFound("Record is unavailable.") from exc
         query = query.where(column == key)
+        if action == "retrieve" and self.retrieve_load_options:
+            query = query.options(*self.retrieve_load_options)
         if for_update:
             query = query.with_for_update(of=self.model).execution_options(populate_existing=True)
         obj = (await self._session().scalars(self.load_fields(query))).unique().one_or_none()

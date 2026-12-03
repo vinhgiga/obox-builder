@@ -128,6 +128,7 @@ def context(request: Request) -> dict[str, Any]:
         "language": resolve_language(request),
         "languages": LANGUAGES,
         "language_url": lambda code: language_url(request, code),
+        "localize": lambda path: localize(request, path, rooted=True),
         "gettext": lambda text: translate(request, text),
         "ngettext": messages.ngettext,
         "pgettext": messages.pgettext,
