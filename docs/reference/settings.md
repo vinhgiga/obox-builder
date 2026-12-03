@@ -130,8 +130,8 @@ options exposed by each feature.
 
 ## Generated project settings
 
-`obox startproject` writes a project `settings.py` with values that differ from
-the library defaults: `DEBUG` reads `OBOX_DEBUG` and defaults to `True`,
+`obox startproject` writes a `Settings` class in `main.py` with values that
+differ from the library defaults: `DEBUG` reads `OBOX_DEBUG` and defaults to `True`,
 `SECRET_KEY` reads `OBOX_SECRET_KEY` and falls back to a generated secret,
 `API_PREFIX` is set to `"/v0"`, SQLite uses
 `OBOX_DATABASE_NAME` or a project-local `db.sqlite3`, and the project sets

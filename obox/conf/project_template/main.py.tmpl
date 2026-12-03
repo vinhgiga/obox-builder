@@ -1,11 +1,57 @@
 import os
+from pathlib import Path
 
 from fastapi import Depends, FastAPI
 from obox import Obox, login_required
 from obox.conf import settings
 from obox.views import HomeView
 
-os.environ.setdefault("OBOX_SETTINGS_MODULE", "settings")
+class Settings:
+    BASE_DIR = Path(__file__).resolve().parent
+    PROJECT_NAME = __PROJECT_NAME__
+    DEBUG = os.getenv("OBOX_DEBUG", "true").lower() in {"1", "true", "yes", "on"}
+    CSRF_COOKIE_SECURE = not DEBUG
+    API_PREFIX = "/v0"
+    SECRET_KEY = os.getenv("OBOX_SECRET_KEY", "__SECRET_KEY__")
+    INSTALLED_APPS = ["obox.contrib.auth.apps.AuthConfig"]
+    DATABASES = {
+        "default": {
+            "ENGINE": "obox.db.backends.sqlite3",
+            "NAME": os.getenv("OBOX_DATABASE_NAME", str(BASE_DIR / "db.sqlite3")),
+        }
+    }
+    TEMPLATE_DIRS = [BASE_DIR / "templates"]
+    TIME_ZONE = "UTC"
+    USE_TZ = True
+    AUTH_PASSWORD_VALIDATORS = [
+        {"NAME": "obox.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+        {"NAME": "obox.contrib.auth.password_validation.MinimumLengthValidator"},
+        {"NAME": "obox.contrib.auth.password_validation.NumericPasswordValidator"},
+    ]
+    PASSWORD_RESET_BASE_URL = os.getenv("OBOX_PUBLIC_URL")
+    EMAIL_HOST = os.getenv("OBOX_EMAIL_HOST", "localhost")
+    EMAIL_PORT = int(os.getenv("OBOX_EMAIL_PORT", "25"))
+    EMAIL_HOST_USER = os.getenv("OBOX_EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.getenv("OBOX_EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS = os.getenv("OBOX_EMAIL_USE_TLS", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    EMAIL_USE_SSL = os.getenv("OBOX_EMAIL_USE_SSL", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    DEFAULT_FROM_EMAIL = os.getenv("OBOX_DEFAULT_FROM_EMAIL", "webmaster@localhost")
+
+
+os.environ.setdefault("OBOX_SETTINGS_MODULE", "main")
+if not settings.configured:
+    settings.configure(**{key: value for key, value in vars(Settings).items() if key.isupper()})
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     debug=settings.DEBUG,

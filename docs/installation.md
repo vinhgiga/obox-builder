@@ -24,9 +24,9 @@ uv run obox createsuperuser
 uv run uvicorn main:app --reload
 ```
 
-The scaffold creates `settings.py` and `main.py` and enables the bundled auth
-migrations. Use `obox startapp` to create the package for your models and register its `AppConfig` in
-`INSTALLED_APPS`, then run `uv run obox makemigrations` and review the generated
+The scaffold creates `main.py` with a `Settings` class and enables the bundled
+auth migrations. Use `obox startapp` to create the package for your models and
+register its `AppConfig` in `INSTALLED_APPS`, then run `uv run obox makemigrations` and review the generated
 revisions before applying them.
 
 Configure database credentials, `DEBUG = False`, and secure cookies in production.

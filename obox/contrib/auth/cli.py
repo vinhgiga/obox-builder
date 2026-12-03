@@ -73,7 +73,7 @@ async def _run_command(arguments: argparse.Namespace) -> None:
     if project_root not in sys.path:
         sys.path.insert(0, project_root)
     settings_module = getattr(arguments, "settings", None) or os.environ.get(
-        "OBOX_SETTINGS_MODULE", "settings"
+        "OBOX_SETTINGS_MODULE", "main"
     )
     if settings_module:
         os.environ["OBOX_SETTINGS_MODULE"] = settings_module

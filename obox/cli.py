@@ -19,7 +19,6 @@ _TEMPLATE_FILES = {
     ".editorconfig": "editorconfig.tmpl",
     "justfile": "justfile.tmpl",
     "main.py": "main.py.tmpl",
-    "settings.py": "settings.py.tmpl",
 }
 _APP_FILES = {"__init__.py": None, "apps.py": "apps.py.tmpl", "models.py": "models.py.tmpl"}
 

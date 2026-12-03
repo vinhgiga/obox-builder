@@ -27,7 +27,8 @@ class LazySettings:
                 "or call settings.configure()."
             )
         module = import_module(name)
-        self.configure(**{key: getattr(module, key) for key in dir(module) if key.isupper()})
+        if not self.configured:
+            self.configure(**{key: getattr(module, key) for key in dir(module) if key.isupper()})
 
     def configure(self, **options: Any) -> None:
         if self.configured:

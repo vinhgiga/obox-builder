@@ -190,7 +190,7 @@ async def run(arguments: argparse.Namespace) -> int:
     if project_root not in sys.path:
         sys.path.insert(0, project_root)
     os.environ["OBOX_SETTINGS_MODULE"] = arguments.settings or os.environ.get(
-        "OBOX_SETTINGS_MODULE", "settings"
+        "OBOX_SETTINGS_MODULE", "main"
     )
     try:
         setup()

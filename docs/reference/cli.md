@@ -19,7 +19,7 @@ unrelated files and rejects collisions with generated filenames.
 
 The command creates:
 
-- `settings.py` and `main.py`
+- `main.py` with a `Settings` class and the FastAPI application
 - `.editorconfig` and `justfile`
 
 The generated settings use SQLite and a generated secret key. Apply the initial
@@ -111,7 +111,7 @@ With `--noinput`, supply the username with
 keep the password out of command arguments and logs.
 
 `--settings` chooses the settings module. The default is
-`OBOX_SETTINGS_MODULE`, or `settings` when the environment variable is unset.
+`OBOX_SETTINGS_MODULE`, or `main` when the environment variable is unset.
 Apply the database schema with `uv run obox migrate` before using the command.
 
 ## `jobs`
@@ -121,9 +121,9 @@ obox jobs [--settings MODULE] [--module MODULE] ACTION
 ```
 
 `--settings` chooses the settings module, defaulting to `OBOX_SETTINGS_MODULE`
-or `settings`. `--module` may be repeated to import task modules. If omitted,
+or `main`. `--module` may be repeated to import task modules. If omitted,
 Obox imports `<settings-package>.jobs.tasks`, or `tasks` for a top-level
-`settings` module, when that module exists. Importing a task module registers
+`main` module, when that module exists. Importing a task module registers
 its task functions.
 
 ### `jobs worker`
