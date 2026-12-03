@@ -49,25 +49,19 @@ class Example(Base):
 
 class Examples(ModelApi[Example]):
     resource = resource_for(Example)
-    prefix = "/examples"
-    actions = ["list"]
 
 
 @pytest.mark.parametrize(
     ("attribute", "value", "message"),
     [
-        ("actions", "list", "supported"),
-        ("actions", ("list", "bad"), "supported"),
-        ("actions", ("list", "list"), "unique"),
-        ("permissions", {"bad": "x.y"}, "permission"),
-        ("permissions", {"create": "invalid"}, "permission"),
-        ("permissions", {"list": ()}, "permission"),
-        ("permissions", {"list": ("tests.view_example", "tests.view_example")}, "permission"),
-        ("permissions", {"list": ["tests.view_example"]}, "permission"),
-        ("permissions", {"patch": PUBLIC}, "PUBLIC.*GET and HEAD"),
-        ("actions", ("list", []), "supported"),
-        ("default_limit", True, "page limits"),
-        ("max_limit", 100.5, "page limits"),
+        ("actions", ["list"], "Removed ModelApi options: actions"),
+        ("permissions", {"list": PUBLIC}, "Removed ModelApi options: permissions"),
+        ("default_limit", 10, "Removed ModelApi options: default_limit"),
+        ("max_limit", 100, "Removed ModelApi options: max_limit"),
+        ("prefix", "/examples", "Removed ModelApi options: prefix"),
+        ("read_schema", "example", "ModelApi.read_schema must be a Pydantic model"),
+        ("create_schema", int, "ModelApi.create_schema must be a Pydantic model"),
+        ("update_schema", {}, "ModelApi.update_schema must be a Pydantic model"),
     ],
 )
 def test_api_rejects_invalid_declarations(attribute: str, value: Any, message: str) -> None:

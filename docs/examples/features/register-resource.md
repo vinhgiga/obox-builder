@@ -57,6 +57,7 @@ from .models import Product
 
 
 class ProductInput(BaseModel):
+    id: int
     name: str
     price: Decimal
 
@@ -71,7 +72,7 @@ class ProductInput(BaseModel):
 class ProductResource(ModelResource[Product]):
     model = Product
     fields = ["id", "name", "price"]
-    write_schema = ProductInput
+    schema = ProductInput
     search_fields = ["name"]
     ordering_fields = ["name", "price"]
     ordering = ["name"]

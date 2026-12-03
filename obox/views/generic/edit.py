@@ -134,8 +134,10 @@ class _RecordFormView(ModelPage[ModelT], FormView):
         form = await self._form(schema=resource.input_schema, initial=initial)
         allowed = await resource.writable_fields(self.action, obj)
         relationships = cast("Mapper[ModelT]", sa.inspect(resource.model)).relationships
-        for name, field in form.fields.items():
-            if name not in allowed:
+        for name, field in tuple(form.fields.items()):
+            if name not in resource.writable:
+                del form.fields[name]
+            elif name not in allowed:
                 field.disabled = True
             elif name in relationships:
                 control = relationships[name].info.get("obox_form_control")

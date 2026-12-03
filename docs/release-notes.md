@@ -6,16 +6,17 @@ HTML and native FastAPI REST routes.
 ## Migration
 
 1. Generate packages with `obox startapp`. Declare a `ModelResource` and call
-   `obox.register(Resource)` for the default admin routes, or use
-   `AppConfig.register()` for app-prefixed routes. Attach custom routes to
+   `admin.site.register(Resource)` for direct registration, or use
+   `AppConfig.routes` for app-prefixed routes. Attach custom routes to
    FastAPI with a named permission.
 2. Put shared validation, field selection and visibility on a `ModelResource`.
    Register either the resource or a `ModelView` that binds custom HTML views
-   with `self.register(Resource)` or `self.register(ProductPages)` in `ready()`.
+   through `admin.site` or `AppConfig.routes`.
 3. Registration exposes both surfaces with the same slug, defaulting to the
    model class name in `snake_case`. A `ProductResource` registered directly
-   uses `/admin/product` and `/v0/admin/product`. Declare `write_schema` once
-   for both create and PATCH.
+   outside an installed app uses `/admin/product` and `/v0/admin/product`.
+   Rename `write_schema` to `schema` and include the fields clients should read.
+   Mark server-managed fields as read-only if the model does not infer that role.
 4. Assign generated CRUD permissions through roles using `service.resource.action`.
    Installed apps use their label, for example `shop.product.list`. Direct
    registration uses `admin`. Review existing role grants and token scopes as
@@ -37,16 +38,11 @@ HTML and native FastAPI REST routes.
   Put query fields on the resource and bulk operations on application
   routes with their own permissions.
 - Use `q`, `ordering` and a JSON `filter` for REST lists. The `:groups` route
-  uses `group`. Query field names use Python casing. Use the action names
-  `patch` and `delete` in `ModelApi` declarations.
-- Use `@route` on `ModelApi` for custom resource endpoints with a
-  `ctx: Context` parameter. Use `error_status_overrides` to map domain errors
-  to HTTP statuses. Generated route names use `obox:api:<prefix>:<action>`.
-- A `ModelApi.permissions` entry now replaces the default model permission.
-  To preserve both checks, change
-  `{"delete": "shop.archive_product"}` to
-  `{"delete": ("shop.delete_product", "shop.archive_product")}`.
-  Use `PUBLIC` for anonymous reads.
+  uses `group`. Query field names use Python casing.
+- Use `@action` on `ModelApi` for custom resource endpoints with a
+  `ctx: Context` parameter. Generated route names use `obox:api:<prefix>:<action>`.
+- Generated CRUD routes use default permissions. Use native FastAPI routes for
+  read-only APIs and custom CRUD permission policies.
 - Resource schemas are available in OpenAPI. The `/v0/meta` endpoint was removed.
 - Use `ModelResource.on_commit` or `Context.on_commit` for callbacks that
   run after a successful unit of work.

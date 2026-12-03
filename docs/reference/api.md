@@ -1,14 +1,14 @@
 # Model REST API
 
-`ModelApi` exposes a `ModelResource` through a typed FastAPI router. Register a
-`ModelResource` or `ModelView` with `obox.register()` to create default HTML and
-REST routes, or mount a custom adapter with `ProductApi.as_router("/v0/product")`.
+Register a `ModelResource` to generate HTML and REST CRUD. Use `ModelApi` to
+customize REST schemas or add actions. To mount a custom API on a native
+FastAPI router, pass an explicit prefix to `ProductApi.as_router("/v0/product")`.
 
 ## Generated routes
 
-`obox.register(Products)` exposes `/v0/admin/product`. Registration in an app's
-`ready()` uses the app label in place of `admin`. Set `slug` on the `ModelView`
-or pass the `slug` option to choose the suffix shared by REST and HTML.
+`admin.site.register(Products)` exposes `/v0/admin/product` for resources outside
+an installed app. `AppConfig.routes` uses the app namespace. Set `name` on the
+registered resource or adapter to choose the suffix shared by REST and HTML.
 
 | Action | Method and path | Success | Permission |
 | --- | --- | --- | --- |
@@ -20,11 +20,11 @@ or pass the `slug` option to choose the suffix shared by REST and HTML.
 | `patch` | `PATCH /v0/admin/product/{id}` | 200 | `admin.product.patch` |
 | `delete` | `DELETE /v0/admin/product/{id}` | 204 | `admin.product.delete` |
 
-Response objects and request body fields use camelCase. Set `write_schema` on
-the Resource to customize creation and patch validation. PATCH combines the
-submitted values with the current record for validation, then writes only the
-submitted fields. Create responses include a `Location` header when the
-retrieve route is enabled.
+Response objects and request body fields use camelCase by default.
+`ModelResource.schema` defines readable fields and shared validation. Declare
+fields such as `id` in the schema when they should appear in responses.
+PATCH combines submitted values with the current record for validation and
+writes only the submitted fields. Create responses include a `Location` header.
 
 ## Collection parameters and response
 
@@ -61,31 +61,29 @@ with a `key` and `count` for each group. It includes `total` when requested.
 
 ## Customization and permissions
 
-Set `ModelApi.actions` to the CRUD actions you want to expose. Each entry in
-`permissions` replaces that action's default model permission. Use a string
-for one permission or a tuple to require every permission in the tuple.
-The `list` permission also applies to `:groups`.
+`ModelApi` supports `resource`, `name`, `read_schema`, `create_schema` and
+`update_schema`. Specify only the schemas that customize REST. The read schema
+selects from the resource's readable fields. Create and update schemas add
+validation within the resource's writable fields. `update_schema` covers PUT
+and PATCH. The resource applies its own validation and write policy.
 
-Use `PUBLIC` from `obox.api` for public `list` and `retrieve` actions.
-Limit anonymous visibility through the Resource's `get_queryset()` and
-`fields`. A custom principal dependency should return an anonymous identity
-when credentials are absent.
+Generated CRUD uses the permissions in the table. The `list` permission also
+applies to `:groups`. Use native FastAPI routes for a read-only API or a different
+CRUD permission policy.
 
-Declare extra methods with `@route.get`, `@route.post`, `@route.put`,
-`@route.patch` or `@route.delete` on the `ModelApi` subclass. The decorator
-takes a path relative to the model's API prefix, `permission=` and FastAPI
-route options such as `status_code`. A required `ctx: Context` parameter
+Declare extra methods with `@action("POST", "/sync", permission=...)` on the
+`ModelApi` subclass. The decorator takes an HTTP method, a relative path, and
+FastAPI route options such as `status_code`. Use a permission string or a tuple
+that requires every permission. A required `ctx: Context` parameter
 receives the request context. A GET action supports HEAD and accepts
 `permission=PUBLIC`. Custom actions are registered before generated CRUD
 routes. Store per-request state on the context or in method locals. See the
 [custom action example](../examples/apis/custom-action.md).
 
-Set `default_limit` or `max_limit` to change pagination. Use
-`api_context(permission=..., csrf=True)` on standalone FastAPI routes that
-need the Obox context.
+Use `api_context(permission=..., csrf=True)` on standalone FastAPI routes
+that need the Obox context.
 
-Generated route names follow `obox:api:<prefix>:<action>`. Set
-`error_status_overrides` to map domain exception types to HTTP error statuses.
+Generated route names follow `obox:api:<prefix>:<action>`.
 
 Cookie-authenticated writes require the CSRF token in `X-CSRFToken`. Scoped
 bearer tokens follow their granted permissions. Errors use

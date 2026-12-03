@@ -1,7 +1,7 @@
 # Add a custom REST route
 
 ```python
-from obox.api import ApiResponse, Context, ModelApi, route
+from obox.api import ApiResponse, Context, ModelApi, action
 from obox.contrib.jobs.services import enqueue
 
 from .models import Product
@@ -15,7 +15,7 @@ class SyncResult(ApiResponse):
 class ProductApi(ModelApi[Product]):
     resource = Products
 
-    @route.post("/sync", permission="products.product.sync", status_code=202)
+    @action("POST", "/sync", permission="products.product.sync", status_code=202)
     async def sync(self, ctx: Context) -> SyncResult:
         task = await enqueue(ctx.session, "products.sync")
         return SyncResult(job_id=task.id)

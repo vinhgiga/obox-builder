@@ -5,7 +5,7 @@ Configure query fields on the Resource so Grid and REST share them.
 ```python
 from fastapi import FastAPI
 from obox import ModelResource, Obox
-from obox.api import ModelApi
+from obox.contrib import admin
 
 from .models import Product
 
@@ -16,14 +16,9 @@ class Products(ModelResource[Product]):
     ordering_fields = ["name", "price"]
 
 
-class ProductApi(ModelApi[Product]):
-    resource = Products
-    actions = ["list", "retrieve"]
-
-
+admin.site.register(Products)
 app = FastAPI()
 Obox(app)
-app.include_router(ProductApi.as_router("/v0/admin/product"))
 ```
 
 The collection is `/v0/admin/product` in this example. Append

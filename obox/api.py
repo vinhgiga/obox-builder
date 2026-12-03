@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import partial, update_wrapper
 from inspect import Parameter, isfunction, signature
-from types import GenericAlias, MappingProxyType
+from types import GenericAlias
 from typing import (
     Annotated,
     Any,
@@ -23,13 +23,14 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.params import Depends as Dependency
+from fastapi.responses import JSONResponse
 from fastapi.routing import RouteContext, iter_route_contexts
-from pydantic import ConfigDict, Field, SkipValidation, create_model
+from pydantic import BaseModel, ConfigDict, Field, SkipValidation, create_model
 from pydantic.alias_generators import to_camel
 from starlette.routing import compile_path
 
-from obox.core.exceptions import DomainError, ImproperlyConfigured, InvalidQuery
-from obox.db.fields import schema
+from obox.core.exceptions import ImproperlyConfigured, InvalidQuery
+from obox.db.fields import normalize, schema
 from obox.db.filters import MAX_FILTER_LENGTH
 from obox.db.identity import model_permission
 from obox.resources import ModelResource
@@ -40,7 +41,6 @@ from obox.web.dependencies import (
     PermissionPolicy,
     api_context,
     permission_names,
-    request_context,
 )
 from obox.web.query import invalid, parameters
 from obox.web.routes import ApiRoute
@@ -49,7 +49,7 @@ from obox.web.schemas import ApiRequest, ApiResponse
 ModelT = TypeVar("ModelT")
 P = ParamSpec("P")
 R = TypeVar("R")
-RouterMethod = Literal["list", "retrieve", "create", "put", "patch", "delete"]
+_CrudAction = Literal["list", "retrieve", "create", "put", "patch", "delete"]
 
 __all__ = [
     "PUBLIC",
@@ -57,12 +57,11 @@ __all__ = [
     "ApiResponse",
     "Context",
     "ModelApi",
-    "RouterMethod",
+    "action",
     "api_context",
-    "route",
 ]
 
-_ROUTES: dict[RouterMethod, tuple[str, str, int, str]] = {
+_ROUTES: dict[_CrudAction, tuple[str, str, int, str]] = {
     "list": ("GET", "", 200, "list"),
     "retrieve": ("GET", "/{id}", 200, "read"),
     "create": ("POST", "", 201, "create"),
@@ -76,57 +75,55 @@ class _ModelRoute(ApiRoute):
     """Identify model routes during collision and shadowing checks."""
 
 
+class _CustomModelRoute(_ModelRoute):
+    record_contract = False
+
+
 @dataclass(frozen=True)
-class _RouteSpec:
+class _Action:
     method: str
     path: str
     permission: PermissionPolicy
     options: dict[str, Any]
 
 
-@dataclass(frozen=True)
-class _Verb:
-    method: str
+def action(
+    method: str, path: str, *, permission: PermissionPolicy, **options: Any
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    if not isinstance(method, str) or method.upper() not in {
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+    }:
+        raise ImproperlyConfigured("Choose a supported HTTP method for @action.")
+    method = method.upper()
+    permission_names(permission, allow_public=method in READ_METHODS)
+    if (
+        not isinstance(path, str)
+        or (path and not path.startswith("/"))
+        or any(char in path for char in "?#\\")
+    ):
+        raise ImproperlyConfigured("Provide a ModelApi route path relative to its prefix.")
+    try:
+        _, path_format, converters = compile_path(path)
+    except (AssertionError, ValueError) as exc:
+        raise ImproperlyConfigured(f"Invalid ModelApi route path: {path}.") from exc
+    for name in converters:
+        path_format = path_format.replace(f"{{{name}}}", "", 1)
+    if "{" in path_format or "}" in path_format:
+        raise ImproperlyConfigured(f"Invalid ModelApi route path: {path}.")
+    if {"methods", "route_class_override"} & options.keys():
+        raise ImproperlyConfigured("@action selects the method and route class.")
 
-    def __call__(
-        self, path: str, *, permission: PermissionPolicy, **options: Any
-    ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-        permission_names(permission, allow_public=self.method in READ_METHODS)
-        if (
-            not isinstance(path, str)
-            or (path and not path.startswith("/"))
-            or any(char in path for char in "?#\\")
-        ):
-            raise ImproperlyConfigured("Provide a ModelApi route path relative to its prefix.")
-        try:
-            _, path_format, converters = compile_path(path)
-        except (AssertionError, ValueError) as exc:
-            raise ImproperlyConfigured(f"Invalid ModelApi route path: {path}.") from exc
-        for name in converters:
-            path_format = path_format.replace(f"{{{name}}}", "", 1)
-        if "{" in path_format or "}" in path_format:
-            raise ImproperlyConfigured(f"Invalid ModelApi route path: {path}.")
-        if {"methods", "route_class_override"} & options.keys():
-            raise ImproperlyConfigured("The ModelApi decorator selects the method and route class.")
+    def decorate(handler: Callable[P, R]) -> Callable[P, R]:
+        if not isfunction(handler) or "__obox_action__" in vars(handler):
+            raise ImproperlyConfigured("Use one @action per ModelApi instance method.")
+        vars(handler)["__obox_action__"] = _Action(method, path, permission, options)
+        return handler
 
-        def decorate(method: Callable[P, R]) -> Callable[P, R]:
-            if not isfunction(method) or "__obox_route__" in vars(method):
-                raise ImproperlyConfigured("Use one route decorator per ModelApi instance method.")
-            vars(method)["__obox_route__"] = _RouteSpec(self.method, path, permission, options)
-            return method
-
-        return decorate
-
-
-class _Routes:
-    get = _Verb("GET")
-    post = _Verb("POST")
-    put = _Verb("PUT")
-    patch = _Verb("PATCH")
-    delete = _Verb("DELETE")
-
-
-route = _Routes()
+    return decorate
 
 
 def _custom_endpoint(
@@ -188,17 +185,44 @@ class _Groups(_Page):
     items: list[_Group]
 
 
-def _body_schema(resource: ModelResource[Any], action: RouterMethod) -> type[ApiRequest]:
+def _body_schema(
+    resource: ModelResource[Any], definition: type[BaseModel], operation: _CrudAction
+) -> type[ApiRequest]:
     fields: dict[str, Any] = {}
-    for name, info in resource.input_schema.model_fields.items():
-        annotation = (
-            Annotated[info.annotation, *info.metadata] if info.metadata else info.annotation
+    for name, info in definition.model_fields.items():
+        if name in resource.writable:
+            required = operation == "put" or (operation == "create" and info.is_required())
+            fields[name] = (
+                Annotated[info.rebuild_annotation(), SkipValidation],
+                ... if required else None,
+            )
+    return create_model(
+        f"{resource.model.__name__}{operation.title()}", __base__=ApiRequest, **fields
+    )
+
+
+def _read_models(
+    resource: ModelResource[Any], definition: type[BaseModel] | None
+) -> tuple[type[BaseModel], type[BaseModel]]:
+    name = resource.model.__name__
+    if definition is None:
+        return (
+            schema(f"{name}Read", resource.specs, resource.readable, base=ApiResponse),
+            schema(
+                f"{name}ListItem", resource.specs, resource.readable, partial=True, base=ApiResponse
+            ),
         )
-        fields[name] = (
-            Annotated[annotation, SkipValidation],
-            ... if (action == "create" and info.is_required()) or action == "put" else None,
-        )
-    return create_model(f"{resource.model.__name__}{action.title()}", __base__=ApiRequest, **fields)
+    normalize(definition.model_fields, resource.model, dict.fromkeys(resource.readable))
+    read = (
+        definition
+        if issubclass(definition, ApiResponse)
+        else create_model(f"{definition.__name__}Response", __base__=(definition, ApiResponse))
+    )
+    fields: dict[str, Any] = {
+        key: (info.rebuild_annotation(), Field(None, serialization_alias=info.serialization_alias))
+        for key, info in read.model_fields.items()
+    }
+    return read, create_model(f"{read.__name__}ListItem", __base__=ApiResponse, **fields)
 
 
 def check_route_conflicts(routes: Iterable[RouteContext], *, generated_only: bool = False) -> None:
@@ -217,76 +241,60 @@ def check_route_conflicts(routes: Iterable[RouteContext], *, generated_only: boo
 
 
 class ModelApi(Generic[ModelT]):
-    """Declare CRUD and custom routes for a ModelResource."""
+    """Customize the REST schemas and actions for a ModelResource."""
 
-    name: str | None = None
-    prefix: str
     resource: type[ModelResource[ModelT]]
-    actions: Collection[RouterMethod] | None = None
-    permissions: Mapping[RouterMethod, PermissionPolicy] = MappingProxyType({})
-    default_limit: int = 50
-    max_limit: int = 100
-    dependencies: Sequence[Dependency] = ()
-    principal_dependency: Callable[..., Any] | None = None
-    tags: Sequence[str] | None = None
-    error_status_overrides: Mapping[type[DomainError], int] = MappingProxyType({})
-    _custom_routes: ClassVar[tuple[tuple[str, type[Any], _RouteSpec], ...]] = ()
+    name: str | None = None
+    read_schema: type[BaseModel] | None = None
+    create_schema: type[BaseModel] | None = None
+    update_schema: type[BaseModel] | None = None
+    _custom_actions: ClassVar[tuple[tuple[str, type[Any], _Action], ...]] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        actions = cls.actions
-        if actions is not None and (
-            isinstance(actions, str)
-            or not isinstance(actions, Collection)
-            or any(not isinstance(action, str) or action not in _ROUTES for action in actions)
-            or len(actions) != len(set(actions))
-        ):
-            raise ImproperlyConfigured("Use unique, supported ModelApi action names.")
-        if not isinstance(cls.permissions, Mapping) or cls.permissions.keys() - _ROUTES.keys():
-            raise ImproperlyConfigured("Use supported ModelApi actions as permission keys.")
-        for action, permission in cls.permissions.items():
-            permission_names(permission, allow_public=_ROUTES[action][0] in READ_METHODS)
-        limits = cls.default_limit, cls.max_limit
-        if (
-            any(type(limit) is not int for limit in limits)
-            or not 1 <= limits[0] <= limits[1] < 2**31 - 1
-        ):
-            raise ImproperlyConfigured("Choose positive API page limits in ascending order.")
-        if not isinstance(cls.error_status_overrides, Mapping) or any(
-            not isinstance(error, type)
-            or not issubclass(error, DomainError)
-            or type(status) is not int
-            or not 400 <= status <= 599
-            for error, status in cls.error_status_overrides.items()
-        ):
-            raise ImproperlyConfigured("Map domain errors to HTTP error statuses.")
         members = {
             name: (owner, member)
             for owner in reversed(cls.__mro__)
             for name, member in vars(owner).items()
         }
+        removed = members.keys() & {
+            "prefix",
+            "actions",
+            "permissions",
+            "default_limit",
+            "max_limit",
+            "dependencies",
+            "principal_dependency",
+            "tags",
+            "error_status_overrides",
+        }
+        if removed:
+            raise ImproperlyConfigured(f"Removed ModelApi options: {', '.join(sorted(removed))}.")
+        for field in ("read_schema", "create_schema", "update_schema"):
+            definition = getattr(cls, field)
+            if definition is not None and (
+                not isinstance(definition, type) or not issubclass(definition, BaseModel)
+            ):
+                raise ImproperlyConfigured(f"ModelApi.{field} must be a Pydantic model.")
         if reserved := _ROUTES.keys() & members.keys():
             raise ImproperlyConfigured(
                 f"Reserved ModelApi action names: {', '.join(sorted(reserved))}."
             )
         custom = []
         for name, (owner, member) in members.items():
-            spec = getattr(getattr(member, "__func__", member), "__obox_route__", None)
+            spec = getattr(getattr(member, "__func__", member), "__obox_action__", None)
             if spec is not None:
                 if not isfunction(member):
-                    raise ImproperlyConfigured("ModelApi routes must decorate instance methods.")
+                    raise ImproperlyConfigured("@action must decorate a ModelApi instance method.")
                 custom.append((name, owner, spec))
-        cls._custom_routes = tuple(custom)
+        cls._custom_actions = tuple(custom)
 
     @classmethod
-    def as_router(cls, prefix: str | None = None) -> APIRouter:
-        adapter = cls()
+    def as_router(cls, prefix: str) -> APIRouter:
         resource = getattr(cls, "resource", None)
         if not isinstance(resource, type) or not issubclass(resource, ModelResource):
             raise ImproperlyConfigured("Define a ModelResource class.")
-        return adapter.build_resource_router(
-            prefix or getattr(cls, "prefix", None) or "", resource()
-        )
+        return cls().build_resource_router(prefix, resource())
 
     def build_resource_router(
         self,
@@ -299,90 +307,58 @@ class ModelApi(Generic[ModelT]):
             r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", prefix
         ):
             raise ImproperlyConfigured("Provide an absolute API prefix.")
-        actions = _ROUTES if self.actions is None else self.actions
-        if "create" in actions:
-            resource.check_create()
-        model_name = resource.model.__name__
-        read = schema(f"{model_name}Read", resource.specs, resource.readable, base=ApiResponse)
-        route_class = (
-            type(
-                "ModelRoute",
-                (_ModelRoute,),
-                {"error_status_overrides": dict(self.error_status_overrides)},
-            )
-            if self.error_status_overrides
-            else _ModelRoute
+        resource.check_create()
+        for definition in (self.create_schema, self.update_schema):
+            if definition is not None:
+                normalize(definition.model_fields, resource.model, dict.fromkeys(resource.writable))
+        custom_read = self.read_schema or resource.schema
+        read, projected = _read_models(resource, custom_read)
+        page = create_model(
+            f"{resource.model.__name__}Page",
+            __base__=_Page,
+            items=(cast("type[Any]", GenericAlias(list, projected)), ...),
         )
         router = APIRouter(
             prefix=prefix,
-            tags=list(self.tags) if self.tags is not None else [prefix.rsplit("/", 1)[-1]],
-            dependencies=list(self.dependencies),
-            route_class=route_class,
+            tags=[prefix.rsplit("/", 1)[-1]],
+            route_class=_ModelRoute,
         )
-        resolver = type(self).principal_dependency
-        if resolver is not None and not callable(resolver):
-            raise ImproperlyConfigured("Choose a callable principal dependency.")
-        context = request_context("api", resolver) if resolver is not None else None
-
-        def require(permission: PermissionPolicy) -> Dependency:
-            policy = api_context(permission=permission, csrf=True)
-            return Dependency(policy.with_context(context) if context is not None else policy)
-
-        if self._custom_routes:
-            custom_route_class = cast(
-                "type[_ModelRoute]",
-                type("CustomModelRoute", (route_class,), {"record_contract": False}),
+        for name, owner, spec in self._custom_actions:
+            dependency = Dependency(api_context(permission=spec.permission, csrf=True))
+            options = spec.options.copy()
+            options.setdefault("name", f"obox:api:{prefix}:custom:{name}")
+            options["dependencies"] = [dependency, *(options.get("dependencies") or ())]
+            router.add_api_route(
+                spec.path,
+                _custom_endpoint(getattr(self, name), owner, dependency),
+                methods=[spec.method],
+                route_class_override=_CustomModelRoute,
+                **options,
             )
-            for name, owner, spec in self._custom_routes:
-                dependency = require(spec.permission)
-                options = spec.options.copy()
-                options.setdefault("name", f"obox:api:{prefix}:custom:{name}")
-                options["dependencies"] = [dependency, *(options.get("dependencies") or ())]
-                router.add_api_route(
-                    spec.path,
-                    _custom_endpoint(getattr(self, name), owner, dependency),
-                    methods=[spec.method],
-                    route_class_override=custom_route_class,
-                    **options,
-                )
 
-        for action, (verb, path, status, permission_action) in _ROUTES.items():
-            if action not in actions:
-                continue
-            default_permission = (
+        for operation, (verb, path, status, permission_action) in _ROUTES.items():
+            permission = (
                 f"{permission_prefix}.{permission_action}"
                 if permission_prefix is not None
                 else model_permission(resource.model, permission_action)
             )
-            permission = self.permissions.get(action, default_permission)
-            dependency = require(permission)
-            name = f"obox:api:{prefix}:{action}"
+            dependency = Dependency(api_context(permission=permission, csrf=True))
+            name = f"obox:api:{prefix}:{operation}"
             response_model: Any = read
-            if action == "delete":
+            if operation == "delete":
                 response_model = None
-            elif action == "list":
-                projected = schema(
-                    f"{model_name}ListItem",
-                    resource.specs,
-                    resource.readable,
-                    partial=True,
-                    base=ApiResponse,
-                )
-                response_model = create_model(
-                    f"{model_name}Page",
-                    __base__=_Page,
-                    items=(cast("type[Any]", GenericAlias(list, projected)), ...),
-                )
+            elif operation == "list":
+                response_model = page
             router.add_api_route(
                 path,
-                self._endpoint(resource, action, dependency, "retrieve" in actions),
+                self._endpoint(resource, operation, dependency, read, custom_read is not None),
                 methods=[verb],
                 status_code=status,
                 response_model=response_model,
-                response_model_exclude_unset=action == "list",
+                response_model_exclude_unset=operation == "list",
                 name=name,
             )
-            if action == "list" and resource.query_fields["group"]:
+            if operation == "list" and resource.query_fields["group"]:
                 router.add_api_route(
                     ":groups",
                     self._group_endpoint(resource, dependency),
@@ -403,29 +379,34 @@ class ModelApi(Generic[ModelT]):
         return {name: resource.specs[name].serialize(getattr(obj, name)) for name in names}
 
     def _limit(self, params: _CollectionParams) -> int:
-        return min(params.limit or self.default_limit, self.max_limit)
+        return min(params.limit or 50, 100)
 
     def _endpoint(
         self,
         definition: ModelResource[ModelT],
-        action: RouterMethod,
+        operation: _CrudAction,
         dependency: Any,
-        has_retrieve: bool,
+        read: type[BaseModel],
+        custom_read: bool,
     ) -> Callable[..., Any]:
         lookup_name = definition.lookup_name
         annotation = definition.specs[lookup_name].annotation
         key_type: Any = Annotated[annotation, Path()]
-        if action == "list":
-            aliases = {to_camel(name): name for name in definition.readable}
+        read_fields = tuple(read.model_fields)
+        if operation == "list":
+            aliases = {
+                field.serialization_alias or to_camel(name): name
+                for name, field in read.model_fields.items()
+            }
 
             async def list_rows(
                 request: Request, params: Annotated[_ListParams, Query()], ctx: Context = dependency
-            ) -> dict[str, Any]:
+            ) -> dict[str, Any] | JSONResponse:
                 raw = parameters(
                     request.query_params.multi_items(),
                     {"q", "filter", "ordering", "limit", "offset", "includeTotal", "fields"},
                 )
-                names = None
+                names: Sequence[str] = read_fields
                 if params.fields is not None:
                     selected = params.fields.split(",")
                     if len(selected) != len(set(selected)) or any(
@@ -440,44 +421,64 @@ class ModelApi(Generic[ModelT]):
                     offset=params.offset,
                     include_total=params.include_total,
                 )
-                return {
-                    "items": [await self._project(resource, row, names) for row in result.items],
+                pagination = {
                     "limit": result.limit,
                     "offset": result.offset,
                     "has_more": result.has_more,
                     "total": result.total,
                 }
+                if custom_read:
+                    items = []
+                    for row in result.items:
+                        record = read.model_validate(
+                            await self._project(resource, row, read_fields), by_name=True
+                        )
+                        items.append(
+                            record.model_dump(mode="json", by_alias=True, include=set(names))
+                        )
+                    return JSONResponse(
+                        {
+                            "items": items,
+                            **{to_camel(key): value for key, value in pagination.items()},
+                        }
+                    )
+                return {
+                    "items": [await self._project(resource, row, names) for row in result.items],
+                    **pagination,
+                }
 
             return list_rows
 
-        if action in {"create", "put", "patch"}:
-            body = _body_schema(definition, action)
+        if operation in {"create", "put", "patch"}:
+            override = self.create_schema if operation == "create" else self.update_schema
+            body = _body_schema(definition, override or definition.input_schema, operation)
 
             async def create_row(
                 request: Request, response: Response, data: ApiRequest, ctx: Context = dependency
             ) -> dict[str, Any]:
                 resource = definition.bind(ctx.session, ctx.principal)
+                resource._request_schema = override
                 obj = await resource.create(data)
-                if has_retrieve:
-                    await resource.ensure_loaded(obj, (lookup_name,))
-                    identity = quote(str(getattr(obj, lookup_name)), safe="")
-                    response.headers["Location"] = f"{request.url.path.rstrip('/')}/{identity}"
-                return await self._project(resource, obj)
+                await resource.ensure_loaded(obj, (lookup_name,))
+                identity = quote(str(getattr(obj, lookup_name)), safe="")
+                response.headers["Location"] = f"{request.url.path.rstrip('/')}/{identity}"
+                return await self._project(resource, obj, read_fields)
 
             async def change_row(
                 id: Any, data: ApiRequest, ctx: Context = dependency
             ) -> dict[str, Any]:
                 resource = definition.bind(ctx.session, ctx.principal)
+                resource._request_schema = override
                 obj = await resource.get_object(id, action=None)
-                return await self._project(resource, await resource.update(obj, data))
+                return await self._project(resource, await resource.update(obj, data), read_fields)
 
-            if action == "create":
+            if operation == "create":
                 create_row.__annotations__["data"] = body
                 return create_row
             change_row.__annotations__.update(id=key_type, data=body)
             return change_row
 
-        if action == "delete":
+        if operation == "delete":
 
             async def delete_row(id: Any, ctx: Context = dependency) -> Response:
                 resource = definition.bind(ctx.session, ctx.principal)
@@ -490,7 +491,7 @@ class ModelApi(Generic[ModelT]):
         async def read_row(request: Request, id: Any, ctx: Context = dependency) -> dict[str, Any]:
             parameters(request.query_params.multi_items())
             resource = definition.bind(ctx.session, ctx.principal)
-            return await self._project(resource, await resource.get_object(id))
+            return await self._project(resource, await resource.get_object(id), read_fields)
 
         read_row.__annotations__["id"] = key_type
         return read_row

@@ -72,6 +72,12 @@ class EntryInput(BaseModel):
         return self
 
 
+class EntrySchema(EntryInput):
+    id: int
+    owner_id: int
+    payload: dict[str, Any]
+
+
 class EntryService:
     def __init__(self, session: AsyncSession, principal: Identity) -> None:
         self.session, self.principal = session, principal
@@ -94,8 +100,8 @@ class EntryService:
 
 class Entries(ModelResource[Entry]):
     model = Entry
-    write_schema: type[BaseModel] = EntryInput
-    readonly_fields = ["owner_id"]
+    schema = EntrySchema
+    readonly_fields = ["owner_id", "payload"]
     fields = ["id", "name", "amount", "owner_id", "payload"]
     ordering = ["name"]
     load_options = [selectinload(Entry.children)]
@@ -130,9 +136,6 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
 
     class DirectoryAPI(ModelApi[Entry]):
         resource = Directory
-        actions = ["list", "retrieve"]
-        default_limit = 1
-        max_limit = 2
 
     async def scenario() -> None:
         template = tmp_path / "listing" / "resource_entries_grid.html"
@@ -180,9 +183,9 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
                 )
                 assert page.json()["hasMore"] is True
                 assert len((await client.get("/api/entries?limit=2")).json()["items"]) == 2
-                capped = await client.get("/api/entries?limit=3")
+                capped = await client.get("/api/entries?limit=101")
                 assert capped.status_code == 200
-                assert capped.json()["limit"] == 2
+                assert capped.json()["limit"] == 100
                 assert (await client.get(f"/entries?page={10**40}")).status_code == 404
                 assert (
                     await client.get("/api/entries?offset=100000000000000000000")
@@ -198,14 +201,17 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
                 denied = await client.get("/api/entries/restricted")
                 assert denied.status_code == 403
                 assert denied.json()["code"] == "permission_denied"
-                assert (await client.post("/api/entries", json={"name": "new"})).status_code == 405
-                assert (await client.delete("/api/entries/alpha")).status_code == 405
+                csrf = {"X-CSRFToken": client.cookies["csrftoken"]}
+                assert (
+                    await client.post("/api/entries", json={"name": "new"}, headers=csrf)
+                ).status_code == 201
+                assert (await client.delete("/api/entries/alpha", headers=csrf)).status_code == 204
                 assert (
                     str(app.url_path_for("obox:api:/api/entries:retrieve", id="alpha"))
                     == "/api/entries/alpha"
                 )
                 paths = app.openapi()["paths"]
-                assert set(paths["/api/entries"]) == {"get"}
+                assert set(paths["/api/entries"]) == {"get", "post"}
                 listing = paths["/api/entries"]["get"]
                 assert listing["tags"] == ["entries"]
                 assert {param["name"] for param in listing["parameters"]} == {
@@ -430,13 +436,13 @@ def test_html_route_catches_dependency_entry_and_exit_errors() -> None:
     asyncio.run(scenario())
 
 
-def test_write_schema_defaults_and_invalid_configuration(tmp_path: Path) -> None:
+def test_schema_defaults_and_invalid_configuration(tmp_path: Path) -> None:
     class WriteInput(BaseModel):
         name: str = "default-name"
         amount: int = Field(1, ge=1)
 
     class Configured(Entries):
-        write_schema = WriteInput
+        schema = WriteInput
 
         def get_writable_fields(
             self, action: str, obj: Entry | None, actor: Any

@@ -4,8 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
-from types import MappingProxyType
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -83,6 +82,7 @@ Title = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 
 class PostWrite(ApiRequest):
+    id: int
     title_text: Title = Field(alias="titleText")
     summary_text: str | None = None
     category_id: int | None = Field(default=None, alias="categoryId")
@@ -90,7 +90,7 @@ class PostWrite(ApiRequest):
 
 class PostResource(ModelResource[Post]):
     model = Post
-    write_schema = PostWrite
+    schema = PostWrite
 
     def get_queryset(self) -> sa.Select[tuple[Post]]:
         return super().get_queryset().where(Post.owner_id == self.principal.id)
@@ -101,23 +101,16 @@ class PostResource(ModelResource[Post]):
 
 class Posts(ModelApi[Post]):
     resource = PostResource
-    prefix = "/posts"
     search_fields: Sequence[str] = ["title_text"]
     ordering_fields: Sequence[str] = ["title_text"]
 
 
 class Albums(ModelApi[Album]):
     resource = resource_for(Album)
-    actions: list[Literal["retrieve"]] = ["retrieve"]
-    permissions = MappingProxyType({"retrieve": ("tests.view_album", "tests.view_post")})
 
 
 class AlbumsWithRelationship(ModelApi[AlbumWithRelationship]):
     resource = resource_for(AlbumWithRelationship)
-    actions: list[Literal["retrieve"]] = ["retrieve"]
-    permissions = MappingProxyType(
-        {"retrieve": ("tests.view_albumwithrelationship", "tests.view_post")}
-    )
 
 
 def principal(request: Request) -> Principal:
@@ -164,7 +157,7 @@ async def application(
 
 def test_crud_permissions_visibility_and_wire_contract(tmp_path: Path) -> None:
     async def scenario() -> None:
-        async with application(tmp_path, Posts.as_router()) as (runtime, client):
+        async with application(tmp_path, Posts.as_router("/posts")) as (runtime, client):
             for headers, expected in [
                 ({}, 401),
                 ({"x-test-user": "inactive"}, 401),
@@ -323,7 +316,7 @@ def test_album_api_response_uses_columns_with_or_without_relationship(tmp_path: 
 
 def test_list_scope_search_sort_and_pagination(tmp_path: Path) -> None:
     async def scenario() -> None:
-        async with application(tmp_path, Posts.as_router()) as (_, client):
+        async with application(tmp_path, Posts.as_router("/posts")) as (_, client):
             for name, headers in [("A%", EDITOR), ("B%", EDITOR), ("C", EDITOR), ("D%", OTHER)]:
                 result = await client.post(POSTS, headers=headers, json={"titleText": name})
                 assert result.status_code == 201, result.text
@@ -376,13 +369,14 @@ def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
             return super().get_queryset().where(Post.id >= 2).order_by(Post.id).limit(2)
 
         async def check_permission(self, action: str, obj: Post | None = None) -> None:
-            if action == "list" and self.principal.id == 2:
+            if action == "list" and (
+                self.principal.id == 2 or not self.principal.has_perm("tests.add_record")
+            ):
                 raise PermissionDenied("Listing is unavailable.")
             await super().check_permission(action, obj)
 
     class ScopedPosts(Posts):
         resource = Resource
-        permissions = MappingProxyType({"list": ("tests.view_post", "tests.add_record")})
 
     class JoinedResource(PostResource):
         def get_queryset(self) -> sa.Select[tuple[Post]]:
@@ -393,12 +387,11 @@ def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
 
     class JoinedPosts(Posts):
         resource = JoinedResource
-        prefix = "/joined-posts"
 
     async def scenario() -> None:
         router = APIRouter()
-        router.include_router(ScopedPosts.as_router())
-        router.include_router(JoinedPosts.as_router())
+        router.include_router(ScopedPosts.as_router("/posts"))
+        router.include_router(JoinedPosts.as_router("/joined-posts"))
         async with application(tmp_path, router) as (runtime, client):
             async with runtime.session_factory.begin() as session:
                 session.add_all(
@@ -480,7 +473,7 @@ def test_overrides_keep_scoped_lookup_and_rollback(tmp_path: Path) -> None:
         resource = FailingResource
 
     async def scenario() -> None:
-        async with application(tmp_path, FailingPosts.as_router()) as (_, client):
+        async with application(tmp_path, FailingPosts.as_router("/posts")) as (_, client):
             for name, expected in [
                 ("handler failure", 500),
                 ("commit failure", 409),
@@ -512,16 +505,14 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
         title_text: str
 
     class Records(ModelApi[Record]):
-        resource = resource_for(Record, write_schema=RecordWrite)
-        prefix = "/records"
-        actions = ["create", "retrieve"]
-        permissions = MappingProxyType({"create": ("tests.add_record", "tests.add_post")})
+        resource = resource_for(Record)
+        create_schema = RecordWrite
         read_schema = RecordRead
 
     def records_router() -> APIRouter:
         router = APIRouter()
 
-        @router.get("/records")
+        @router.get("/records/public")
         async def public() -> dict[str, bool]:
             return {"public": True}
 
@@ -531,13 +522,13 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
         ) -> dict[str, bool]:
             return {"allowed": True}
 
-        router.include_router(Records.as_router())
+        router.include_router(Records.as_router("/records"))
         return router
 
     async def scenario() -> None:
         async with application(tmp_path, records_router()) as (runtime, client):
             path = "/api/records"
-            assert (await client.get(path)).json() == {"public": True}
+            assert (await client.get(path + "/public")).json() == {"public": True}
             assert (await client.get(path + "/stats")).status_code == 401
             assert (await client.get(path + "/stats", headers=VIEWER)).json() == {"allowed": True}
             created = await client.post(path, headers=EDITOR, json={"titleText": "UUID"})
@@ -548,9 +539,9 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
                 await client.get(f"{path}/{key}", headers={"x-test-user": "member"})
             ).status_code == 403
             assert (await client.get(f"{path}/{key}", headers=EDITOR)).json() == created.json()
-            assert (await client.delete(f"{path}/{key}", headers=EDITOR)).status_code == 405
+            assert (await client.delete(f"{path}/{key}", headers=EDITOR)).status_code == 403
             operations = runtime.app.openapi()["paths"][path + "/{id}"]
-            assert list(operations) == ["get"]
+            assert set(operations) == {"get", "put", "patch", "delete"}
             assert operations["get"]["parameters"][0]["schema"]["format"] == "uuid"
 
     asyncio.run(scenario())
@@ -561,14 +552,14 @@ def test_rejects_bad_schema_and_duplicate_routes() -> None:
         resource_for(Post, fields=["owner_id"])()
     with pytest.raises(ImproperlyConfigured):
         resource_for(
-            Post, write_schema=type("BadWrite", (ApiRequest,), {"__annotations__": {"id": int}})
+            Post, schema=type("BadSchema", (ApiRequest,), {"__annotations__": {"owner_id": int}})
         )()
 
     app = FastAPI()
     runtime = _Runtime(
         app, settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
     )
-    app.include_router(Posts.as_router(), prefix="/api")
+    app.include_router(Posts.as_router("/posts"), prefix="/api")
     app.add_api_route(POSTS + "/{other_id}", lambda: None, methods=["GET"])
     with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
         runtime.check()
@@ -577,7 +568,7 @@ def test_rejects_bad_schema_and_duplicate_routes() -> None:
     group_runtime = _Runtime(
         grouped, settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
     )
-    grouped.include_router(Posts.as_router(), prefix="/api")
+    grouped.include_router(Posts.as_router("/posts"), prefix="/api")
     grouped.add_api_route(POSTS + ":groups", lambda: None, methods=["GET"])
     with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
         group_runtime.check()

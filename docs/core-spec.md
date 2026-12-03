@@ -28,7 +28,7 @@ control with `field_options`. Await `is_valid()` before reading `cleaned_data`.
 Use `UploadFile` for multipart upload fields and `FileField(max_size=...)` to
 enforce a byte limit.
 
-A Resource supplies `write_schema` for model editing and owns the write
+A Resource supplies `schema` for model reads and editing and owns the write
 transaction. HTML create/update views and REST create/patch send input to the
 same Resource validation. Patch preserves all omitted fields.
 

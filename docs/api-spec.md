@@ -4,15 +4,16 @@
 resource through Obox or include a subclass's router with
 `ProductApi.as_router("/v0/product")`.
 
-The collection supports GET and POST. `/{id}` supports GET, PATCH and DELETE.
+The collection supports GET and POST. `/{id}` supports GET, PUT, PATCH and DELETE.
 The list route accepts `q`, `ordering`, and JSON `filter` on allowed fields.
 `GET /{prefix}:groups` accepts `group` and uses the same scope and filters.
 Both collection routes support `limit`, `offset` and `includeTotal`.
 See the [query reference](reference/api.md#collection-parameters-and-response).
 
-JSON request and response fields use camelCase. Declare a shared `write_schema`
-on the Resource. PATCH validates submitted fields against the current record
-and persists only the submitted fields.
+JSON request and response fields use camelCase by default. Declare a shared
+`ModelResource.schema` to choose readable fields and validate writes. PATCH
+validates submitted fields against the current record and persists only the
+submitted fields.
 
 Model operations require the corresponding model permission by default. Errors use
 `application/problem+json`, with field validation reported as 422 and database
@@ -22,8 +23,9 @@ conflicts as 409.
 
 | Task | Declaration |
 | --- | --- |
-| Choose CRUD endpoints and permissions | `ModelApi.actions` and `permissions` |
-| Add a named API operation | `@route` on a `ModelApi` method |
+| Override a REST schema | `ModelApi.read_schema`, `create_schema`, or `update_schema` |
+| Define a different set of endpoints or permissions | Native FastAPI routes with `api_context` |
+| Add a named API operation | `@action` on a `ModelApi` method |
 | Add behavior shared by REST and HTML writes | `ModelResource.perform_create`, `perform_update` or `perform_destroy` |
 | Reuse a business operation across routes, jobs and commands | `ModelResource.service_class` |
 

@@ -45,6 +45,21 @@ HTML and REST routes. `ModelView` customizes the HTML adapter and `ModelApi`
 customizes the REST adapter. `ModelResource` configures both adapters' data
 access. Give each declaration a distinct resource name within its app.
 
+For standard CRUD, register the `ModelResource` directly. Its optional Pydantic
+`schema` declares the fields exposed for reads and supplies validation for
+creates and updates. Include generated fields such as `id` in the schema if
+clients need to read them. The mapped model and the resource's `readonly_fields`
+and write policy still determine which fields may be written.
+
+`ModelApi` declares `resource`, optional `name`, and optional `read_schema`,
+`create_schema`, and `update_schema`. The generated CRUD routes use their default
+permissions. A read schema can narrow the resource's output. Request schemas
+can narrow and further validate writable fields, with `update_schema` applying
+to both PUT and PATCH. PATCH validates against the current record and persists
+only submitted fields. Declare extra routes with
+`@action("POST", "/sync", permission="polls.question.sync")`. Use native
+FastAPI routes when the set of routes or CRUD permissions needs to differ.
+
 The name comes from the declared adapter's `name`, then its resource's `name`,
 then the model's logical name. A model defaults to the class name in `snake_case`.
 Set `__obox_name__ = "question"` directly on the model class to set its logical

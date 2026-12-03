@@ -37,6 +37,7 @@ class AlbumResource(ModelResource[Album]):
 
 
 class ItemInput(BaseModel):
+    id: int
     name: Annotated[str, Field(min_length=2)]
     price: Decimal
     quantity: Annotated[int, Field(ge=1)] = 1
@@ -55,7 +56,7 @@ class ItemInput(BaseModel):
 
 class Items(ModelResource[Item]):
     model = Item
-    write_schema = ItemInput
+    schema = ItemInput
     ordering = ["-name"]
 
     def get_queryset(self) -> sa.Select[tuple[Item]]:
@@ -287,7 +288,6 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
 def test_app_registration_custom_views_and_direct_adapters() -> None:
     class ItemApi(ModelApi[Item]):
         resource = Items
-        actions = ["list", "retrieve"]
 
     class ItemDetail(DetailView):
         resource = Items
@@ -327,7 +327,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
             app.include_router(nested)
             schema = app.openapi()["paths"]
             assert set(schema["/v0/tests/inventory"]) == {"get", "post"}
-            assert set(schema["/custom/items"]) == {"get"}
+            assert set(schema["/custom/items"]) == {"get", "post"}
             assert "/v0/inventory" not in schema
             async with (
                 app.router.lifespan_context(app),

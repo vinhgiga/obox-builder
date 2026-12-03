@@ -37,7 +37,7 @@ Invalid forms render with status `422`.
 
 ## Model editing
 
-`CreateView` and `UpdateView` use their Resource's `write_schema` and writable
+`CreateView` and `UpdateView` use their Resource's `schema` and writable
 fields. Supply a `form_class` to customize controls and `fieldsets` to arrange
 the fields in the default template. Put business logic in the Resource or its
 service. The view redisplays errors with status 422 and redirects with 303 on

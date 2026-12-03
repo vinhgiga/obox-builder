@@ -13,7 +13,7 @@ registration signatures.
 | `from obox.routes import Route` | HTML route declarations that bind views and permissions |
 | `from obox.components import Component` | Reusable component declarations |
 | `from obox.views.generic import ModelView, GridView, ListView, ViewConfig, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
-| `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, route, api_context` | Native FastAPI REST adapter, authorization and schemas |
+| `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, action, api_context` | Native FastAPI REST adapter, authorization and schemas |
 | `from obox import forms` | Typed HTML forms and field controls |
 | `from obox.db import atomic` | Async transaction boundary |
 
@@ -23,7 +23,7 @@ registration methods publish HTML and REST routes. The registered name comes
 from the adapter's `name`, the resource's `name`, or the model's
 `__obox_name__`. The default is the model class name in `snake_case`.
 
-`ModelResource` accepts a mapped `model`, optional Pydantic `write_schema`,
+`ModelResource` accepts a mapped `model`, optional shared Pydantic `schema`,
 `fields`, `readonly_fields`, `ordering`, `page_size`, `lookup_field` and
 `load_options`. Set `search_fields`, `ordering_fields`, `filter_fields` or
 `group_fields` to constrain collection queries on both adapters. Override
@@ -36,9 +36,9 @@ write policy. `prepare_write()` can supply trusted values after validation.
 `GridView` accepts `fields`, `page_size`, and `view`. Use `template_name` for
 a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldsets`.
 
-`ModelApi` accepts `resource`, `prefix`, `actions`, `permissions`,
-`dependencies`, `default_limit` and `max_limit`. Call
-`ProductApi.as_router("/v0/product")` to mount a custom adapter.
+`ModelApi` accepts `resource`, `name`, `read_schema`, `create_schema` and
+`update_schema`. Add endpoints with `@action`. Call
+`ProductApi.as_router("/v0/product")` to mount a custom adapter at an explicit prefix.
 
 `AppConfig.routes` accepts `Route` declarations that bind paths to `TemplateView` subclasses. Set the view's
 `template_name`, `title`, and `component_names` on the class. Routes may set

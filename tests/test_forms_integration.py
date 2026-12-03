@@ -48,7 +48,11 @@ class ItemInput(BaseModel):
         return value.strip().lower()
 
 
-ItemResource = resource_for(Item, write_schema=ItemInput)
+class ItemSchema(ItemInput):
+    id: int
+
+
+ItemResource = resource_for(Item, schema=ItemSchema)
 
 
 class ItemForm(forms.Form[ItemInput]):

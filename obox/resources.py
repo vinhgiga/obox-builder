@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, ParamSpec, TypeVar, cas
 from uuid import UUID
 
 import sqlalchemy as sa
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, create_model
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, Mapper, selectinload, undefer
@@ -45,7 +45,8 @@ class ModelResource(Generic[ModelT]):
 
     name: str | None = None
     model: type[ModelT]
-    write_schema: type[BaseModel] | None = None
+    schema: type[BaseModel] | None = None
+    _request_schema: type[BaseModel] | None = None
     load_options: Sequence[Any] = ()
     page_size: int | None = None
     lookup_field: str | None = None
@@ -78,13 +79,22 @@ class ModelResource(Generic[ModelT]):
         if self.page_size is not None and (type(self.page_size) is not int or self.page_size < 1):
             raise ImproperlyConfigured("Choose a positive page size.")
         exposed = {name: field for name, field in self.specs.items() if field.exposed}
-        self.readable = (
-            normalize(self.fields, self.model, exposed)
-            if self.fields is not None
-            else tuple(
+        definition = self.schema
+        if definition is not None and (
+            not isinstance(definition, type) or not issubclass(definition, BaseModel)
+        ):
+            raise ImproperlyConfigured("ModelResource.schema must be a Pydantic model.")
+        if hasattr(self, "write_schema"):
+            raise ImproperlyConfigured("Use ModelResource.schema in place of write_schema.")
+        fields = normalize(self.fields, self.model, exposed) if self.fields is not None else exposed
+        if definition is not None:
+            self.readable = normalize(definition.model_fields, self.model, dict.fromkeys(fields))
+        elif self.fields is not None:
+            self.readable = tuple(fields)
+        else:
+            self.readable = tuple(
                 name for name, spec in exposed.items() if not isinstance(spec.column.type, sa.JSON)
             )
-        )
         readable = {name: self.specs[name] for name in self.readable}
         self.query_fields = {
             operation: collection_fields(self.model, readable, configured, operation)
@@ -99,17 +109,22 @@ class ModelResource(Generic[ModelT]):
         self.writable = tuple(
             name for name in self.readable if not self.specs[name].readonly and name not in readonly
         )
-        definition = self.write_schema
-        if definition is not None:
-            if not isinstance(definition, type) or not issubclass(definition, BaseModel):
-                raise ImproperlyConfigured("ModelResource.write_schema must be a Pydantic model.")
-            normalize(definition.model_fields, self.model, dict.fromkeys(self.writable))
-        self.input_schema = definition or schema(
-            f"{self.model.__name__}Write", self.specs, self.writable
-        )
-        self.writable = tuple(
-            name for name in self.writable if name in self.input_schema.model_fields
-        )
+        if definition is None:
+            self.input_schema = schema(f"{self.model.__name__}Write", self.specs, self.writable)
+        else:
+            optional: dict[str, Any] = {
+                name: (
+                    field_info.rebuild_annotation(),
+                    Field(default=None, validate_default=False),
+                )
+                for name, field_info in definition.model_fields.items()
+                if name not in self.writable and field_info.is_required()
+            }
+            self.input_schema = (
+                create_model(f"{definition.__name__}Write", __base__=definition, **optional)
+                if optional
+                else definition
+            )
         if (
             isinstance(self.ordering, str)
             or not isinstance(self.ordering, Sequence)
@@ -436,7 +451,18 @@ class ModelResource(Generic[ModelT]):
         denied = values.keys() - allowed
         if denied:
             raise PermissionDenied(f"Fields cannot be written: {', '.join(sorted(denied))}.")
-        definition = self.input_schema
+        if self._request_schema is not None:
+            requested = self._request_schema.model_fields.keys()
+            parsed = await self._parse_input(self._request_schema, values, obj)
+            request_fields = values.keys() if obj is not None else allowed & requested
+            values = {name: getattr(parsed, name) for name in request_fields}
+        parsed = await self._parse_input(self.input_schema, values, obj)
+        names = allowed if obj is None and self.schema is not None else values.keys()
+        return {name: getattr(parsed, name) for name in names}
+
+    async def _parse_input(
+        self, definition: type[BaseModel], values: dict[str, Any], obj: ModelT | None
+    ) -> BaseModel:
         complete = dict(values)
         if obj is not None:
             missing = definition.model_fields.keys() - values.keys()
@@ -446,20 +472,19 @@ class ModelResource(Generic[ModelT]):
                 if (
                     isinstance(value, datetime)
                     and value.tzinfo is None
-                    and self.write_schema is None
+                    and definition is self.input_schema
+                    and self.schema is None
                 ):
                     value = value.replace(tzinfo=UTC)
                 complete[name] = value
         try:
-            parsed = definition.model_validate(complete, by_name=True, by_alias=False)
+            return definition.model_validate(complete, by_name=True, by_alias=False)
         except ValidationError as exc:
             errors: dict[str, list[str]] = {}
             for error in exc.errors(include_input=False, include_url=False, include_context=False):
                 name = ".".join(str(part) for part in error["loc"]) or "__all__"
                 errors.setdefault(name, []).append(error["msg"])
             raise BuilderValidationError(errors) from exc
-        names = allowed if obj is None and self.write_schema is not None else values
-        return {name: getattr(parsed, name) for name in names}
 
     async def _persist(
         self,
