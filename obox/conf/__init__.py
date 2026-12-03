@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from obox.conf import global_settings
+from obox.conf.base import BaseSettings
 from obox.core.exceptions import ImproperlyConfigured
 
 
@@ -56,3 +57,5 @@ class LazySettings:
 
 
 settings = LazySettings()
+
+__all__ = ["BaseSettings", "LazySettings", "settings"]
