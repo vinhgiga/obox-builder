@@ -128,7 +128,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
 
     class ItemApi(ModelApi):
         name = "item"
-        apis = [ItemsResource.as_api()]
+        resource = ItemsResource
 
     async def scenario() -> None:
         async with configured():
@@ -325,7 +325,7 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
 
     class ItemApi(ModelApi):
         name = "inventory"
-        apis = [VisibleItems.as_api()]
+        resource = VisibleItems
 
     async def scenario() -> None:
         async with configured():

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from jinja2 import ChoiceLoader, FileSystemLoader
 from obox import ModelResource
-from obox.api import BaseApi
+from obox.api import ModelApi
 from obox.core.exceptions import (
     BuilderValidationError,
     ImproperlyConfigured,
@@ -134,7 +134,7 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
     async def principal(request: Request) -> Principal:
         return Principal(id=1, is_authenticated=True, is_superuser=True)
 
-    class DirectoryAPI(BaseApi[Entry]):
+    class DirectoryAPI(ModelApi):
         resource = Directory
 
     async def scenario() -> None:
@@ -331,7 +331,7 @@ def test_adapters_share_resource_rules_and_transaction_boundary(
         success_url = "/done"
         csrf_protect = False
 
-    class EntryApi(BaseApi[Entry]):
+    class EntryApi(ModelApi):
         resource = Entries
 
     async def scenario() -> None:

@@ -46,18 +46,12 @@ class _ResourceView:
     resource: type[ModelResource[Any]]
 
 
-@dataclass(frozen=True)
-class _ResourceApi:
-    resource: type[ModelResource[Any]]
-
-
 class ModelResource(Generic[ModelT]):
     """Declare fields, visibility and write rules once for both adapters."""
 
     name: str | None = None
     model: type[ModelT]
     schema: type[BaseModel] | None = None
-    _request_schema: type[BaseModel] | None = None
     load_options: Sequence[Any] = ()
     retrieve_load_options: Sequence[Any] = ()
     page_size: int | None = None
@@ -74,11 +68,6 @@ class ModelResource(Generic[ModelT]):
     def as_view(cls) -> _ResourceView:
         """Declare the default HTML views for this resource."""
         return _ResourceView(cls)
-
-    @classmethod
-    def as_api(cls) -> _ResourceApi:
-        """Declare the default REST endpoints for this resource."""
-        return _ResourceApi(cls)
 
     def __init__(
         self,
@@ -475,34 +464,22 @@ class ModelResource(Generic[ModelT]):
         denied = values.keys() - allowed
         if denied:
             raise PermissionDenied(f"Fields cannot be written: {', '.join(sorted(denied))}.")
-        if self._request_schema is not None:
-            requested = self._request_schema.model_fields.keys()
-            parsed = await self._parse_input(self._request_schema, values, obj)
-            request_fields = values.keys() if obj is not None else allowed & requested
-            values = {name: getattr(parsed, name) for name in request_fields}
-        parsed = await self._parse_input(self.input_schema, values, obj)
+        parsed = await self._parse_input(values, obj)
         names = allowed if obj is None and self.schema is not None else values.keys()
         return {name: getattr(parsed, name) for name in names}
 
-    async def _parse_input(
-        self, definition: type[BaseModel], values: dict[str, Any], obj: ModelT | None
-    ) -> BaseModel:
+    async def _parse_input(self, values: dict[str, Any], obj: ModelT | None) -> BaseModel:
         complete = dict(values)
         if obj is not None:
-            missing = definition.model_fields.keys() - values.keys()
+            missing = self.input_schema.model_fields.keys() - values.keys()
             await self.ensure_loaded(obj, tuple(missing))
             for name in missing:
                 value = self.specs[name].serialize(getattr(obj, name))
-                if (
-                    isinstance(value, datetime)
-                    and value.tzinfo is None
-                    and definition is self.input_schema
-                    and self.schema is None
-                ):
+                if isinstance(value, datetime) and value.tzinfo is None and self.schema is None:
                     value = value.replace(tzinfo=UTC)
                 complete[name] = value
         try:
-            return definition.model_validate(complete, by_name=True, by_alias=False)
+            return self.input_schema.model_validate(complete, by_name=True, by_alias=False)
         except ValidationError as exc:
             errors: dict[str, list[str]] = {}
             for error in exc.errors(include_input=False, include_url=False, include_context=False):

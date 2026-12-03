@@ -114,7 +114,7 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
 
     class StockApi(ModelApi):
         name = "stock_items"
-        apis = [Items.as_api()]
+        resource = Items
 
     router = APIRouter()
 

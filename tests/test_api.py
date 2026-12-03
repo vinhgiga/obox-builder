@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,7 +12,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request
 from obox import ModelResource
-from obox.api import BaseApi
+from obox.api import ModelApi
 from obox.core.exceptions import ImproperlyConfigured, PermissionDenied
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
@@ -99,17 +99,15 @@ class PostResource(ModelResource[Post]):
         return {**values, "owner_id": self.principal.id} if obj is None else values
 
 
-class Posts(BaseApi[Post]):
+class Posts(ModelApi):
     resource = PostResource
-    search_fields: Sequence[str] = ["title_text"]
-    ordering_fields: Sequence[str] = ["title_text"]
 
 
-class Albums(BaseApi[Album]):
+class Albums(ModelApi):
     resource = resource_for(Album)
 
 
-class AlbumsWithRelationship(BaseApi[AlbumWithRelationship]):
+class AlbumsWithRelationship(ModelApi):
     resource = resource_for(AlbumWithRelationship)
 
 
@@ -375,7 +373,7 @@ def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
                 raise PermissionDenied("Listing is unavailable.")
             await super().check_permission(action, obj)
 
-    class ScopedPosts(Posts):
+    class ScopedPosts(ModelApi):
         resource = Resource
 
     class JoinedResource(PostResource):
@@ -385,7 +383,7 @@ def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
             ).subquery()
             return super().get_queryset().join(repeated, repeated.c.post_id == Post.id)
 
-    class JoinedPosts(Posts):
+    class JoinedPosts(ModelApi):
         resource = JoinedResource
 
     async def scenario() -> None:
@@ -469,7 +467,7 @@ def test_overrides_keep_scoped_lookup_and_rollback(tmp_path: Path) -> None:
 
             return row
 
-    class FailingPosts(Posts):
+    class FailingPosts(ModelApi):
         resource = FailingResource
 
     async def scenario() -> None:
@@ -501,13 +499,8 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
         record_key: UUID
         title_text: str
 
-    class RecordWrite(ApiRequest):
-        title_text: str
-
-    class Records(BaseApi[Record]):
-        resource = resource_for(Record)
-        create_schema = RecordWrite
-        read_schema = RecordRead
+    class Records(ModelApi):
+        resource = resource_for(Record, schema=RecordRead)
 
     def records_router() -> APIRouter:
         router = APIRouter()

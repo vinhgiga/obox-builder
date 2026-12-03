@@ -431,7 +431,7 @@ class ChinookConfig(AppConfig):
             type(
                 f"{model.__name__}Api",
                 (ModelApi,),
-                {"name": alias(model), "apis": [resource.as_api()]},
+                {"name": alias(model), "resource": resource},
             )
             for model, resource in RESOURCES.items()
         ],

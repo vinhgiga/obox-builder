@@ -1152,7 +1152,7 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
 
         class GenreApi(ModelApi):
             name = "genre"
-            apis = [Genres.as_api()]
+            resource = Genres
 
         def make_app(*targets: type[Any]) -> FastAPI:
             service = build_runtime(

@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request
 from obox import ModelResource, Obox, permission_required
-from obox.api import BaseApi, ModelApi
+from obox.api import ModelApi
 from obox.apps import AppConfig
 from obox.conf import settings
 from obox.contrib import admin
@@ -186,10 +186,16 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
                     await client.delete(delete_path, headers={**auth, "x-test-user": "scoped"})
                 ).status_code == 403
 
-                for name in ("private", "zeta"):
-                    assert (
-                        await client.post(api_path, headers=auth, json={"name": name, "price": "2"})
-                    ).status_code == 201
+                assert (
+                    await client.post(
+                        api_path, headers=auth, json={"name": "private", "price": "2"}
+                    )
+                ).status_code == 404
+                async with default_session_factory().begin() as session:
+                    session.add(Item(id=2, name="private", price=Decimal("2")))
+                assert (
+                    await client.post(api_path, headers=auth, json={"name": "zeta", "price": "2"})
+                ).status_code == 201
                 listing = (await client.get(api_path, params={"includeTotal": "true"})).json()
                 assert listing["total"] == 2
                 assert [item["name"] for item in listing["items"]] == ["zeta", "alpha"]
@@ -286,7 +292,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
 
 
 def test_app_registration_custom_views_and_direct_adapters() -> None:
-    class ItemApi(BaseApi[Item]):
+    class ItemApi(ModelApi):
         resource = Items
 
     class ItemDetail(DetailView):
@@ -308,7 +314,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
 
     class InventoryApi(ModelApi):
         name = "inventory"
-        apis = [Items.as_api()]
+        resource = Items
 
     class Inventory(AppConfig):
         name = "tests"

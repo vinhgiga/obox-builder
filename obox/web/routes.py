@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute, iter_route_contexts
+from pydantic import AliasChoices, AliasPath
 from pydantic.alias_generators import to_camel
 from starlette._utils import get_route_path
 from starlette.datastructures import MutableHeaders
@@ -220,7 +221,14 @@ async def api_problem(request: Request, exc: Exception) -> Response:
         for name, messages in exc.errors.items():
             location = name.split(".") if name != "__all__" else []
             if record_write and location:
-                location[0] = to_camel(location[0])
+                field = getattr(request.state, "record_fields", {}).get(location[0])
+                alias = getattr(field, "validation_alias", None)
+                if isinstance(alias, AliasChoices):
+                    alias = alias.choices[0]
+                if isinstance(alias, AliasPath):
+                    location[:1] = [str(part) for part in alias.path]
+                else:
+                    location[0] = alias or to_camel(location[0])
             pointer = _pointer(location)
             errors.extend(
                 FieldError(
@@ -319,6 +327,9 @@ class ApiRoute(MethodRoute):
         request.state.record_write = self.record_contract and (
             request.method in {"POST", "PUT", "PATCH", "DELETE"} and not request.state.query_body
         )
+        if request.state.record_write and self.body_field is not None:
+            body_type = self.body_field.field_info.annotation
+            request.state.record_fields = getattr(body_type, "model_fields", {})
         json_body = not self.binary_upload and (
             request.state.query_body or (request.state.record_write and self.body_field is not None)
         )

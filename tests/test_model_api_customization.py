@@ -12,14 +12,19 @@ import httpx
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from obox import ModelResource, Obox
-from obox.api import BaseApi, action
+from obox.api import ModelApi
+from obox.apps import AppConfig
+from obox.conf import settings
 from obox.core.exceptions import ImproperlyConfigured, NotFound, PermissionDenied
 from obox.core.principal import Principal
 from obox.db.engine import default_session_factory
 from obox.runtime.context import Context
+from obox.views.generic import CreateView, ModelView
 from obox.web.dependencies import PUBLIC, api_context
 from obox.web.identity import get_principal
 from obox.web.schemas import ApiRequest, ApiResponse
+from pydantic import Field
+from sqlalchemy import select
 
 from tests.test_forms_integration import Item, configured
 from tests.test_resources import Items
@@ -47,7 +52,7 @@ def test_crud_scopes_data_and_native_routes_set_custom_permissions() -> None:
     class PublicItems(Items):
         group_fields = ["quantity"]
 
-    class ItemApi(BaseApi[Item]):
+    class ItemApi(ModelApi):
         resource = PublicItems
 
     class ArchiveItems(Items):
@@ -192,32 +197,42 @@ def test_native_router_uses_fastapi_validation_and_obox_policy() -> None:
     asyncio.run(scenario())
 
 
-def test_model_actions_use_fastapi_types_and_model_policies() -> None:
+def test_model_api_groups_native_actions_and_generated_routes() -> None:
     def require_feature(request: Request) -> None:
         if request.headers.get("x-test-feature") != "enabled":
             raise PermissionDenied("Feature disabled.")
 
-    class ParentApi(BaseApi[Item]):
-        @action("GET", "/sync", permission=PUBLIC)
-        def sync(self, ctx: Context) -> dict[str, bool]:
-            return {"authenticated": ctx.principal.is_authenticated}
+    actions = APIRouter()
 
-        @action("GET", "/removed", permission=PUBLIC)
-        def removed(self) -> None:
-            pass
+    @actions.get("/sync")
+    async def status(
+        ctx: Annotated[Context, Depends(api_context(permission=PUBLIC))],
+    ) -> dict[str, bool]:
+        return {"authenticated": ctx.principal.is_authenticated}
 
-    class ItemApi(ParentApi):
+    @actions.post("/sync", status_code=202, name="run-sync")
+    async def enqueue(
+        data: SyncInput,
+        ctx: Annotated[Context, Depends(api_context(permission=(SYNC, RUN_SYNC), csrf=True))],
+        factor: Annotated[int, Query(ge=1)],
+    ) -> SyncResult:
+        if data.count < 0:
+            raise NotFound("Unavailable.")
+        assert ctx.source == "api"
+        return SyncResult(total=data.count * factor)
+
+    @actions.patch("/{id}", status_code=202, name="custom-update")
+    async def update(
+        id: int,
+        data: SyncInput,
+        ctx: Annotated[Context, Depends(api_context(permission="admin.item.patch", csrf=True))],
+    ) -> SyncResult:
+        return SyncResult(total=id * data.count)
+
+    class ItemApi(ModelApi):
         resource = Items
-        removed = None  # type: ignore[assignment]
-
-        @action("POST", "/sync", permission=(SYNC, RUN_SYNC), status_code=202, name="run-sync")
-        async def enqueue(
-            self, data: SyncInput, ctx: Context, factor: Annotated[int, Query(ge=1)]
-        ) -> SyncResult:
-            if data.count < 0:
-                raise NotFound("Unavailable.")
-            assert ctx.source == "api"
-            return SyncResult(total=data.count * factor)
+        operations = ["retrieve"]
+        router = actions
 
     async def scenario() -> None:
         async with configured():
@@ -225,7 +240,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
             obox = Obox(app)
             app.dependency_overrides[get_principal] = resolve
             app.include_router(
-                ItemApi().build_resource_router(ITEMS, Items(), permission_prefix="admin.item"),
+                ItemApi.as_router(ITEMS, permission_prefix="admin.item"),
                 dependencies=[Depends(require_feature)],
             )
             path = ITEMS + "/sync"
@@ -238,7 +253,6 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
                 assert (await client.get(path)).status_code == 403
                 client.headers["x-test-feature"] = "enabled"
                 assert (await client.get(path)).json() == {"authenticated": False}
-                assert (await client.head(path)).content == b""
                 assert (await client.get(path, headers={"x-test-permissions": SYNC})).json() == {
                     "authenticated": True
                 }
@@ -256,7 +270,6 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
                 )
                 assert response.status_code == 202
                 assert response.json() == {"total": 6}
-                assert response.headers["cache-control"] == "private, no-store"
                 assert (
                     await client.post(path, json={"count": 2}, params={"factor": 0}, headers=both)
                 ).status_code == 422
@@ -278,11 +291,18 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
                 assert {SYNC, RUN_SYNC} <= obox._runtime.permissions.keys()
                 assert app.url_path_for("run-sync") == path
                 assert app.url_path_for(f"obox:api:{ITEMS}:retrieve", id=100) == f"{ITEMS}/100"
+                client.cookies.clear()
+                updated = await client.patch(
+                    f"{ITEMS}/3",
+                    json={"count": 2},
+                    headers={"x-test-permissions": "admin.item.patch"},
+                )
+                assert updated.status_code == 202
+                assert updated.json() == {"total": 6}
                 paths = app.openapi()["paths"]
-                assert ITEMS + "/removed" not in paths
+                assert set(paths[f"{ITEMS}/{{id}}"]) == {"get", "patch"}
                 operation = paths[path]["post"]
                 assert operation["tags"] == ["item"]
-                assert "404" in operation["responses"]
                 assert [parameter["name"] for parameter in operation["parameters"]] == ["factor"]
                 assert operation["requestBody"]["content"]["application/json"]["schema"][
                     "$ref"
@@ -292,7 +312,7 @@ def test_model_actions_use_fastapi_types_and_model_policies() -> None:
 
 
 def test_router_builds_use_their_own_resource() -> None:
-    class ItemApi(BaseApi[Item]):
+    class ItemApi(ModelApi):
         resource = Items
 
     class CompactItems(ModelResource[Item]):
@@ -304,15 +324,16 @@ def test_router_builds_use_their_own_resource() -> None:
         ) -> dict[str, Any]:
             return {**values, "price": Decimal("2")} if obj is None else values
 
+    class CompactApi(ModelApi):
+        resource = CompactItems
+
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             Obox(app)
             app.dependency_overrides[get_principal] = resolve
-            api = ItemApi()
             app.include_router(ItemApi.as_router("/first"))
-            app.include_router(api.build_resource_router("/second", CompactItems()))
-            assert vars(api) == {}
+            app.include_router(CompactApi.as_router("/second"))
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -329,71 +350,188 @@ def test_router_builds_use_their_own_resource() -> None:
     asyncio.run(scenario())
 
 
-def test_crud_api_uses_its_create_schema_and_links_to_the_record() -> None:
-    class ItemCreate(ApiRequest):
-        name: str
+@pytest.mark.parametrize("review", [False, True])
+def test_create_only_api_and_form_do_not_expose_submissions(review: bool) -> None:
+    class SurveyAnswer(ApiRequest):
+        name: str = Field(validation_alias="answer", min_length=2)
         price: Decimal
 
-    class ItemApi(BaseApi[Item]):
-        resource = Items
-        create_schema = ItemCreate
+    class Intake(ModelResource[Item]):
+        model = Item
+        schema = SurveyAnswer
+
+    class Review(ModelResource[Item]):
+        model = Item
+        fields = ["id", "name"]
+
+    class SubmissionApi(ModelApi):
+        name = "submission"
+        resource = Intake
+        operations = ["create"]
+        return_record = False if review else None
+
+    class ReviewApi(ModelApi):
+        name = "submission"
+        resource = Review
+        operations = ["list", "retrieve"]
+
+    class Submit(CreateView[Item]):
+        resource = Intake
+        success_url = "/tests/thanks"
+
+    class SurveyViews(ModelView):
+        name = "submission"
+        views = [Submit]
+
+    class Surveys(AppConfig):
+        name = "tests"
+        routes = [SurveyViews, SubmissionApi, *([ReviewApi] if review else [])]
 
     async def scenario() -> None:
         async with configured():
-            app = FastAPI(openapi_url=None)
+            settings.INSTALLED_APPS = [Surveys("tests")]
+            app = FastAPI()
             Obox(app)
-            app.include_router(
-                ItemApi().build_resource_router(ITEMS, Items(), permission_prefix="admin.item")
-            )
             app.dependency_overrides[get_principal] = resolve
-            assert set(app.openapi()["paths"]) == {ITEMS, ITEMS + "/{id}", ITEMS + ":groups"}
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app),
-                base_url="http://test",
-                headers={"x-test-permissions": "admin.item.create"},
-            ) as client:
-                created = await client.post(ITEMS, json={"name": "only", "price": "2"})
-                assert created.status_code == 201
-                assert created.headers["Location"] == f"{ITEMS}/{created.json()['id']}"
+            path = "/v0/tests/submission"
+            form = "/tests/submission/new"
+            grant = {"x-test-permissions": "tests.submission.create"}
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                assert (
+                    await client.post(path, json={"answer": "one", "price": "2"})
+                ).status_code == 401
+                created = await client.post(
+                    path, headers=grant, json={"answer": "one", "price": "2"}
+                )
+                assert created.status_code == 204
+                assert created.content == b""
+                assert "Location" not in created.headers
+                assert (await client.get(path + "/1", headers=grant)).status_code == (
+                    403 if review else 404
+                )
+                invalid = await client.post(path, headers=grant, json={"answer": "x", "price": "2"})
+                assert invalid.status_code == 422
+                assert invalid.json()["errors"][0]["pointer"] == "#/answer"
+                assert (
+                    await client.post(
+                        path, headers=grant, json={"answer": "one", "price": "2", "quantity": 10}
+                    )
+                ).status_code == 422
+                paths = app.openapi()["paths"]
+                assert set(paths[path]) == ({"get", "post"} if review else {"post"})
+                assert path + ":groups" not in paths
+                assert "content" not in paths[path]["post"]["responses"]["204"]
+                if review:
+                    read = await client.get(
+                        path + "/1", headers={"x-test-permissions": "tests.submission.read"}
+                    )
+                    assert read.json() == {"id": 1, "name": "one"}
+                assert (await client.get(form, headers=grant)).status_code == 200
+                submitted = await client.post(
+                    form,
+                    headers=grant,
+                    data={
+                        "csrfmiddlewaretoken": client.cookies["csrftoken"],
+                        "name": "two",
+                        "price": "2",
+                    },
+                )
+                assert submitted.status_code == 303
+                assert submitted.headers["Location"] == "/tests/thanks"
+                assert (await client.get("/tests/submission", headers=grant)).status_code == 404
+                async with default_session_factory()() as session:
+                    names = await session.scalars(select(Item.name).order_by(Item.id))
+                    assert names.all() == ["one", "two"]
 
     asyncio.run(scenario())
 
 
-def test_model_api_router_validates_its_resource_and_prefix() -> None:
-    with pytest.raises(ImproperlyConfigured, match="ModelResource"):
-        BaseApi.as_router("/missing")
+def test_returning_writes_require_read_access_to_committed_record() -> None:
+    class ItemApi(ModelApi):
+        resource = Items
 
-    class ItemsApi(BaseApi[Item]):
+    async def scenario() -> None:
+        async with configured():
+            app = FastAPI()
+            Obox(app)
+            app.include_router(ItemApi.as_router(ITEMS, permission_prefix="admin.item"))
+            app.dependency_overrides[get_principal] = resolve
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                for name, grants, code in (
+                    ("only", "admin.item.create", 403),
+                    ("private", "admin.item.create admin.item.read", 404),
+                    ("visible", "admin.item.create admin.item.read", 201),
+                ):
+                    result = await client.post(
+                        ITEMS,
+                        json={"name": name, "price": "2"},
+                        headers={"x-test-permissions": grants},
+                    )
+                    assert result.status_code == code, result.text
+                assert result.headers["Location"] == f"{ITEMS}/{result.json()['id']}"
+                async with default_session_factory()() as session:
+                    assert (await session.scalars(select(Item.name))).all() == ["visible"]
+
+    asyncio.run(scenario())
+
+
+def test_model_api_router_validates_its_declarations_and_prefix() -> None:
+    with pytest.raises(ImproperlyConfigured, match=r"ModelApi\.resource"):
+        ModelApi.as_router("/missing")
+
+    class ItemsApi(ModelApi):
         resource = Items
 
     with pytest.raises(ImproperlyConfigured, match="absolute API prefix"):
         ItemsApi.as_router("items")
 
+    actions = APIRouter()
 
-def test_public_write_configuration_is_rejected() -> None:
-    with pytest.raises(ImproperlyConfigured, match="Removed BaseApi options: permissions"):
-        type("Unsafe", (BaseApi,), {"permissions": {"delete": PUBLIC}})
+    @actions.get("/{alias}")
+    def lookup(alias: int) -> int:
+        return alias
 
-
-def test_invalid_model_api_routes_and_error_policies_are_rejected() -> None:
-    with pytest.raises(ImproperlyConfigured, match=r"PUBLIC.*GET and HEAD"):
-        action("POST", "/unsafe", permission=PUBLIC)
-    with pytest.raises(ImproperlyConfigured, match="Invalid API route path"):
-        action("GET", "/{id:no_such_converter}", permission=PUBLIC)
-    with pytest.raises(
-        ImproperlyConfigured, match="Removed BaseApi options: error_status_overrides"
-    ):
-        type("Invalid", (BaseApi,), {"error_status_overrides": {NotFound: 200}})
-
-    class ConflictingApi(BaseApi[Item]):
+    class ConflictingApi(ModelApi):
         resource = Items
-
-        @action("GET", "/{alias}", permission=PUBLIC)
-        def lookup(self, alias: int) -> int:
-            return alias
+        router = actions
 
     with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
         ConflictingApi.as_router("/items")
+
+
+def test_registered_model_apis_cannot_share_an_operation() -> None:
+    class ItemsApi(ModelApi):
+        name = "item"
+        resource = Items
+        operations = ["list"]
+
+    class ConflictingApi(ItemsApi):
+        pass
+
+    class Inventory(AppConfig):
+        name = "tests"
+        routes = [ItemsApi, ConflictingApi]
+
+    async def scenario() -> None:
+        async with configured():
+            settings.INSTALLED_APPS = [Inventory("tests")]
+            app = FastAPI()
+            Obox(app)
+            with pytest.raises(ImproperlyConfigured, match="Duplicate API route: GET"):
+                async with app.router.lifespan_context(app):
+                    pytest.fail("Overlapping operations passed the route audit.")
+
+    asyncio.run(scenario())
 
 
 def test_native_public_policy_audit_rejects_writes() -> None:
@@ -414,23 +552,27 @@ def test_native_public_policy_audit_rejects_writes() -> None:
 
 
 @pytest.mark.parametrize("checker", ["mypy", "pyright"])
-def test_model_action_and_commit_callback_typing(tmp_path: Path, checker: str) -> None:
+def test_native_action_and_commit_callback_typing(tmp_path: Path, checker: str) -> None:
     source = tmp_path / "model_api_types.py"
     example = """
-from typing import assert_type
+from typing import Annotated, assert_type
+from fastapi import APIRouter, Depends
 from obox import ModelResource
-from obox.api import PUBLIC, Context, BaseApi, action
+from obox.api import PUBLIC, Context, api_context
 
-class Items(BaseApi[int]):
-    @action("GET", "/status", permission=PUBLIC)
-    async def status(self, ctx: Context, count: int) -> str:
-        return str(count)
+router = APIRouter()
+
+@router.get("/status")
+async def status(
+    ctx: Annotated[Context, Depends(api_context(permission=PUBLIC))], count: int
+) -> str:
+    return str(count)
 
 def notify(record_id: int, *, subject: str) -> None:
     pass
 
 async def run(ctx: Context, resource: ModelResource[int]) -> None:
-    assert_type(await Items().status(ctx, 1), str)
+    assert_type(await status(ctx, 1), str)
     ctx.on_commit(notify, 1, subject="deleted")
     resource.on_commit(notify, 1, subject="deleted")
 """
@@ -442,7 +584,7 @@ async def run(ctx: Context, resource: ModelResource[int]) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     source.write_text(
         example
-        + '    await Items().status(ctx, "bad")\n'
+        + '    await status(ctx, "bad")\n'
         + '    ctx.on_commit(notify, "bad", subject="deleted")\n'
         + "    resource.on_commit(notify, 1, subject=2)\n"
     )

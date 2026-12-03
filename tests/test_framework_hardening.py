@@ -5,7 +5,7 @@ from typing import Any, ClassVar, cast
 
 import pytest
 from fastapi import FastAPI
-from obox.api import BaseApi
+from obox.api import ModelApi
 from obox.contrib.activity import Activity
 from obox.contrib.analytics import Analytics
 from obox.core.exceptions import ImproperlyConfigured, NotFound
@@ -14,7 +14,6 @@ from obox.forms import Field as Control
 from obox.forms import Form
 from obox.resources import ModelResource
 from obox.runtime.config import RuntimeConfig
-from obox.web.dependencies import PUBLIC
 from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -47,26 +46,24 @@ class Example(Base):
     title: Mapped[str]
 
 
-class Examples(BaseApi[Example]):
-    resource = resource_for(Example)
-
-
 @pytest.mark.parametrize(
-    ("attribute", "value", "message"),
+    ("operations", "message"),
     [
-        ("actions", ["list"], "Removed BaseApi options: actions"),
-        ("permissions", {"list": PUBLIC}, "Removed BaseApi options: permissions"),
-        ("default_limit", 10, "Removed BaseApi options: default_limit"),
-        ("max_limit", 100, "Removed BaseApi options: max_limit"),
-        ("prefix", "/examples", "Removed BaseApi options: prefix"),
-        ("read_schema", "example", "BaseApi.read_schema must be a Pydantic model"),
-        ("create_schema", int, "BaseApi.create_schema must be a Pydantic model"),
-        ("update_schema", {}, "BaseApi.update_schema must be a Pydantic model"),
+        ("list", "sequence of action names"),
+        ([], "valid resource API operations"),
+        (["sync"], "valid resource API operations"),
+        (["list", "list"], "Duplicate API route"),
     ],
 )
-def test_api_rejects_invalid_declarations(attribute: str, value: Any, message: str) -> None:
+def test_api_rejects_invalid_operations(operations: Any, message: str) -> None:
+    selection = operations
+
+    class Examples(ModelApi):
+        resource = resource_for(Example)
+        operations = selection
+
     with pytest.raises(ImproperlyConfigured, match=message):
-        type("InvalidApi", (Examples,), {attribute: value})
+        Examples.as_router("/examples")
 
 
 def test_schema_forms_run_explicit_field_validators_once() -> None:
