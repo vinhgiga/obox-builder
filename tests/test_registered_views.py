@@ -315,8 +315,8 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
         page_size = 2
         view = ViewConfig(
             filter=FilterGroup(children=(FilterTerm("quantity", "is", 1),)),
-            sort=("-name",),
-            group=("quantity",),
+            sort=["-name"],
+            group=["quantity"],
         )
 
     class ItemViews(ModelView[Item]):

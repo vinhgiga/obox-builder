@@ -24,7 +24,7 @@ class ProductsByPrice(GridView[Product]):
     name = "by_price"
     title = "By price"
     fields = ["name", "price"]
-    view = ViewConfig(sort=("-price",))
+    view = ViewConfig(sort=["-price"])
 
 
 class ProductPages(ModelView[Product]):

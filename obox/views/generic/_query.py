@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from pydantic import BaseModel, Field
 
 from obox.db.filters import FilterGroup
@@ -5,5 +7,5 @@ from obox.db.filters import FilterGroup
 
 class ViewConfig(BaseModel, frozen=True, extra="forbid"):
     filter: FilterGroup | None = None
-    sort: tuple[str, ...] = Field(default=(), max_length=5)
-    group: tuple[str, ...] = Field(default=(), max_length=3)
+    sort: Sequence[str] = Field(default=(), max_length=5)
+    group: Sequence[str] = Field(default=(), max_length=3)

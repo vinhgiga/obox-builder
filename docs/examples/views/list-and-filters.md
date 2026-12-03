@@ -23,7 +23,7 @@ class ProductGrid(GridView[Product]):
     page_size = 25
     view = ViewConfig(
         filter=FilterGroup(children=(FilterTerm("status", "is", "live"),)),
-        sort=("-price",),
+        sort=["-price"],
     )
 
 

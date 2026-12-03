@@ -305,7 +305,7 @@ class RockGrid(TrackGrid):
                 FilterTerm("genre_id", "is", 1),
             ),
         ),
-        sort=("-milliseconds",),
+        sort=["-milliseconds"],
     )
 
 
