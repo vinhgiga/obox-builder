@@ -11,7 +11,7 @@ visible.
 - [Model REST API](api.md) — generated CRUD routes, schemas, query parameters,
   permissions, and extension hooks.
 - [Command-line reference](cli.md) — project creation, static assets, user
-  administration, jobs, and webhooks.
+  administration, and jobs.
 - [Forms](forms.md) — typed forms, validation, and controls.
 - [Settings](settings.md) — configuration loading, defaults, database and
   template setup, and feature settings.

@@ -11,9 +11,6 @@ from starlette._utils import get_route_path
 from obox.core.exceptions import NotAuthenticated, NotFound
 from obox.core.principal import has_permission
 from obox.runtime.context import Context
-from obox.views.generic.edit import CreateView
-from obox.views.generic.list import GridView
-from obox.views.generic.model import ModelView
 from obox.web.i18n import localize, translate
 from obox.web.rendering import template_response
 from obox.web.routes import OboxRoute
@@ -24,6 +21,8 @@ if TYPE_CHECKING:
 
 
 async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[str, Any]]:
+    from obox.views.generic import CreateView, GridView, ModelView
+
     result: list[dict[str, Any]] = []
     if not getattr(ctx.principal, "is_authenticated", False) or not getattr(
         ctx.principal, "is_active", False

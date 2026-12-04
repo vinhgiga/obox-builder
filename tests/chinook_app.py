@@ -23,8 +23,6 @@ from obox.conf import settings
 from obox.contrib.analytics import Analytics, Measure, Pivot
 from obox.contrib.auth.apps import Auth
 from obox.contrib.auth.models import Base as AuthBase
-from obox.contrib.idempotency.models import Base as ReceiptBase
-from obox.contrib.idempotency.services import Idempotency
 from obox.core.exceptions import BuilderValidationError
 from obox.core.pagination import Paginator
 from obox.core.principal import Identity, Principal
@@ -408,7 +406,7 @@ async def seed(sessions: async_sessionmaker[AsyncSession]) -> None:
 async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any, Any]]:
     async with database(
         tmp_path / "chinook.sqlite3",
-        (Base.metadata, AuthBase.metadata, ReceiptBase.metadata),
+        (Base.metadata, AuthBase.metadata),
     ) as sessions:
         await seed(sessions)
         app = FastAPI(title="Chinook")
@@ -446,7 +444,7 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
                 template_dirs=[FIXTURES / "chinook_templates"],
             ),
             app_configs=[config],
-            features=[auth, Idempotency(), Analytics()],
+            features=[auth, Analytics()],
         )
         async with (
             runtime_lifespan(app),

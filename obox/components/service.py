@@ -1,0 +1,237 @@
+"""Component binding and authorized execution, independent of HTTP and rendering."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass, replace
+from typing import Any
+
+from pydantic import ValidationError
+
+from obox.components.declarations import (
+    Component,
+    ComponentDescription,
+    ComponentQuery,
+    ComponentRecords,
+    RecordResults,
+    component_name,
+    fixed_filters,
+    validate_component,
+)
+from obox.contrib.analytics.filters import filter_tree
+from obox.contrib.analytics.source import DataSource
+from obox.core.async_utils import invoke
+from obox.core.exceptions import (
+    BuilderValidationError,
+    ImproperlyConfigured,
+    NotAuthenticated,
+    NotFound,
+    PermissionDenied,
+)
+from obox.core.principal import has_permission
+from obox.db.filters import parse_filter
+from obox.runtime.context import Context
+
+
+@dataclass(frozen=True)
+class ComponentService:
+    app: Any
+    app_label: str
+    name: str
+    _prototype: Component
+    dataset: DataSource | None
+    spec: Any
+
+    @classmethod
+    def bind(
+        cls,
+        app: Any,
+        declaration: type[Component] | Component,
+        *,
+        app_label: str,
+    ) -> ComponentService:
+
+        if isinstance(declaration, type) and issubclass(declaration, Component):
+            declaration = declaration()
+        if not isinstance(declaration, Component):
+            raise ImproperlyConfigured("Declare a Component class or instance.")
+        component = declaration.snapshot()
+        name = component_name(component.name)
+        component.title = component.title or re.sub(r"(?<!^)(?=[A-Z])", " ", name).title()
+        validate_component(component)
+        if component.plugin and app.feature(component.plugin) is None:
+            raise ImproperlyConfigured(f"Install {component.plugin} for this component.")
+        predicate = fixed_filters(component.filters)
+        component.filters = predicate
+        dataset = None
+        if component.source is not None:
+            dataset = DataSource(component, app, predicate)
+            try:
+                filter_tree(dataset.dataset, set(dataset.dataset.fields), predicate)
+            except BuilderValidationError as exc:
+                raise ImproperlyConfigured("Invalid fixed component filter.") from exc
+        elif component.plugin == "analytics" or predicate.children:
+            raise ImproperlyConfigured("Data filters require a source model.")
+        spec = component.build(dataset.dataset if dataset else None, name)
+        if (
+            component.query_model is not None
+            and type(component).execute is Component.execute
+            and type(component).get_data is Component.get_data
+        ):
+            raise ImproperlyConfigured("ApiOptions components require get_data.")
+        return cls(app, app_label, name, component, dataset, spec)
+
+    @property
+    def identity(self) -> str:
+        return f"{self.app_label}.{self.name}"
+
+    @property
+    def definition(self) -> Component:
+        return deepcopy(self._prototype)
+
+    @property
+    def template(self) -> str | None:
+        return self._prototype.template
+
+    @property
+    def query_model(self) -> Any:
+        return self._prototype.query_model
+
+    @property
+    def result_model(self) -> Any:
+        return self._prototype.result_model
+
+    def _context(self, ctx: Context) -> Context:
+        if (
+            ctx._owner is not self.app
+            or not ctx._active
+            or ctx.session.sync_session.get_transaction() is not ctx._transaction
+        ):
+            raise ImproperlyConfigured("Use an active unit of work from this application.")
+        # Component projections retain the ApiOptions field restrictions on every surface.
+        return replace(ctx, source="api")
+
+    async def authorize(self, ctx: Context, *, records: bool = False) -> Context:
+        ctx = self._context(ctx)
+        actor = ctx.principal
+        if not getattr(actor, "is_authenticated", False) or not getattr(actor, "is_active", False):
+            raise NotAuthenticated("Authentication is required.")
+        definition = self._prototype
+        for permission in (
+            definition.permission,
+            definition.records_permission if records else None,
+        ):
+            if permission is not None and not has_permission(actor, permission):
+                raise PermissionDenied("This component is not permitted.")
+        if self.dataset is not None:
+            await self.dataset.authorize("list", ctx)
+            readable = set(self.dataset.dataset.readable(ctx))
+            fields = set(definition.required_fields)
+            if self.spec is not None:
+                fields.update(self.spec.fields)
+
+            if not fields.issubset(readable):
+                raise PermissionDenied("These fields are not available for this component.")
+            # Recheck dynamic field restrictions on fixed filters.
+            self.dataset.statement("list", ctx)
+        return ctx
+
+    async def permitted(self, ctx: Context) -> bool:
+        try:
+            await self.authorize(ctx)
+        except (NotAuthenticated, PermissionDenied):
+            return False
+        return True
+
+    def options(self, query: ComponentQuery) -> dict[str, Any]:
+        predicate = parse_filter(json.dumps(query.filter)) if query.filter is not None else None
+        if self.dataset is None and (predicate is not None or query.search):
+            raise BuilderValidationError({"filter": ["This component has no source."]})
+        return {"filter_group": predicate, "search": query.search}
+
+    def _input(self, data: Any) -> Any:
+        if self.query_model is None:
+            raise NotFound("This component has no data ApiOptions.")
+        try:
+            return (
+                data
+                if isinstance(data, self.query_model)
+                else self.query_model.model_validate(data)
+            )
+        except ValidationError as exc:
+            raise BuilderValidationError(
+                {"query": [error["msg"] for error in exc.errors()]}
+            ) from exc
+
+    async def query(self, data: Any = None, *, ctx: Context) -> Any:
+        ctx = await self.authorize(ctx)
+        query = self._input({} if data is None else data)
+        component = self.definition
+        component._dataset = self.dataset
+        result = await component.execute(self, query, ctx)
+        self._context(ctx)
+        try:
+            return self.result_model.model_validate(result)
+        except ValidationError as exc:
+            raise ImproperlyConfigured("Component returned an invalid result.") from exc
+
+    async def records(
+        self, data: ComponentRecords | Mapping[str, Any], *, ctx: Context
+    ) -> RecordResults:
+        ctx = await self.authorize(ctx, records=True)
+        try:
+            query = (
+                data
+                if isinstance(data, ComponentRecords)
+                else ComponentRecords.model_validate(data)
+            )
+        except ValidationError as exc:
+            raise BuilderValidationError(
+                {"records": [error["msg"] for error in exc.errors()]}
+            ) from exc
+        result = await self.definition.records(self, query, ctx)
+        self._context(ctx)
+        return RecordResults.model_validate(result)
+
+    async def context(self, *, ctx: Context) -> Mapping[str, Any]:
+        ctx = await self.authorize(ctx)
+        component = self.definition
+        component._dataset = self.dataset
+        values = await invoke(component.get_context, ctx)
+        self._context(ctx)
+        if not isinstance(values, Mapping):
+            raise ImproperlyConfigured("Component context must return a mapping.")
+        return values
+
+    async def describe(self, *, ctx: Context) -> ComponentDescription:
+        await self.authorize(ctx)
+        definition = self._prototype
+        capabilities = ["query"] if self.query_model else []
+        drill = getattr(definition, "drill", False) and (
+            definition.records_permission is None
+            or has_permission(ctx.principal, definition.records_permission)
+        )
+        if drill:
+            capabilities.append("records")
+        if definition.template or definition.plugin == "analytics":
+            capabilities.append("view")
+        presentation = definition.presentation(self.spec)
+        if "drill" in presentation:
+            presentation["drill"] = drill
+        return ComponentDescription(
+            name=self.name,
+            title=definition.title,
+            kind=definition.kind,
+            description=definition.description,
+            capabilities=capabilities,
+            query_schema=self.query_model.model_json_schema(by_alias=True)
+            if self.query_model
+            else None,
+            result_schema=self.result_model.model_json_schema(by_alias=True)
+            if self.result_model
+            else None,
+            presentation=presentation,
+        )

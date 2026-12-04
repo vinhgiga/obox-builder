@@ -41,7 +41,6 @@ Issues = "https://github.com/vinhgiga/obox-builder/issues"
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary,pool]>=3.3,<4", "asyncpg>=0.32,<1"]
-webhooks = ["httpx>=0.28.1,<1"]
 
 [dependency-groups]
 dev = [

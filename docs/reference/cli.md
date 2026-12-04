@@ -1,7 +1,7 @@
 # Command-line reference
 
 The `obox` command provides project and app scaffolding, database migrations, static
-asset collection, user administration, background jobs, and webhook maintenance.
+asset collection, user administration, and background jobs.
 
 Use `obox COMMAND --help` or `obox jobs ACTION --help` to see the options for
 your installed version.
@@ -173,23 +173,3 @@ deleted tasks.
 
 Add `obox.contrib.jobs.apps.JobsConfig` to `INSTALLED_APPS` and apply its
 schema with `uv run obox migrate` before using the worker or management commands.
-
-## `webhooks`
-
-```text
-obox webhooks {worker,prune} --app MODULE:ATTRIBUTE [--factory] [--once]
-```
-
-The host application must install the Webhooks feature. `--app` identifies the
-FastAPI app or Obox runtime; `--factory` calls the named attribute before
-loading the runtime.
-
-```text
-obox webhooks worker --app app.main:app [--factory] [--once]
-obox webhooks prune --app app.main:app [--factory]
-```
-
-`worker` runs the delivery loop until it receives a shutdown signal. With
-`--once`, it performs one pass and exits. `prune` removes eligible historical
-delivery records once, then exits. Apply the database schema with
-`uv run obox migrate` before running either command.

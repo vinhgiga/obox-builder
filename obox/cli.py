@@ -26,7 +26,6 @@ _APP_FILES = {"__init__.py": None, "apps.py": "apps.py.tmpl", "models.py": "mode
 _COMMANDS = {
     "obox.contrib.auth.cli": {"createsuperuser": "Create a superuser account."},
     "obox.contrib.jobs.cli": {"jobs": "Run and manage database background jobs."},
-    "obox.contrib.webhooks.cli": {"webhooks": "Deliver durable change notifications."},
     "obox.db.migrations.cli": {
         "makemigrations": "Generate migrations for installed apps.",
         "migrate": "Apply or revert migrations.",
