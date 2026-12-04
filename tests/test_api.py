@@ -23,7 +23,13 @@ from obox.web.schemas import ApiRequest, ApiResponse
 from pydantic import Field, StringConstraints
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-from tests.runtime import collection_filter, resource_for, sessions_for
+from tests.runtime import (
+    CRUD_OPERATIONS,
+    collection_filter,
+    resource_for,
+    runtime_lifespan,
+    sessions_for,
+)
 from tests.storage import database
 
 POSTS = "/api/posts"
@@ -101,14 +107,17 @@ class PostResource(ModelResource[Post]):
 
 class Posts(ModelApi):
     resource = PostResource
+    operations = [*CRUD_OPERATIONS, "groups"]
 
 
 class Albums(ModelApi):
     resource = resource_for(Album)
+    operations = CRUD_OPERATIONS
 
 
 class AlbumsWithRelationship(ModelApi):
     resource = resource_for(AlbumWithRelationship)
+    operations = CRUD_OPERATIONS
 
 
 def principal(request: Request) -> Principal:
@@ -143,8 +152,8 @@ async def application(
         runtime = _Runtime(
             app, settings=RuntimeConfig(session_factory=sessions, principal_dependency=principal)
         )
-        app.include_router(router, prefix="/api")
-        async with app.router.lifespan_context(app):
+        runtime.include_router(router, prefix="/api")
+        async with runtime_lifespan(app):
             async with sessions.begin() as session:
                 session.add(Category(id=1))
             async with httpx.AsyncClient(
@@ -256,7 +265,7 @@ def test_crud_permissions_visibility_and_wire_contract(tmp_path: Path) -> None:
             assert member.keys() == {"get", "put", "patch", "delete"}
             assert member["patch"]["parameters"][0]["schema"]["type"] == "integer"
             assert "requestBody" in schema["paths"][POSTS]["post"]
-            assert "Problem" in schema["components"]["schemas"]
+            assert "Problem" not in schema["components"]["schemas"]
             assert runtime.permissions.keys() >= WRITE
 
     asyncio.run(scenario())
@@ -298,7 +307,7 @@ def test_album_api_response_uses_columns_with_or_without_relationship(tmp_path: 
                 )
                 app.include_router(api.as_router("/v0/album"))
                 async with (
-                    app.router.lifespan_context(app),
+                    runtime_lifespan(app),
                     httpx.AsyncClient(
                         transport=httpx.ASGITransport(app=app), base_url="http://test"
                     ) as client,
@@ -375,6 +384,7 @@ def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
 
     class ScopedPosts(ModelApi):
         resource = Resource
+        operations = [*CRUD_OPERATIONS, "groups"]
 
     class JoinedResource(PostResource):
         def get_queryset(self) -> sa.Select[tuple[Post]]:
@@ -385,6 +395,7 @@ def test_group_shares_list_permissions_and_scopes(tmp_path: Path) -> None:
 
     class JoinedPosts(ModelApi):
         resource = JoinedResource
+        operations = [*CRUD_OPERATIONS, "groups"]
 
     async def scenario() -> None:
         router = APIRouter()
@@ -469,6 +480,7 @@ def test_overrides_keep_scoped_lookup_and_rollback(tmp_path: Path) -> None:
 
     class FailingPosts(ModelApi):
         resource = FailingResource
+        operations = CRUD_OPERATIONS
 
     async def scenario() -> None:
         async with application(tmp_path, FailingPosts.as_router("/posts")) as (_, client):
@@ -501,6 +513,7 @@ def test_custom_route_permissions_and_uuid(tmp_path: Path) -> None:
 
     class Records(ModelApi):
         resource = resource_for(Record, schema=RecordRead)
+        operations = CRUD_OPERATIONS
 
     def records_router() -> APIRouter:
         router = APIRouter()
@@ -548,20 +561,35 @@ def test_rejects_bad_schema_and_duplicate_routes() -> None:
             Post, schema=type("BadSchema", (ApiRequest,), {"__annotations__": {"owner_id": int}})
         )()
 
-    app = FastAPI()
-    runtime = _Runtime(
-        app, settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
-    )
-    app.include_router(Posts.as_router("/posts"), prefix="/api")
-    app.add_api_route(POSTS + "/{other_id}", lambda: None, methods=["GET"])
-    with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
-        runtime.check()
+    async def scenario() -> None:
+        app = FastAPI()
 
-    grouped = FastAPI()
+        @app.get(POSTS + "/{id}", summary="Host")
+        async def host() -> dict[str, bool]:
+            return {"host": True}
+
+        before = app.openapi()
+        runtime = _Runtime(
+            app, settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
+        )
+        runtime.include_router(Posts.as_router("/posts"), prefix="/api")
+        runtime.check()
+        schema = app.openapi()
+        assert schema["paths"][POSTS + "/{id}"]["get"] == before["paths"][POSTS + "/{id}"]["get"]
+        assert "patch" in schema["paths"][POSTS + "/{id}"]
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert (await client.get(POSTS + "/1")).json() == {"host": True}
+            assert (await client.get("/docs")).status_code == 200
+
+    asyncio.run(scenario())
     group_runtime = _Runtime(
-        grouped, settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
+        FastAPI(), settings=RuntimeConfig(session_factory=sessions_for("sqlite+aiosqlite://"))
     )
-    grouped.include_router(Posts.as_router("/posts"), prefix="/api")
-    grouped.add_api_route(POSTS + ":groups", lambda: None, methods=["GET"])
-    with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
+    group_runtime.include_router(Posts.as_router("/posts"), prefix="/api")
+    other = APIRouter()
+    other.add_api_route(POSTS + ":groups", lambda: None, methods=["GET"])
+    group_runtime.include_router(other)
+    with pytest.raises(ImproperlyConfigured, match="Duplicate Obox route"):
         group_runtime.check()

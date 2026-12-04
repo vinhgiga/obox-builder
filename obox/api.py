@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable, Sequence
+from functools import partial
 from types import GenericAlias
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, Protocol, TypeVar, cast
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -22,10 +23,19 @@ from obox.resources import ModelResource
 from obox.runtime.context import Context
 from obox.web.dependencies import PUBLIC, api_context
 from obox.web.query import invalid, parameters
-from obox.web.routes import ModelApiRoute, check_route_conflicts
+from obox.web.routes import ApiRoute, check_route_conflicts
 from obox.web.schemas import ApiRequest, ApiResponse
 
-__all__ = ["PUBLIC", "ApiRequest", "ApiResponse", "Context", "ModelApi", "api_context"]
+__all__ = [
+    "PUBLIC",
+    "ApiRequest",
+    "ApiResponse",
+    "Context",
+    "CrudApi",
+    "ModelApi",
+    "action",
+    "api_context",
+]
 
 ApiOperation = Literal["list", "retrieve", "create", "put", "patch", "delete", "groups"]
 
@@ -41,25 +51,91 @@ _ROUTES: dict[ApiOperation, tuple[str, str, int, str]] = {
 _WRITES = {"create", "put", "patch"}
 
 
-class ModelApi:
-    """Group generated operations and native routes under a resource namespace."""
+_Handler = TypeVar("_Handler", bound=Callable[..., Any])
+
+
+class _ActionDecorator(Protocol):
+    def __call__(self, handler: _Handler, /) -> _Handler: ...
+
+
+def _action(
+    method: str, path: str | None = None, *, permission: str, **options: Any
+) -> _ActionDecorator:
+    def decorate(handler: _Handler) -> _Handler:
+        handler.__dict__["_obox_action"] = method, path, permission, options
+        return handler
+
+    return decorate
+
+
+class _Actions:
+    get = staticmethod(partial(_action, "GET"))
+    post = staticmethod(partial(_action, "POST"))
+    put = staticmethod(partial(_action, "PUT"))
+    patch = staticmethod(partial(_action, "PATCH"))
+    delete = staticmethod(partial(_action, "DELETE"))
+
+
+action = _Actions()
+
+
+class CrudApi:
+    """Group stateless action methods under a resource namespace."""
 
     name: str
-    resource: type[ModelResource[Any]] | None = None
-    operations: Sequence[ApiOperation] | None = None
-    return_record: bool | None = None
-    router: APIRouter | None = None
 
     @classmethod
     def as_router(cls, prefix: str, *, permission_prefix: str | None = None) -> APIRouter:
-        return _build_api_router(
-            prefix,
-            resource=cls.resource,
-            operations=cls.operations,
-            return_record=cls.return_record,
-            custom_router=cls.router,
-            permission_prefix=permission_prefix,
+        if not re.fullmatch(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", prefix):
+            raise ImproperlyConfigured("Provide an absolute API prefix.")
+        router = APIRouter(prefix=prefix, tags=[prefix.rsplit("/", 1)[-1]])
+        instance = cls()
+        for name in dir(cls):
+            if spec := getattr(getattr(cls, name), "_obox_action", None):
+                method, path, permission, options = spec
+                if (
+                    permission_prefix is None
+                    or not isinstance(permission, str)
+                    or not permission.isidentifier()
+                ):
+                    raise ImproperlyConfigured(
+                        "Actions require a local permission and a permission namespace."
+                    )
+                options = dict(options)
+                dependencies = [
+                    Depends(api_context(permission=f"{permission_prefix}.{permission}", csrf=True))
+                ]
+                dependencies.extend(options.pop("dependencies", ()))
+                router.add_api_route(
+                    "/" + name.replace("_", "-") if path is None else path,
+                    getattr(instance, name),
+                    methods=[method],
+                    dependencies=dependencies,
+                    **options,
+                )
+        return router
+
+
+class ModelApi(CrudApi):
+    """Expose selected operations on a shared resource."""
+
+    resource: type[ModelResource[Any]]
+    operations: Sequence[ApiOperation]
+    return_record: bool | None = None
+
+    @classmethod
+    def as_router(cls, prefix: str, *, permission_prefix: str | None = None) -> APIRouter:
+        router = super().as_router(prefix, permission_prefix=permission_prefix)
+        resource = getattr(cls, "resource", None)
+        if not isinstance(resource, type) or not issubclass(resource, ModelResource):
+            raise ImproperlyConfigured("ModelApi.resource must be a ModelResource class.")
+        if cls.return_record is not None and not isinstance(cls.return_record, bool):
+            raise ImproperlyConfigured("return_record must be a boolean.")
+        _add_resource(
+            router, resource(), getattr(cls, "operations", ()), cls.return_record, permission_prefix
         )
+        check_route_conflicts(iter_route_contexts(router.routes))
+        return router
 
 
 class _CollectionParams(ApiRequest):
@@ -315,17 +391,16 @@ def _record_endpoint(
 def _add_resource(
     router: APIRouter,
     definition: ModelResource[Any],
-    operations: Sequence[ApiOperation] | None,
+    operations: Sequence[ApiOperation],
     return_record: bool | None,
     permission_prefix: str | None,
 ) -> None:
-    if operations is None:
-        operations = tuple(_ROUTES)
-        if not definition.query_fields["group"]:
-            operations = tuple(op for op in operations if op != "groups")
-    elif isinstance(operations, str) or not isinstance(operations, Sequence):
-        raise ImproperlyConfigured("API operations must be a sequence of action names.")
-    if not operations or any(not isinstance(op, str) or op not in _ROUTES for op in operations):
+    if (
+        isinstance(operations, str)
+        or not isinstance(operations, Sequence)
+        or not operations
+        or any(not isinstance(op, str) or op not in _ROUTES for op in operations)
+    ):
         raise ImproperlyConfigured("Choose valid resource API operations.")
     if "groups" in operations and not definition.query_fields["group"]:
         raise ImproperlyConfigured("Groups require at least one groupable field.")
@@ -367,44 +442,10 @@ def _add_resource(
         router.add_api_route(
             path,
             endpoint,
+            route_class_override=ApiRoute,
             methods=[verb],
             status_code=status,
             response_model=response_model,
             response_model_exclude_unset=operation in {"list", "groups"},
             name=f"obox:api:{router.prefix}:{operation}",
         )
-
-
-def _build_api_router(
-    prefix: str,
-    *,
-    resource: type[ModelResource[Any]] | None,
-    permission_prefix: str | None,
-    operations: Sequence[ApiOperation] | None = None,
-    return_record: bool | None = None,
-    custom_router: APIRouter | None = None,
-) -> APIRouter:
-    if not isinstance(prefix, str) or not re.fullmatch(
-        r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", prefix
-    ):
-        raise ImproperlyConfigured("Provide an absolute API prefix.")
-    if resource is None and custom_router is None:
-        raise ImproperlyConfigured("Define ModelApi.resource or ModelApi.router.")
-    if return_record is not None and not isinstance(return_record, bool):
-        raise ImproperlyConfigured("return_record must be a boolean.")
-
-    router = APIRouter(tags=[prefix.rsplit("/", 1)[-1]])
-    if custom_router is not None:
-        if not isinstance(custom_router, APIRouter):
-            raise ImproperlyConfigured("ModelApi.router must be an APIRouter.")
-        router.include_router(custom_router, prefix=prefix)
-    if resource is not None:
-        if not isinstance(resource, type) or not issubclass(resource, ModelResource):
-            raise ImproperlyConfigured("ModelApi.resource must be a ModelResource class.")
-        generated = APIRouter(prefix=prefix, route_class=ModelApiRoute)
-        _add_resource(generated, resource(), operations, return_record, permission_prefix)
-        router.include_router(generated)
-    elif operations is not None or return_record is not None:
-        raise ImproperlyConfigured("Generated operations require ModelApi.resource.")
-    check_route_conflicts(iter_route_contexts(router.routes))
-    return router

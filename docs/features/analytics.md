@@ -1,9 +1,10 @@
 # Analytics
 
-Enable `obox.contrib.analytics` in `INSTALLED_APPS`. Analytics components use a
+Enable `obox.contrib.analytics.apps.AnalyticsConfig` in `INSTALLED_APPS`. Analytics components use a
 mapped source model and apply its source policy, field access and query budgets.
-Declare HTML routes on `AppConfig.routes`; templates place components with the
-`component()` function. See [the chart example](../examples/components/analytics-chart.md).
+Declare HTML routes in `AppConfig.views` and charts in `AppConfig.components`.
+Templates place charts through the `components` mapping.
+See [the chart example](../examples/components/analytics-chart.md).
 
 Analytics provides Bar, Line, Pie, Donut and Scatter charts plus Pivot, with
 measure and axis declarations exported from `obox.contrib.analytics`. Supported
@@ -12,20 +13,19 @@ routes share policy-scoped services.
 
 An analytics component used in a template gets app-scoped `/_components/` data
 routes. Those endpoints require `<app>.components.access` plus the component's
-permission and source policy. Add the component to `AppConfig.components` to
-publish it through the JSON API as well. The
+permission and source policy. Declared components also use the JSON API. The
 [route example](../examples/pages/compose-page.md) shows template composition.
 
 Analytics is optional contrib functionality. It does not add chart or pivot
-concepts to `ModelResource`, the generated HTML views or `ModelApi`. The
+concepts to `ModelResource`, the generated HTML views or `CrudApi`. The
 [analytics integration contract](../extension-spec.md) describes the current boundary.
 
 ## Pivot
 
 `Pivot` accepts a mapped model through `source=` or an iterable of record mappings, a
 pandas DataFrame, or a Polars DataFrame through `data=`. Use `compute()` for a standalone
-result. Reference a chart component from a route template for HTML, or list it in
-`AppConfig.components` to publish it through the JSON API.
+result. Declare a chart in `AppConfig.components` and reference its name in
+`ComponentView.component_names` for HTML.
 
 ```python
 from obox.contrib.analytics import Avg, Count, Pivot, Sum

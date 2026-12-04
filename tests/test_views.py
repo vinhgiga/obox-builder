@@ -8,12 +8,14 @@ import pytest
 import sqlalchemy as sa
 from fastapi import Depends, FastAPI, Request, UploadFile
 from fastapi.responses import HTMLResponse
-from obox import Obox, forms, login_required, permission_required
+from obox import forms, login_required, permission_required
 from obox.core.principal import Principal
 from obox.runtime.runtime import _Runtime
 from obox.views import HomeView
 from obox.views.generic import (
     CreateView,
+    DeleteView,
+    DetailView,
     FormView,
     GridView,
     IndexView,
@@ -23,7 +25,7 @@ from obox.views.generic import (
 )
 from pydantic import BaseModel, Field, field_validator
 
-from tests.runtime import resource_for
+from tests.runtime import configured_obox, declarations, resource_for, runtime_lifespan
 from tests.test_forms_integration import Item, ItemForm, configured
 from tests.test_registered_views import Actors
 
@@ -48,9 +50,9 @@ def test_home_view_is_distinct_from_index_view() -> None:
                     dependencies=[Depends(login_required(html=True))],
                 )
             )
-            Obox(app)
+            configured_obox(app)
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -103,11 +105,11 @@ def test_typed_form_view_renders_errors_and_reads_validated_attributes() -> None
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            Obox(app)
+            configured_obox(app)
             guard = [Depends(permission_required("tests.use_views", html=True))]
             app.include_router(ContactView.as_router("/contact/", dependencies=guard))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -154,7 +156,8 @@ def test_generic_views_create_update_delete_and_queryset_contract() -> None:
 
     class Items(ModelView):
         name = "items"
-        routes = [List, Create, Update, resource_for(Item).as_view()]
+        resource = resource_for(Item)
+        views = [List, Create, Update, DetailView, DeleteView]
 
     async def scenario() -> None:
         async with configured():
@@ -162,12 +165,9 @@ def test_generic_views_create_update_delete_and_queryset_contract() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            from obox.contrib import admin
-
-            admin.site.register(Items)
-            Obox(app)
+            configured_obox(app, declarations(Items))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,

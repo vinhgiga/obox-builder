@@ -17,5 +17,5 @@ class FeatureConfig(AppConfig):
     def ready(self) -> None:
         from obox.conf import settings
 
-        feature = getattr(import_module(self.name), self.feature)
+        feature = getattr(import_module(self._package), self.feature)
         self._service_factory = partial(feature, **self.get_options(settings))

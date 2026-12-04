@@ -1,14 +1,11 @@
 # ModelView
 
-Set `name` and list the view classes in `routes`. The group uses one
-`ModelResource` and mounts at `/<app>/<name>`. Use a lowercase identifier for
-the app and group names.
+Set `name` and `resource` and list the desired classes in `views`.
+The group mounts at `/<app>/<name>`. Use lowercase identifiers for both names.
 
 ```python
-from fastapi import APIRouter
-
 from obox.apps import AppConfig
-from obox.views.generic import GridView, ModelView
+from obox.views.generic import DetailView, GridView, ModelView
 
 from .resources import Products
 
@@ -18,38 +15,25 @@ class ProductGrid(GridView):
     sort = ["-price"]
 
 
-actions = APIRouter()
-
-
-@actions.get("/status", name="status")
-async def status() -> dict[str, str]:
-    return {"state": "ready"}
-
-
 class ProductPages(ModelView):
     name = "products"
-    routes = [ProductGrid, Products.as_view(actions=["list", "read"]), actions]
+    resource = Products
+    views = [ProductGrid, DetailView]
 
 
 class CatalogConfig(AppConfig):
     name = "catalog"
-    routes = [ProductPages]
+    views = [ProductPages]
 ```
 
-`Products.as_view()` generates all five CRUD routes. Pass `actions` to select a
-subset. A view class listed alongside the declaration replaces the default
-for its action. The example above exposes these paths.
+The example exposes these paths.
 
 | Path | Permission |
 | --- | --- |
 | `/catalog/products` | `catalog.products.list` |
 | `/catalog/products/{pk}` | `catalog.products.read` |
-| `/catalog/products/status` | `catalog.products.status` |
 
-The other default actions are `create` at `/new`, `update` at `/{pk}/edit`, and
-`delete` at `/{pk}/delete` relative to the group. Native FastAPI routes keep
-their endpoint signatures and dependencies. Obox derives the permission from
-the route name. Use a qualified name such as `catalog.products.status` when
-reversing custom routes with identical action names in different groups.
+Add `CreateView` for `/new`, `UpdateView` for `/{pk}/edit`, and `DeleteView` for
+`/{pk}/delete` relative to the group.
 
-Register a [ModelApi](../api.md) alongside the view group to expose REST routes.
+Declare a [CRUD API](../api.md) alongside the view group to expose REST routes.

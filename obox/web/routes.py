@@ -5,7 +5,6 @@ import re
 from collections.abc import Iterable, Mapping
 from http import HTTPStatus
 from types import MappingProxyType
-from typing import Any
 from uuid import uuid4
 
 from fastapi.exceptions import RequestValidationError
@@ -349,21 +348,6 @@ class ApiRoute(MethodRoute):
     record_contract = True
     error_status_overrides: Mapping[type[DomainError], int] = MappingProxyType({})
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        responses = {
-            status: {
-                "content": {
-                    "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
-                }
-            }
-            for status in sorted(
-                {400, 401, 403, 404, 405, 406, 409, 412, 415, 422, 428, 500}
-                | set(self.error_status_overrides.values())
-            )
-        }
-        kwargs["responses"] = {**responses, **(kwargs.get("responses") or {})}
-        super().__init__(*args, **kwargs)
-
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
         scope = dict(scope)
         scope["state"] = dict(scope.get("state", {}))
@@ -436,30 +420,13 @@ class ApiRoute(MethodRoute):
         )(scope, receive, respond)
 
 
-class ModelApiRoute(ApiRoute):
-    """The route type used by generated REST operations."""
-
-
-def is_generated_route(route: RouteContext) -> bool:
-    return isinstance(route.original_route, ModelApiRoute) or (route.name or "").startswith(
-        "obox:views:"
-    )
-
-
-def _route_key(method: str, path: str) -> tuple[str, str]:
-    return method, re.sub(r"\{[^}]+\}", "{}", path)
-
-
-def check_route_conflicts(
-    routes: Iterable[RouteContext], *, generated_only: bool = False, kind: str = "API route"
-) -> None:
-    registered: dict[tuple[str, str], bool] = {}
+def check_route_conflicts(routes: Iterable[RouteContext]) -> None:
+    registered: set[tuple[str, str]] = set()
     for route in routes:
         if route.path is None:
             continue
-        generated = is_generated_route(route)
         for method in route.methods or ():
-            key = _route_key(method, route.path)
-            if key in registered and (not generated_only or generated or registered[key]):
-                raise ImproperlyConfigured(f"Duplicate {kind}: {method} {route.path}.")
-            registered[key] = generated
+            key = method, re.sub(r"\{[^}:]+", "{", route.path)
+            if key in registered:
+                raise ImproperlyConfigured(f"Duplicate Obox route: {method} {route.path}.")
+            registered.add(key)

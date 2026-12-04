@@ -10,7 +10,7 @@ uv run obox startapp products app/products
 ```
 
 Add `"app.products.apps.ProductsConfig"`, printed by `startapp`, to
-`INSTALLED_APPS` in `settings.py`. Save this SQLAlchemy model as
+`INSTALLED_APPS` in `main.py`. Save this SQLAlchemy model as
 `app/products/models.py`.
 
 ```python
@@ -29,11 +29,14 @@ class Product(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
 ```
 
-In `app/products/apps.py`, declare and register a resource in `ready()`.
+In `app/products/apps.py`, declare the views and REST operations to expose.
 
 ```python
 from obox import ModelResource
+from obox.api import ModelApi
 from obox.apps import AppConfig
+from obox.views.generic import CreateView, DeleteView, DetailView, GridView, ModelView, UpdateView
+
 from .models import Product
 
 
@@ -41,11 +44,22 @@ class ProductResource(ModelResource[Product]):
     model = Product
 
 
-class ProductsConfig(AppConfig):
-    name = "app.products"
+class ProductPages(ModelView):
+    name = "product"
+    resource = ProductResource
+    views = [GridView, DetailView, CreateView, UpdateView, DeleteView]
 
-    def ready(self) -> None:
-        self.register(ProductResource)
+
+class ProductApi(ModelApi):
+    name = "product"
+    resource = ProductResource
+    operations = ["list", "retrieve", "create", "put", "patch", "delete"]
+
+
+class ProductsConfig(AppConfig):
+    name = "products"
+    views = [ProductPages]
+    apis = [ProductApi]
 ```
 
 The registration exposes these HTML routes.
@@ -54,7 +68,7 @@ The registration exposes these HTML routes.
 | --- | --- |
 | `/products/product` | Browse products. |
 | `/products/product/new` | Add a product. |
-| `/products/product/{pk}` | Open the product's edit page. |
+| `/products/product/{pk}` | View product details. |
 | `/products/product/{pk}/edit` | Edit a product. |
 | `/products/product/{pk}/delete` | Confirm and submit deletion. |
 

@@ -31,7 +31,7 @@ from obox.web.schemas import ApiRequest, ApiResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import build_runtime, sessions_for, track_checkouts
+from tests.runtime import build_runtime, runtime_lifespan, sessions_for, track_checkouts
 
 
 class Base(DeclarativeBase):
@@ -98,7 +98,8 @@ async def runtime(
 ) -> AsyncIterator[tuple[_Runtime, httpx.AsyncClient]]:
 
     config = MetricsConfig("obox")
-    config.routes = [*components, *routes]
+    config.views = routes
+    config.components = components
     engine = create_async_engine(os.getenv("OBOX_TEST_DATABASE_URL", "sqlite+aiosqlite://"))
     namespace = "component_" + uuid4().hex if engine.dialect.name == "postgresql" else None
     if namespace:
@@ -128,7 +129,7 @@ async def runtime(
     )
     try:
         async with (
-            obox.app.router.lifespan_context(obox.app),
+            runtime_lifespan(obox.app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=obox.app), base_url="http://test"
             ) as client,
@@ -450,7 +451,7 @@ def test_invalid_component_page_fails_before_database_startup(
 ) -> None:
     config = AppConfig("obox")
     view = type("Missing", (base,), {"template_name": "page.html", "component_names": ["missing"]})
-    config.routes = [Route("/missing", view)]
+    config.views = [Route("/missing", view)]
     sessions = sessions_for("sqlite+aiosqlite://")
     with (
         track_checkouts(sessions) as checkouts,
@@ -477,7 +478,7 @@ def test_invalid_components_fail_before_database_startup(
 ) -> None:
 
     config = MetricsConfig("obox")
-    config.routes = [component]
+    config.components = [component]
 
     def build() -> None:
         session_factory = sessions_for("sqlite+aiosqlite://")

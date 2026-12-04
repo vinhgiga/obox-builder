@@ -11,8 +11,8 @@ from typing import Annotated, Any
 import httpx
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
-from obox import ModelResource, Obox
-from obox.api import ModelApi
+from obox import ModelResource
+from obox.api import ModelApi, action
 from obox.apps import AppConfig
 from obox.conf import settings
 from obox.core.exceptions import ImproperlyConfigured, NotFound, PermissionDenied
@@ -26,12 +26,13 @@ from obox.web.schemas import ApiRequest, ApiResponse
 from pydantic import Field
 from sqlalchemy import select
 
+from tests.runtime import CRUD_OPERATIONS, configured_obox, declarations, runtime_lifespan
 from tests.test_forms_integration import Item, configured
 from tests.test_resources import Items
 
 ARCHIVE = "catalog.item.archive"
-SYNC = "catalog.item.sync"
-RUN_SYNC = "catalog.item.run_sync"
+SYNC = "admin.item.sync"
+RUN_SYNC = "admin.item.run_sync"
 ITEMS = "/v0/admin/item"
 
 
@@ -54,6 +55,7 @@ def test_crud_scopes_data_and_native_routes_set_custom_permissions() -> None:
 
     class ItemApi(ModelApi):
         resource = PublicItems
+        operations = [*CRUD_OPERATIONS, "groups"]
 
     class ArchiveItems(Items):
         async def can(self, action: str, obj: Item | None, actor: Principal) -> bool:
@@ -71,12 +73,12 @@ def test_crud_scopes_data_and_native_routes_set_custom_permissions() -> None:
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
-            obox = Obox(app)
+            obox = configured_obox(app)
             app.dependency_overrides[get_principal] = resolve
             app.include_router(ItemApi.as_router(ITEMS))
             app.include_router(router)
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -113,7 +115,7 @@ def test_crud_scopes_data_and_native_routes_set_custom_permissions() -> None:
                 assert (await client.delete(f"{ITEMS}/1", headers=archive)).status_code == 403
                 assert (await client.delete("/archive/3", headers=archive)).status_code == 403
                 assert (await client.delete("/archive/1", headers=archive)).status_code == 204
-                assert ARCHIVE in obox._runtime.permissions
+                assert ARCHIVE not in obox._runtime.permissions
 
     asyncio.run(scenario())
 
@@ -141,12 +143,12 @@ def test_native_router_uses_fastapi_validation_and_obox_policy() -> None:
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
-            obox = Obox(app)
+            obox = configured_obox(app)
             app.dependency_overrides[get_principal] = resolve
             app.include_router(router)
             path = ITEMS + "/sync"
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -183,7 +185,7 @@ def test_native_router_uses_fastapi_validation_and_obox_policy() -> None:
                     path, json={"count": 2}, headers=both, params={"factor": 1}
                 )
                 assert denied.status_code == 403
-                assert {SYNC, RUN_SYNC} <= obox._runtime.permissions.keys()
+                assert {SYNC, RUN_SYNC}.isdisjoint(obox._runtime.permissions)
                 assert app.url_path_for("run-sync") == path
                 operation = app.openapi()["paths"][path]["post"]
                 assert [parameter["name"] for parameter in operation["parameters"]] == ["factor"]
@@ -202,50 +204,42 @@ def test_model_api_groups_native_actions_and_generated_routes() -> None:
         if request.headers.get("x-test-feature") != "enabled":
             raise PermissionDenied("Feature disabled.")
 
-    actions = APIRouter()
-
-    @actions.get("/sync")
-    async def status(
-        ctx: Annotated[Context, Depends(api_context(permission=PUBLIC))],
-    ) -> dict[str, bool]:
-        return {"authenticated": ctx.principal.is_authenticated}
-
-    @actions.post("/sync", status_code=202, name="run-sync")
-    async def enqueue(
-        data: SyncInput,
-        ctx: Annotated[Context, Depends(api_context(permission=(SYNC, RUN_SYNC), csrf=True))],
-        factor: Annotated[int, Query(ge=1)],
-    ) -> SyncResult:
-        if data.count < 0:
-            raise NotFound("Unavailable.")
-        assert ctx.source == "api"
-        return SyncResult(total=data.count * factor)
-
-    @actions.patch("/{id}", status_code=202, name="custom-update")
-    async def update(
-        id: int,
-        data: SyncInput,
-        ctx: Annotated[Context, Depends(api_context(permission="admin.item.patch", csrf=True))],
-    ) -> SyncResult:
-        return SyncResult(total=id * data.count)
-
     class ItemApi(ModelApi):
+        name = "item"
         resource = Items
         operations = ["retrieve"]
-        router = actions
+
+        @action.post("/sync", permission="sync", status_code=202, name="run-sync")
+        async def enqueue(
+            self,
+            data: SyncInput,
+            ctx: Annotated[Context, Depends(api_context(permission=RUN_SYNC))],
+            factor: Annotated[int, Query(ge=1)],
+        ) -> SyncResult:
+            if data.count < 0:
+                raise NotFound("Unavailable.")
+            assert ctx.source == "api"
+            return SyncResult(total=data.count * factor)
+
+        @action.patch("/{id}", permission="patch", status_code=202, name="custom-update")
+        async def update(self, id: int, data: SyncInput) -> SyncResult:
+            return SyncResult(total=id * data.count)
 
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
-            obox = Obox(app)
             app.dependency_overrides[get_principal] = resolve
-            app.include_router(
-                ItemApi.as_router(ITEMS, permission_prefix="admin.item"),
-                dependencies=[Depends(require_feature)],
-            )
+
+            @app.get(ITEMS + "/sync", dependencies=[Depends(require_feature)])
+            async def status(
+                ctx: Annotated[Context, Depends(api_context(permission=PUBLIC))],
+            ) -> dict[str, bool]:
+                return {"authenticated": ctx.principal.is_authenticated}
+
+            obox = configured_obox(app, declarations(ItemApi))
             path = ITEMS + "/sync"
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -263,7 +257,7 @@ def test_model_api_groups_native_actions_and_generated_routes() -> None:
                         params={"factor": 3},
                         headers={"x-test-permissions": permissions},
                     )
-                    assert response.status_code == status
+                    assert response.status_code == status, response.text
                 both = {"x-test-permissions": f"{SYNC} {RUN_SYNC}"}
                 response = await client.post(
                     path, json={"count": 2}, params={"factor": 3}, headers=both
@@ -314,6 +308,7 @@ def test_model_api_groups_native_actions_and_generated_routes() -> None:
 def test_router_builds_use_their_own_resource() -> None:
     class ItemApi(ModelApi):
         resource = Items
+        operations = CRUD_OPERATIONS
 
     class CompactItems(ModelResource[Item]):
         model = Item
@@ -326,16 +321,17 @@ def test_router_builds_use_their_own_resource() -> None:
 
     class CompactApi(ModelApi):
         resource = CompactItems
+        operations = CRUD_OPERATIONS
 
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
-            Obox(app)
+            configured_obox(app)
             app.dependency_overrides[get_principal] = resolve
             app.include_router(ItemApi.as_router("/first"))
             app.include_router(CompactApi.as_router("/second"))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app),
                     base_url="http://test",
@@ -380,23 +376,25 @@ def test_create_only_api_and_form_do_not_expose_submissions(review: bool) -> Non
 
     class SurveyViews(ModelView):
         name = "submission"
-        routes = [Submit]
+        resource = Intake
+        views = [Submit]
 
     class Surveys(AppConfig):
         name = "tests"
-        routes = [SurveyViews, SubmissionApi, *([ReviewApi] if review else [])]
+        views = [SurveyViews]
+        apis = [SubmissionApi, *([ReviewApi] if review else [])]
 
     async def scenario() -> None:
         async with configured():
             settings.INSTALLED_APPS = [Surveys("tests")]
             app = FastAPI()
-            Obox(app)
+            configured_obox(app)
             app.dependency_overrides[get_principal] = resolve
             path = "/v0/tests/submission"
             form = "/tests/submission/new"
             grant = {"x-test-permissions": "tests.submission.create"}
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -452,15 +450,16 @@ def test_create_only_api_and_form_do_not_expose_submissions(review: bool) -> Non
 def test_returning_writes_require_read_access_to_committed_record() -> None:
     class ItemApi(ModelApi):
         resource = Items
+        operations = CRUD_OPERATIONS
 
     async def scenario() -> None:
         async with configured():
             app = FastAPI()
-            Obox(app)
+            configured_obox(app)
             app.include_router(ItemApi.as_router(ITEMS, permission_prefix="admin.item"))
             app.dependency_overrides[get_principal] = resolve
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -489,22 +488,21 @@ def test_model_api_router_validates_its_declarations_and_prefix() -> None:
 
     class ItemsApi(ModelApi):
         resource = Items
+        operations = CRUD_OPERATIONS
 
     with pytest.raises(ImproperlyConfigured, match="absolute API prefix"):
         ItemsApi.as_router("items")
 
-    actions = APIRouter()
-
-    @actions.get("/{alias}")
-    def lookup(alias: int) -> int:
-        return alias
-
     class ConflictingApi(ModelApi):
         resource = Items
-        router = actions
+        operations = ["retrieve"]
 
-    with pytest.raises(ImproperlyConfigured, match="Duplicate API route"):
-        ConflictingApi.as_router("/items")
+        @action.get("/{alias}", permission="read")
+        def lookup(self, alias: int) -> int:
+            return alias
+
+    with pytest.raises(ImproperlyConfigured, match="Duplicate Obox route"):
+        ConflictingApi.as_router("/items", permission_prefix="admin.item")
 
 
 def test_registered_model_apis_cannot_share_an_operation() -> None:
@@ -518,33 +516,33 @@ def test_registered_model_apis_cannot_share_an_operation() -> None:
 
     class Inventory(AppConfig):
         name = "tests"
-        routes = [ItemsApi, ConflictingApi]
+        apis = [ItemsApi, ConflictingApi]
 
     async def scenario() -> None:
         async with configured():
             settings.INSTALLED_APPS = [Inventory("tests")]
             app = FastAPI()
-            Obox(app)
-            with pytest.raises(ImproperlyConfigured, match="Duplicate API route: GET"):
-                async with app.router.lifespan_context(app):
-                    pytest.fail("Overlapping operations passed the route audit.")
+            with pytest.raises(ImproperlyConfigured, match="Duplicate Obox route"):
+                configured_obox(app)
 
     asyncio.run(scenario())
 
 
-def test_native_public_policy_audit_rejects_writes() -> None:
+def test_native_public_policy_rejects_writes() -> None:
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
-            Obox(app)
+            configured_obox(app)
 
             @app.post("/unsafe", dependencies=[Depends(api_context(permission=PUBLIC))])
             async def post() -> None:
                 pass
 
-            with pytest.raises(ImproperlyConfigured, match=r"PUBLIC.*GET and HEAD"):
-                async with app.router.lifespan_context(app):
-                    pytest.fail("Unsafe route passed the audit.")
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                with pytest.raises(ImproperlyConfigured, match=r"PUBLIC.*GET and HEAD"):
+                    await client.post("/unsafe")
 
     asyncio.run(scenario())
 

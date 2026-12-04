@@ -14,11 +14,10 @@ from obox.contrib.activity.models import Event
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
-from obox.runtime.registration import mount_resource
 from obox.web.identity import get_principal
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import build_runtime, resource_for
+from tests.runtime import build_runtime, crud_api, declarations, resource_for, runtime_lifespan
 from tests.storage import database
 
 
@@ -66,11 +65,10 @@ async def runtime(path: Path, *, admin: bool = False) -> AsyncIterator[Any]:
                 session_factory=factory, principal_dependency=lambda: ACTOR, secret_key="x" * 32
             ),
             features=[history],
+            app_configs=[declarations(crud_api("entry", resource_for(Entry)))] if admin else [],
         )
-        if admin:
-            mount_resource(app, resource_for(Entry))
         async with (
-            app.app.router.lifespan_context(app.app),
+            runtime_lifespan(app.app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app.app),
                 base_url="http://test",

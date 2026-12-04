@@ -8,24 +8,33 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from fastapi import FastAPI
-from obox import ModelResource, Obox
-from obox.api import ModelApi
-from obox.apps import AppConfig
+from obox import ModelResource
+from obox.api import ModelApi, CrudApi
 from obox.conf import settings
-from obox.contrib import admin
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import ANONYMOUS, Principal
 from obox.db.session import session_scope
-from obox.runtime.registration import mount_resource
+from obox.runtime.config import RuntimeConfig
 from obox.views.generic import (
     CreateView,
+    DeleteView,
+    DetailView,
     GridView,
     ModelView,
     UpdateView,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from tests.runtime import resource_for
+from tests.runtime import (
+    CRUD_OPERATIONS,
+    build_runtime,
+    configured_obox,
+    crud_api,
+    declarations,
+    model_views,
+    resource_for,
+    runtime_lifespan,
+)
 from tests.test_forms_integration import Base, Item, ItemForm, ItemResource, configured
 
 
@@ -38,49 +47,41 @@ class Actors:
         await self.app(scope, receive, send)
 
 
-def install_views(*declarations: type[ModelView] | type[ModelApi]) -> None:
-    class TestConfig(AppConfig):
-        name = "tests"
-        routes = list(declarations)
-
-    settings.INSTALLED_APPS = [TestConfig("tests")]
+def install_views(*targets: type[ModelView] | type[CrudApi]) -> None:
+    settings.INSTALLED_APPS = [declarations(*targets, name="tests")]
 
 
 def test_registration_uses_generic_views_and_preserves_route_names() -> None:
     async def scenario() -> None:
         async with configured():
-            app = FastAPI(openapi_url=None)
-            with pytest.raises(ImproperlyConfigured, match="mapped SQLAlchemy model"):
-                admin.site.register(GridView)
-            admin.site.register(Item)
-            obox = Obox(app)
-
-            with pytest.raises(ImproperlyConfigured, match="lowercase identifiers"):
-                mount_resource(obox._runtime, resource_for(Item, name="../unsafe"))
+            item = model_views("item", resource_for(Item))
 
             class MissingPages(ModelView):
                 pass
 
-            with pytest.raises(ImproperlyConfigured, match="ModelView names are required"):
-                mount_resource(obox._runtime, MissingPages)
-
             class MissingResource(ModelView):
                 name = "missing"
-                routes = [GridView]
+                views = [GridView]
 
-            with pytest.raises(ImproperlyConfigured, match="ModelResource"):
-                mount_resource(obox._runtime, MissingResource)
+            for target, error in (
+                (GridView, "ModelView"),
+                (model_views("../unsafe", resource_for(Item)), "lowercase identifiers"),
+                (MissingPages, "lowercase identifiers"),
+                (MissingResource, "ModelResource"),
+                (item, "already registered"),
+            ):
+                config = declarations(item)
+                config.views = [item, target]
+                with pytest.raises(ImproperlyConfigured, match=error):
+                    build_runtime(FastAPI(), RuntimeConfig.from_settings(), app_configs=[config])
+
+            app = FastAPI(openapi_url=None)
+            obox = configured_obox(app, declarations(item, crud_api("item", resource_for(Item))))
             assert str(app.url_path_for("obox:views:admin.item.list")) == "/admin/item"
             assert obox._runtime.permissions.keys() >= {
-                "admin.item.list",
-                "admin.item.read",
-                "admin.item.create",
-                "admin.item.update",
-                "admin.item.patch",
-                "admin.item.delete",
+                f"admin.item.{action}"
+                for action in ("list", "read", "create", "update", "patch", "delete")
             }
-            with pytest.raises(ImproperlyConfigured, match="already registered"):
-                admin.site.register(Item)
 
     asyncio.run(scenario())
 
@@ -116,11 +117,13 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
 
     class ItemViews(ModelView):
         name = "item"
-        routes = [ItemList, ItemCreate, ItemUpdate, ItemsResource.as_view()]
+        resource = ItemsResource
+        views = [ItemList, ItemCreate, ItemUpdate, DetailView, DeleteView]
 
     class ItemApi(ModelApi):
         name = "item"
         resource = ItemsResource
+        operations = CRUD_OPERATIONS
 
     async def scenario() -> None:
         async with configured():
@@ -130,9 +133,9 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 actor=Principal(id=1, is_authenticated=True, is_superuser=True),
             )
             install_views(ItemViews, ItemApi)
-            Obox(app)
+            configured_obox(app)
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -179,8 +182,7 @@ def test_view_only_actor_sees_readonly_values_and_cannot_change() -> None:
                     permissions=frozenset({"admin.item.list"}),
                 ),
             )
-            admin.site.register(ItemResource)
-            Obox(app)
+            configured_obox(app, declarations(model_views("item", ItemResource)))
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -212,11 +214,10 @@ def test_registered_api_separates_list_and_read_permissions() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             app.add_middleware(HeaderActors)
-            admin.site.register(ItemResource)
-            Obox(app)
+            configured_obox(app, declarations(crud_api("item", ItemResource)))
             collection = "/v0/admin/item"
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -261,7 +262,8 @@ def test_registered_grid_links_and_pagination() -> None:
 
             class LockedItemViews(ModelView):
                 name = "item"
-                routes = [Items, LockedItems.as_view()]
+                resource = LockedItems
+                views = [Items, DetailView, CreateView, UpdateView, DeleteView]
 
             app = FastAPI(openapi_url=None)
             app.add_middleware(
@@ -269,7 +271,7 @@ def test_registered_grid_links_and_pagination() -> None:
                 actor=Principal(id=1, is_authenticated=True, is_superuser=True),
             )
             install_views(LockedItemViews)
-            Obox(app)
+            configured_obox(app)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -308,11 +310,13 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
 
     class ItemViews(ModelView):
         name = "inventory"
-        routes = [Items, VisibleItems.as_view()]
+        resource = VisibleItems
+        views = [Items, DetailView, CreateView, UpdateView, DeleteView]
 
     class ItemApi(ModelApi):
         name = "inventory"
         resource = VisibleItems
+        operations = CRUD_OPERATIONS
 
     async def scenario() -> None:
         async with configured():
@@ -324,11 +328,9 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            admin.site.register(ItemViews)
-            admin.site.register(ItemApi)
-            Obox(app)
+            configured_obox(app, declarations(ItemViews, ItemApi))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -423,7 +425,8 @@ def test_grid_displays_default_resource_order() -> None:
 
     class ItemViews(ModelView):
         name = "ordered_items"
-        routes = [ItemList, OrderedItems.as_view()]
+        resource = OrderedItems
+        views = [ItemList, DetailView, CreateView, UpdateView, DeleteView]
 
     async def scenario() -> None:
         async with configured():
@@ -435,10 +438,9 @@ def test_grid_displays_default_resource_order() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            admin.site.register(ItemViews)
-            Obox(app)
+            configured_obox(app, declarations(ItemViews))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -475,7 +477,8 @@ def test_grid_summaries_cover_filtered_records() -> None:
 
     class ItemViews(ModelView):
         name = "summary"
-        routes = [SummaryGrid, SummaryItems.as_view()]
+        resource = SummaryItems
+        views = [SummaryGrid, DetailView, CreateView, UpdateView, DeleteView]
 
     async def scenario() -> None:
         async with configured():
@@ -488,10 +491,9 @@ def test_grid_summaries_cover_filtered_records() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            admin.site.register(ItemViews)
-            Obox(app)
+            configured_obox(app, declarations(ItemViews))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -570,7 +572,8 @@ def test_grid_displays_default_queryset_order() -> None:
 
     class ItemViews(ModelView):
         name = "ordered_items"
-        routes = [ItemList, OrderedItems.as_view()]
+        resource = OrderedItems
+        views = [ItemList, DetailView, CreateView, UpdateView, DeleteView]
 
     async def scenario() -> None:
         async with configured():
@@ -582,10 +585,9 @@ def test_grid_displays_default_queryset_order() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            admin.site.register(ItemViews)
-            Obox(app)
+            configured_obox(app, declarations(ItemViews))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -621,7 +623,8 @@ def test_grid_formats_date_and_datetime_columns() -> None:
 
     class DatedViews(ModelView):
         name = "dated_records"
-        routes = [DatedGrid, DatedResource.as_view()]
+        resource = DatedResource
+        views = [DatedGrid, DetailView, CreateView, UpdateView, DeleteView]
 
     async def scenario() -> None:
         async with configured():
@@ -638,10 +641,9 @@ def test_grid_formats_date_and_datetime_columns() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
-            admin.site.register(DatedViews)
-            Obox(app)
+            configured_obox(app, declarations(DatedViews))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,

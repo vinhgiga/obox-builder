@@ -25,7 +25,7 @@ from obox.web.routes import ApiRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import build_runtime
+from tests.runtime import build_runtime, runtime_lifespan
 
 PASSWORD = "correct horse battery staple"  # noqa: S105
 
@@ -52,6 +52,7 @@ async def application(
             session_factory=async_sessionmaker(engine, expire_on_commit=False), secret_key="x" * 32
         ),
         features=[Auth(secure=False, api_tokens=tokens)],
+        check=False,
     )
     router = APIRouter(route_class=ApiRoute)
 
@@ -95,7 +96,7 @@ async def application(
 
     try:
         app.include_router(router)
-        async with app.app.router.lifespan_context(app.app):
+        async with runtime_lifespan(app.app):
             async with engine.begin() as conn:
                 await conn.run_sync(AuthBase.metadata.create_all)
                 await conn.run_sync(Base.metadata.create_all)
@@ -139,11 +140,8 @@ def test_public_route_documents_optional_authentication(tmp_path: Path) -> None:
             path = "/v0/notes/status"
             assert (await client.get(path)).json() == {"authenticated": False}
             paths = runtime.app.openapi()["paths"]
-            assert paths[path]["get"]["security"] == [{}, {"cookieAuth": []}, {"bearerAuth": []}]
-            assert paths["/v0/notes/records"]["get"]["security"] == [
-                {"cookieAuth": []},
-                {"bearerAuth": []},
-            ]
+            assert "security" not in paths[path]["get"]
+            assert "security" not in paths["/v0/notes/records"]["get"]
 
     asyncio.run(scenario())
 

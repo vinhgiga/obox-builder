@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import keyword
+import re
 import secrets
 import sys
 import unicodedata
@@ -135,6 +136,10 @@ def startapp(name: str, directory: Path | None = None) -> str:
         )
 
     module = ".".join(parts)
+    ascii_name = unicodedata.normalize("NFKD", parts[-1]).encode("ascii", "ignore").decode()
+    label = re.sub(r"[^a-z0-9_]+", "_", ascii_name.lower()).strip("_") or "app"
+    if not label[0].isalpha() or label in {"en", "vi"}:
+        label = f"app_{label}"
     config = unicodedata.normalize("NFKC", name.title().replace("_", "")) + "Config"
     if not config.isidentifier():
         config = "_" + config
@@ -144,7 +149,7 @@ def startapp(name: str, directory: Path | None = None) -> str:
         _APP_FILES,
         {
             "__APP_CONFIG__": config,
-            "__APP_MODULE__": json.dumps(module, ensure_ascii=False),
+            "__APP_NAME__": json.dumps(label, ensure_ascii=False),
         },
     )
     return f"{module}.apps.{config}"

@@ -1,43 +1,55 @@
-"""The FastAPI adapter; public configuration belongs to conf.settings."""
+"""Explicit FastAPI integration and lifecycle."""
 
-from __future__ import annotations
-
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from typing import Any
+from contextlib import AsyncExitStack
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
-from obox.apps import apps
+from obox.apps import AppConfig, apps
 from obox.conf import settings
+from obox.core.exceptions import ImproperlyConfigured
+from obox.db.engine import close_engines
+
+if TYPE_CHECKING:
+    from obox.runtime.runtime import _Runtime
 
 
 class Obox:
-    def __init__(self, app: FastAPI, *, docs_permission: str = "site.view_api_docs") -> None:
-        from obox.contrib import admin
-        from obox.db.engine import close_engines
-        from obox.runtime.config import RuntimeConfig
+    """Register Obox after host routes, and call startup and shutdown from the host lifespan."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self.app = app
+        self._pending: list[AppConfig] = []
+        self._runtime: _Runtime
+        self._stack: AsyncExitStack | None = None
+
+    def add_app(self, config: AppConfig) -> None:
+        if hasattr(self, "_runtime"):
+            raise ImproperlyConfigured("Add applications before discovery.")
+        self._pending.append(config)
+
+    def discover(self) -> None:
         from obox.runtime.runtime import _Runtime
 
-        apps.populate(settings.INSTALLED_APPS)
-        configs = apps.get_app_configs()
-        self.app = app
-        self._runtime = _Runtime(
-            app,
-            settings=RuntimeConfig.from_settings(),
-            app_configs=configs,
-            admin_targets=admin.site._discover(configs),
-            enforce_permissions=True,
-            docs_permission=docs_permission,
-        )
-        lifespan = app.router.lifespan_context
+        if not hasattr(self, "_runtime"):
+            apps.populate(settings.INSTALLED_APPS, added=self._pending)
+            self._pending.clear()
+            self._runtime = _Runtime(self.app, app_configs=apps.get_app_configs())
 
-        @asynccontextmanager
-        async def managed(app: FastAPI) -> AsyncIterator[Any]:
-            try:
-                async with lifespan(app) as state:
-                    yield state
-            finally:
-                await close_engines()
+    def check(self) -> None:
+        self.discover()
+        self._runtime.check()
 
-        app.router.lifespan_context = managed
+    async def startup(self) -> None:
+        if self._stack is not None:
+            raise RuntimeError("Obox is already running.")
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(close_engines)
+            self.discover()
+            await self._runtime.startup(stack)
+            self._stack = stack.pop_all()
+
+    async def shutdown(self) -> None:
+        if (stack := self._stack) is not None:
+            self._stack = None
+            await stack.aclose()

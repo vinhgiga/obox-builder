@@ -8,6 +8,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from fastapi import FastAPI
+from obox.api import CrudApi, action
 from obox.apps import AppConfig
 from obox.contrib.auth.apps import Auth
 from obox.contrib.auth.models import Base as AuthBase
@@ -94,11 +95,31 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
     class Widgets(TemplateView):
         template_name = "obox/index.html"
 
+    def permission_api(name: str, *permissions: str) -> type[CrudApi]:
+        methods: dict[str, Any] = {}
+        for grant in permissions:
+
+            @action.get(permission=grant)
+            async def endpoint(self: CrudApi) -> dict[str, str]:
+                return {}
+
+            methods[grant] = endpoint
+        return type("PermissionApi", (CrudApi,), {"name": name, **methods})
+
+    standard = ("list", "retrieve", "create", "update", "delete")
+
     class Admin(AppConfig):
         name = "admin"
-        routes = [Route("/widgets", Widgets)]
+        views = [Route("/widgets", Widgets)]
+        apis = [permission_api("widgets", *standard)]
 
-    config = Admin("tests")
+    class Blog(AppConfig):
+        name = "blog"
+        apis = [permission_api("articles", *standard, "approve", "export")]
+
+    configs = [Admin("tests"), Blog("tests")]
+    if not admin:
+        configs.append(AppConfig.create("obox.contrib.auth.apps.AuthConfig"))
     app = build_runtime(
         FastAPI(),
         settings=RuntimeConfig(
@@ -112,32 +133,9 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
                 },
             ],
         ),
-        app_configs=[config, AppConfig.create("obox.contrib.auth.apps.AuthConfig")]
-        if not admin
-        else [config],
+        app_configs=configs,
         features=[Auth(backend=StubBackend(principal), secure=False, admin=admin)],
     )
-    from fastapi import APIRouter, Depends
-    from obox.web.dependencies import api_context
-
-    # Host-defined permissions remain available without registering CRUD resources.
-    router = APIRouter()
-
-    async def endpoint() -> dict[str, str]:
-        return {}
-
-    for label, actions in (
-        ("admin.widgets", ("list", "retrieve", "create", "update", "delete")),
-        ("blog.articles", ("list", "retrieve", "create", "update", "delete", "approve", "export")),
-    ):
-        for action in actions:
-            router.add_api_route(
-                "/grants/" + label + "." + action,
-                endpoint,
-                dependencies=[Depends(api_context(permission=label + "." + action))],
-            )
-    app.include_router(router)
-
     return (app, engine)
 
 

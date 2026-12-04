@@ -17,7 +17,7 @@ from obox.apps import AppConfig
 
 class MigrationHistory:
     def __init__(self, apps: Sequence[AppConfig]) -> None:
-        self.paths = {app._label: app._directory.resolve() / "migrations" for app in apps}
+        self.paths = {app.name: app._directory.resolve() / "migrations" for app in apps}
         owners = {path: label for label, path in self.paths.items()}
         self.config = Config(output_buffer=StringIO())
         self.config.set_main_option("script_location", "obox.db:migrations")

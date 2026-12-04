@@ -23,7 +23,7 @@ from obox.runtime.context import Context
 from obox.views.generic import TemplateView
 from obox.web.dependencies import api_context
 
-from tests.runtime import build_runtime, sessions_for, track_checkouts
+from tests.runtime import build_runtime, runtime_lifespan, sessions_for, track_checkouts
 
 
 class ContextView(TemplateView):
@@ -64,7 +64,7 @@ def configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[AppConfig,
         for name in ("t1", "t2", "missing"):
             (templates / f"{name}.html").write_text("{{ title }}:{{ value }}")
         config = AppConfig(f"{package}.{label}")
-        config.routes = [
+        config.views = [
             Route(
                 f"/{name}",
                 page(f"{label}/{name}.html", ContextView),
@@ -100,8 +100,10 @@ def test_routes_bind_once_without_mutating_shared_declarations(
             assert bound.path == f"/{label}/{name}"
             assert second.routes[label, name] is not bound
     assert set(first.permissions) == {"first.pages.custom_action1", "second.pages.custom_action1"}
-    assert configs[0].routes[0].permission == "first.pages.custom_action1"
-    assert configs[0].routes[0].path == "/t1"
+    declaration = configs[0].views[0]
+    assert isinstance(declaration, Route)
+    assert declaration.permission == "first.pages.custom_action1"
+    assert declaration.path == "/t1"
 
 
 @pytest.mark.parametrize(
@@ -131,7 +133,7 @@ def test_route_permissions_enforce_exact_grants(
         app = FastAPI()
         build_runtime(app, configured(configs, lambda: actor), app_configs=configs)
         async with (
-            app.router.lifespan_context(app),
+            runtime_lifespan(app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client,
@@ -148,20 +150,20 @@ def test_route_permissions_enforce_exact_grants(
 def test_route_name_path_and_template_do_not_define_permission(
     configs: tuple[AppConfig, ...],
 ) -> None:
-    configs[0].routes = [Route("/reports", page("first/t1.html"), permission="first.pages.export")]
+    configs[0].views = [Route("/reports", page("first/t1.html"), permission="first.pages.export")]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     assert obox.routes["first", "reports"].permission == "first.pages.export"
     obox.check()
 
 
 def test_routes_without_permission_are_public(configs: tuple[AppConfig, ...]) -> None:
-    configs[0].routes = [Route("/open", page("first/t1.html"))]
+    configs[0].views = [Route("/open", page("first/t1.html"))]
 
     async def scenario() -> None:
         app = FastAPI()
         build_runtime(app, configured(configs), app_configs=configs)
         async with (
-            app.router.lifespan_context(app),
+            runtime_lifespan(app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client,
@@ -186,8 +188,8 @@ def test_invalid_route_paths_fail(path: str) -> None:
 
 
 def test_missing_template_fails_before_opening_database(configs: tuple[AppConfig, ...]) -> None:
-    configs[0].routes = [Route("/missing", page("first/absent.html"))]
-    obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
+    configs[0].views = [Route("/missing", page("first/absent.html"))]
+    obox = build_runtime(FastAPI(), configured(configs), app_configs=configs, check=False)
     with (
         track_checkouts(obox.session_factory) as checkouts,
         pytest.raises(ImproperlyConfigured, match=r"first/absent\.html"),
@@ -201,7 +203,7 @@ def test_dynamic_template_includes_are_allowed(
 ) -> None:
     templates = configs[0]._directory / "templates" / "first"
     (templates / "dynamic.html").write_text("{% include selected_template %}")
-    configs[0].routes = [Route("/dynamic", page("first/dynamic.html"))]
+    configs[0].views = [Route("/dynamic", page("first/dynamic.html"))]
     obox = build_runtime(FastAPI(), configured(configs), app_configs=configs)
     obox.check()
 
@@ -228,17 +230,16 @@ def test_invalid_route_view_is_rejected() -> None:
         Route("/report", object)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("field", ["routers", "routes"])
+@pytest.mark.parametrize("field", ["routes", "views"])
 def test_invalid_app_route_configuration_is_rejected(
     configs: tuple[AppConfig, ...], field: str
 ) -> None:
     app = FastAPI()
     setattr(configs[0], field, (object(),))
-    message = "Use only AppConfig" if field == "routers" else "mapped SQLAlchemy model"
+    message = "AppConfig.views" if field == "routes" else "ModelView"
     with pytest.raises(ImproperlyConfigured, match=message):
         build_runtime(app, configured(configs), app_configs=configs)
-    with pytest.raises(ImproperlyConfigured, match="Application setup failed"):
-        app.state.obox.check()
+    assert not hasattr(app.state, "obox")
 
 
 def test_api_routers_preserve_dependencies_lifespan_and_security_metadata(
@@ -266,10 +267,10 @@ def test_api_routers_preserve_dependencies_lifespan_and_security_metadata(
     ) -> dict[str, str]:
         return {"source": ctx.source}
 
-    configs[0].routes = [*configs[0].routes, public, private]
-
     async def scenario() -> None:
         app = FastAPI()
+        app.include_router(public, prefix="/v0/first")
+        app.include_router(private, prefix="/v0/first")
         build_runtime(
             app,
             settings=configured(configs, lambda: identities["principal"]),
@@ -278,11 +279,9 @@ def test_api_routers_preserve_dependencies_lifespan_and_security_metadata(
         )
         schema = app.openapi()
         assert "security" not in schema["paths"]["/v0/first/public/ping"]["get"]
-        assert schema["paths"]["/v0/first/private/report"]["get"]["security"] == [
-            {"cookieAuth": []}
-        ]
+        assert "security" not in schema["paths"]["/v0/first/private/report"]["get"]
         async with (
-            app.router.lifespan_context(app),
+            runtime_lifespan(app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client,

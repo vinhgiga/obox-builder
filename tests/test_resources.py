@@ -6,18 +6,24 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, Request
-from obox import ModelResource, Obox, permission_required
+from obox import ModelResource, permission_required
 from obox.api import ModelApi
 from obox.apps import AppConfig
 from obox.conf import settings
-from obox.contrib import admin
-from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal, ScopedIdentity
 from obox.db.engine import default_session_factory
-from obox.views.generic import DetailView, ModelView
+from obox.views.generic import CreateView, DeleteView, DetailView, GridView, ModelView, UpdateView
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from tests.runtime import (
+    CRUD_OPERATIONS,
+    configured_obox,
+    crud_api,
+    declarations,
+    model_views,
+    runtime_lifespan,
+)
 from tests.test_forms_integration import Item, configured
 
 
@@ -108,8 +114,7 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
     async def scenario() -> None:
         async with configured():
             app = authenticated_app()
-            admin.site.register(Items)
-            Obox(app)
+            configured_obox(app, declarations(model_views("item", Items), crud_api("item", Items)))
             api_path = "/v0/admin/item"
             item_path = f"{api_path}/1"
             delete_path = item_path
@@ -120,7 +125,7 @@ def test_resource_validation_permissions_and_defaults_are_shared() -> None:
             assert patch_schema["properties"]["name"]["minLength"] == 2
             assert "required" not in patch_schema
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app),
                     base_url="http://test",
@@ -213,8 +218,10 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
             async with engine.begin() as connection:
                 await connection.run_sync(AlbumBase.metadata.create_all)
             app = authenticated_app()
-            admin.site.register(AlbumResource)
-            Obox(app)
+            configured_obox(
+                app,
+                declarations(model_views("album", AlbumResource), crud_api("album", AlbumResource)),
+            )
             async with default_session_factory().begin() as session:
                 session.add(
                     Album(
@@ -224,7 +231,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
                 )
 
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app),
                     base_url="http://test",
@@ -294,6 +301,7 @@ def test_registered_model_api_supports_crud_and_camel_case_contract() -> None:
 def test_app_registration_custom_views_and_direct_adapters() -> None:
     class ItemApi(ModelApi):
         resource = Items
+        operations = CRUD_OPERATIONS
 
     class ItemDetail(DetailView):
         resource = Items
@@ -305,21 +313,24 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
 
     class ItemPages(ModelView):
         name = "inventory"
-        routes = [ItemDetail, Items.as_view()]
+        resource = Items
+        views = [ItemDetail, GridView, CreateView, UpdateView, DeleteView]
 
     class InventoryApi(ModelApi):
         name = "inventory"
         resource = Items
+        operations = CRUD_OPERATIONS
 
     class Inventory(AppConfig):
         name = "tests"
-        routes = [ItemPages, InventoryApi]
+        views = [ItemPages]
+        apis = [InventoryApi]
 
     async def scenario() -> None:
         async with configured():
             settings.INSTALLED_APPS = [Inventory("tests")]
             app = authenticated_app()
-            obox = Obox(app)
+            obox = configured_obox(app)
             nested = APIRouter(prefix="/custom")
             nested.include_router(
                 ItemDetail.as_router(
@@ -334,7 +345,7 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
             assert set(schema["/custom/items"]) == {"get", "post"}
             assert "/v0/inventory" not in schema
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app),
                     base_url="http://test",
@@ -361,30 +372,25 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize(
-    ("path", "guard", "message"),
-    [("/unguarded", False, "Missing route permission"), ("/{path:path}", True, "shadowed")],
-)
-def test_startup_audits_native_route_permissions_and_order(
-    path: str, guard: bool, message: str
-) -> None:
+@pytest.mark.parametrize("path", ["/unguarded", "/{path:path}"])
+def test_host_routes_can_override_obox_routes(path: str) -> None:
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             inner = APIRouter()
-            dependencies = [Depends(permission_required("tests.access"))] if guard else []
 
+            @inner.get(path)
             async def endpoint() -> dict[str, str]:
                 return {"state": "ready"}
 
-            inner.add_api_route(path, endpoint, methods=["GET"], dependencies=dependencies)
             outer = APIRouter()
             outer.include_router(inner)
             app.include_router(outer)
-            admin.site.register(Items)
-            Obox(app)
-            with pytest.raises(ImproperlyConfigured, match=message):
-                async with app.router.lifespan_context(app):
-                    pytest.fail("Invalid route configuration must fail at startup.")
+            configured_obox(app, declarations(model_views("item", Items), crud_api("item", Items)))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                host_path = "/v0/admin/item" if "{" in path else path
+                assert (await client.get(host_path)).json() == {"state": "ready"}
 
     asyncio.run(scenario())

@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from obox import ModelResource, forms
-from obox.contrib import admin
+from obox.apps import AppConfig
 from obox.views.generic import CreateView, ModelView
 from pydantic import BaseModel, Field
 
@@ -38,10 +38,13 @@ class ProductCreate(CreateView[Product]):
 
 class ProductPages(ModelView):
     name = "product"
-    routes = [ProductCreate, Products.as_view()]
+    resource = Products
+    views = [ProductCreate]
 
 
-admin.site.register(ProductPages)
+class ProductsConfig(AppConfig):
+    name = "products"
+    views = [ProductPages]
 ```
 
 The create view runs the same write validation as REST. For optional

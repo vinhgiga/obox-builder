@@ -5,19 +5,22 @@ path and carries its permission and menu behavior.
 
 ```python
 from obox.apps import AppConfig
+from obox.components.views import ComponentView
 from obox.routes import Route
-from obox.views.generic import TemplateView
+
+from .components import RevenueByDistributor, RevenueByRegion
 
 
-class RevenueView(TemplateView):
+class RevenueView(ComponentView):
     template_name = "sales/revenue.html"
     title = "Revenue"
+    component_names = ["revenueByRegion", "revenueByDistributor"]
 
 
 class SalesConfig(AppConfig):
-    name = "app.sales"
-    ui_prefix = "/workspace/sales"
-    routes = [
+    name = "sales"
+    components = [RevenueByRegion, RevenueByDistributor]
+    views = [
         Route(
             path="/revenue",
             permission="sales.view_sale",
@@ -26,24 +29,22 @@ class SalesConfig(AppConfig):
     ]
 ```
 
-Templates decide which components appear and where they sit:
+Templates place the components by their configured names.
 
 ```jinja
 {% extends base_template %}
 {% block content %}
   <div class="row row-cards">
     <div class="col-md-6">
-      {{ component("app.sales.components.RevenueByRegion") }}
+      {{ components.revenueByRegion }}
     </div>
     <div class="col-md-6">
-      {{ component("app.sales.components.RevenueByDistributor") }}
+      {{ components.revenueByDistributor }}
     </div>
   </div>
 {% endblock %}
 ```
 
-`component()` accepts an import path and literal `key`, `title`, and `filters`
-options. The app owns each binding and its data routes. A component's source
-policy and `components.access` permission protect its data independently from
-the route permission. Components appear in the JSON API only when listed in
-`AppConfig.components`.
+The app owns each binding and its data routes. A component's source policy and
+`components.access` permission protect its data independently of the page's
+route permission.

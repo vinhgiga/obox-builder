@@ -5,7 +5,8 @@ better: each public concept has a focused API and explicit behavior.
 The installation package is `obox-builder`; Python uses only `obox`.
 
 Use independent forms, generic HTML views, a shared `ModelResource` for CRUD policy,
-and `ModelApi` for typed REST endpoints. `Obox(app)` connects them to FastAPI.
+`ModelApi` for generated REST operations, and `CrudApi` for custom actions.
+Call `Obox.check()` to mount them on FastAPI.
 SQLAlchemy models and native requests remain visible; database work is asynchronous.
 
 Start with [installation](installation.md) and the [quickstart](examples/quickstart.md).

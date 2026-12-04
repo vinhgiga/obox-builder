@@ -37,7 +37,7 @@ to share field selection, validation and access rules between both surfaces.
 Register a `ModelView` subclass to customize HTML with `GridView`, `DetailView`,
 `CreateView`, `UpdateView` and `DeleteView` subclasses. Customize HTML form
 controls with `Form.field_options` and render them in Jinja templates. Mount a
-custom `ModelApi` router directly on FastAPI.
+custom `CrudApi` router directly on FastAPI.
 
 Native FastAPI routes declare a permission with `Depends(permission_required(...))`.
 Administrators assign permissions through roles. Keep the ASGI lifespan enabled

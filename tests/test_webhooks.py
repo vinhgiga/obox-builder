@@ -9,7 +9,7 @@ import os
 import socket
 import sys
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 from types import ModuleType
@@ -35,7 +35,7 @@ from obox.runtime.runtime import _Runtime
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import build_runtime
+from tests.runtime import build_runtime, runtime_lifespan
 
 
 class Base(DeclarativeBase):
@@ -161,13 +161,13 @@ async def application(
                 await create_record(operation["data"], ctx)
             return {}
 
-        app.include_router(router)
+        app.app.include_router(router)
         with (
             patch.object(plugin, "get_queryset", queryset),
             patch.object(plugin, "has_permission", allowed),
         ):
             async with (
-                app.app.router.lifespan_context(app.app),
+                runtime_lifespan(app.app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app.app), base_url="http://test"
                 ) as client,
@@ -684,7 +684,15 @@ def test_worker_cli_loads_factory_and_prunes_with_host_lifecycle(
                     sa.update(Event).values(occurred_at=now() - timedelta(days=8))
                 )
             module = ModuleType("_obox_webhook_cli_test")
-            created: list[_Runtime] = []
+            lifespans: list[str] = []
+
+            @asynccontextmanager
+            async def lifespan(host: FastAPI) -> AsyncIterator[None]:
+                async with AsyncExitStack() as stack:
+                    await host.state.obox.startup(stack)
+                    lifespans.append("start")
+                    yield
+                lifespans.append("shutdown")
 
             def factory() -> Any:
                 plugin = Webhooks(
@@ -693,7 +701,7 @@ def test_worker_cli_loads_factory_and_prunes_with_host_lifecycle(
                     resolve_principal=lambda *_: STAFF,
                 )
                 obox = build_runtime(
-                    FastAPI(),
+                    FastAPI(lifespan=lifespan),
                     settings=RuntimeConfig(
                         session_factory=app.session_factory,
                         secret_key="x" * 32,
@@ -701,7 +709,6 @@ def test_worker_cli_loads_factory_and_prunes_with_host_lifecycle(
                     ),
                     features=[plugin],
                 )
-                created.append(obox)
                 return obox.app
 
             vars(module)["factory"] = factory
@@ -712,8 +719,7 @@ def test_worker_cli_loads_factory_and_prunes_with_host_lifecycle(
                         app=module.__name__ + ":factory", factory=True, action=action, once=True
                     )
                 )
-            assert len(created) == 2
-            assert all(obox._frozen for obox in created)
+            assert lifespans == ["start", "shutdown"] * 2
             async with app.uow(principal=STAFF) as ctx:
                 assert await ctx.session.scalar(sa.select(sa.func.count()).select_from(Event)) == 0
 

@@ -1,7 +1,7 @@
 # Contrib integration contract — v0.1
 
 Contrib apps retain product-specific capabilities alongside the shared core
-settings, forms, generic views and `ModelApi` REST interface.
+settings, forms, generic views and `CrudApi` REST interface.
 
 Enable optional applications in INSTALLED_APPS. AppConfig.ready prepares their
 service configuration, and Obox attaches those services to the FastAPI host.

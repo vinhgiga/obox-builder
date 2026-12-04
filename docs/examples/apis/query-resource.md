@@ -3,9 +3,9 @@
 Configure query fields on the Resource so Grid and REST share them.
 
 ```python
-from fastapi import FastAPI
-from obox import ModelResource, Obox
-from obox.contrib import admin
+from obox import ModelResource
+from obox.api import ModelApi
+from obox.apps import AppConfig
 
 from .models import Product
 
@@ -16,12 +16,18 @@ class Products(ModelResource[Product]):
     ordering_fields = ["name", "price"]
 
 
-admin.site.register(Products)
-app = FastAPI()
-Obox(app)
+class ProductApi(ModelApi):
+    name = "product"
+    resource = Products
+    operations = ["list"]
+
+
+class ProductsConfig(AppConfig):
+    name = "products"
+    apis = [ProductApi]
 ```
 
-The collection is `/v0/admin/product` in this example. Append
+Install `ProductsConfig` to expose the collection at `/v0/products/product`. Append
 `?q=lamp&ordering=-price` to search and sort. Use `limit`, `offset` and
 `includeTotal=true` to page through the results. The complete
 [query contract](../../reference/api.md#collection-parameters-and-response)

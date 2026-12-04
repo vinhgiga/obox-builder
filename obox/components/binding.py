@@ -6,7 +6,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends
-from fastapi.routing import iter_route_contexts
 
 from obox.components.ui import build_component_ui
 from obox.components.views import ComponentView
@@ -24,7 +23,7 @@ def bind_templates(runtime: _Runtime) -> None:
     for label, config in runtime.apps.items():
         router = APIRouter()
         used = {}
-        for declaration in config.routes:
+        for declaration in config.views:
             if not isinstance(declaration, Route):
                 continue
             name = declaration.name
@@ -32,6 +31,8 @@ def bind_templates(runtime: _Runtime) -> None:
             if key in runtime._routes:
                 raise ImproperlyConfigured(f"Route {label}.{name} is already registered.")
             permission = declaration.permission
+            if permission and not permission.startswith(label + "."):
+                raise ImproperlyConfigured(f"View permissions must belong to {label}.")
             page = replace(declaration, path=config._ui_prefix + declaration.path)
             view = page.view
             components = []
@@ -69,12 +70,6 @@ def bind_templates(runtime: _Runtime) -> None:
                 if permission
                 else [],
             )
-            if permission is None:
-                runtime._public_routes.update(
-                    id(route.original_route)
-                    for route in iter_route_contexts(router.routes)
-                    if route.name == route_name
-                )
         if router.routes:
             runtime.include_router(router, ui=True)
         services = [service for service in used.values() if service.query_model is not None]

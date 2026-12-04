@@ -6,7 +6,7 @@ from obox.contrib._apps import FeatureConfig
 
 
 class FilesConfig(FeatureConfig):
-    name = "obox.contrib.files"
+    name = "files"
     feature = "Files"
     setting = "FILES"
 

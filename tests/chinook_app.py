@@ -34,6 +34,7 @@ from obox.resources import ModelResource
 from obox.runtime.config import RuntimeConfig
 from obox.views.generic import (
     CreateView,
+    DeleteView,
     DetailView,
     GridView,
     IndexView,
@@ -57,7 +58,7 @@ from tests.chinook_models import (
     PlaylistTrack,
     Track,
 )
-from tests.runtime import build_runtime, resource_for
+from tests.runtime import CRUD_OPERATIONS, build_runtime, resource_for, runtime_lifespan
 from tests.storage import database
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -263,7 +264,8 @@ class RockGrid(TrackGrid):
 
 class RockTracks(ModelView):
     name = "rock_tracks"
-    routes = [RockGrid, TrackResource.as_view(actions=["list"])]
+    resource = TrackResource
+    views = [RockGrid]
 
 
 CHILD = {
@@ -318,8 +320,7 @@ class RecordDetail(DetailView[Any]):
 
 class ChinookConfig(AppConfig):
     name = "admin"
-    routes = [
-        RockTracks,
+    components = [
         Pivot(
             name="revenue",
             source=Invoice,
@@ -327,32 +328,40 @@ class ChinookConfig(AppConfig):
             rows=["billing_country", "billing_city"],
             values=[Measure(), Measure("sum", "total")],
         ),
+    ]
+    views = [
+        RockTracks,
         *[
             type(
                 f"{model.__name__}Views",
                 (ModelView,),
                 {
                     "name": alias(model),
-                    "routes": [
+                    "resource": resource,
+                    "views": [
                         {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
                             model, ChinookGrid
                         ),
-                        *([RecordDetail] if model in CHILD else []),
-                        *([EmployeeCreate, EmployeeUpdate] if model is Employee else []),
-                        resource.as_view(),
+                        RecordDetail if model in CHILD else DetailView,
+                        *(
+                            [EmployeeCreate, EmployeeUpdate]
+                            if model is Employee
+                            else [CreateView, UpdateView]
+                        ),
+                        DeleteView,
                     ],
                 },
             )
             for model, resource in RESOURCES.items()
         ],
-        *[
-            type(
-                f"{model.__name__}Api",
-                (ModelApi,),
-                {"name": alias(model), "resource": resource},
-            )
-            for model, resource in RESOURCES.items()
-        ],
+    ]
+    apis = [
+        type(
+            f"{model.__name__}Api",
+            (ModelApi,),
+            {"name": alias(model), "resource": resource, "operations": CRUD_OPERATIONS},
+        )
+        for model, resource in RESOURCES.items()
     ]
 
 
@@ -440,7 +449,7 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
             features=[auth, Idempotency(), Analytics()],
         )
         async with (
-            app.router.lifespan_context(app),
+            runtime_lifespan(app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",

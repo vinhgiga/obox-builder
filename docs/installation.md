@@ -30,9 +30,7 @@ register its `AppConfig` in `INSTALLED_APPS`, then run `uv run obox makemigratio
 revisions before applying them.
 
 Configure database credentials, `DEBUG = False`, and secure cookies in production.
-The scaffold serves `/docs`, `/redoc`, and `/openapi.json` while `DEBUG` is
-enabled; Obox protects them with the `site.view_api_docs` permission. Setting
-`DEBUG = False` disables them. Pass a value such as
-`docs_permission="site.api_docs"` to `Obox` to use another permission. Set
+The scaffold enables FastAPI's `/docs`, `/redoc`, and `/openapi.json` while
+`DEBUG` is on. Configure docs access in the FastAPI application. Set
 `SECRET_KEY` for Activity or Analytics and a persistent directory for Files.
 See [settings](reference/settings.md) and [quickstart](examples/quickstart.md).

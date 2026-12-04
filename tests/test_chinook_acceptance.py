@@ -26,13 +26,21 @@ from obox.contrib.auth.models import Role, User
 from obox.contrib.auth.passwords import hash_password
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
+from obox.views.generic import DeleteView, DetailView, GridView, UpdateView
 from playwright.async_api import Browser, BrowserType, Error
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from tests.chinook_app import API, RESOURCES, UI, chinook
 from tests.chinook_models import Artist, Base, Invoice, Track
-from tests.runtime import build_runtime, collection_filter
+from tests.runtime import (
+    CRUD_OPERATIONS,
+    build_runtime,
+    collection_filter,
+    crud_api,
+    declarations,
+    model_views,
+)
 
 Client = httpx.AsyncClient
 Sessions = async_sessionmaker[AsyncSession]
@@ -798,7 +806,8 @@ def test_C69_C70_auth_and_integration(run: Run) -> None:
 
         class Prefixed(AppConfig):
             name = "records"
-            routes = [RESOURCES[Artist]]
+            views = [model_views("artist", RESOURCES[Artist])]
+            apis = [crud_api("artist", RESOURCES[Artist])]
 
         host = FastAPI()
 
@@ -1027,11 +1036,10 @@ def test_A05_A08_analytics_sql_parity(run: Run) -> None:
 
 def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
     async def case(_client: Client, sessions: Sessions, _app: FastAPI) -> None:
-        from obox.api import ModelApi
+        from obox.api import ModelApi, CrudApi
         from obox.forms import Field, Form
         from obox.resources import ModelResource
         from obox.runtime.config import RuntimeConfig
-        from obox.runtime.registration import mount_resource
         from obox.views.generic import CreateView, ModelView
 
         from tests.chinook_models import Genre
@@ -1063,13 +1071,15 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
 
         class GenreViews(ModelView):
             name = "genre"
-            routes = [GenreCreate, Genres.as_view()]
+            resource = Genres
+            views = [GenreCreate, GridView, DetailView, UpdateView, DeleteView]
 
         class GenreApi(ModelApi):
             name = "genre"
             resource = Genres
+            operations = CRUD_OPERATIONS
 
-        def make_app(*targets: type[Any]) -> FastAPI:
+        def make_app(*targets: type[ModelView] | type[CrudApi]) -> FastAPI:
             service = build_runtime(
                 FastAPI(),
                 RuntimeConfig(
@@ -1078,9 +1088,8 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
                         id=1, is_authenticated=True, is_superuser=True
                     ),
                 ),
+                app_configs=[declarations(*targets)],
             )
-            for target in targets:
-                mount_resource(service, target)
             return service.app
 
         app = make_app(GenreViews, GenreApi)
@@ -1106,7 +1115,6 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
             genre_alias: Mapped[str | None]
 
         class UpdatedGenreResource(ModelResource[UpdatedGenre]):
-            name = "genre"
             model = UpdatedGenre
 
         async with sessions.begin() as db:
@@ -1114,7 +1122,9 @@ def test_A10_custom_controls_and_restart_schema(run: Run) -> None:
             prefix = f'"{namespace[None]}".' if namespace else ""
             await db.execute(sa.text(f"ALTER TABLE {prefix}genre ADD COLUMN genre_alias VARCHAR"))
 
-        restarted = make_app(UpdatedGenreResource)
+        restarted = make_app(
+            model_views("genre", UpdatedGenreResource), crud_api("genre", UpdatedGenreResource)
+        )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=restarted), base_url="http://test"
         ) as client:

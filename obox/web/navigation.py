@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from fastapi.routing import iter_route_contexts
 from starlette._utils import get_route_path
 
 from obox.core.exceptions import NotAuthenticated, NotFound
 from obox.core.principal import has_permission
 from obox.runtime.context import Context
+from obox.views.generic.edit import CreateView
+from obox.views.generic.list import GridView
+from obox.views.generic.model import ModelView
 from obox.web.i18n import localize, translate
 from obox.web.rendering import template_response
 from obox.web.routes import OboxRoute
@@ -28,7 +30,7 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
     ):
         return result
     for config in obox.apps.values():
-        app_label = config._label
+        app_label = config.name
         entries: list[dict[str, Any]] = []
         entries.extend(
             {
@@ -43,20 +45,23 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
             and route.menu
             and (route.permission is None or has_permission(ctx.principal, route.permission))
         )
-        entries.extend(
-            {
-                "label": item["label"],
-                "url": localize(request, item["url"], rooted=True),
-                "kind": "resource",
-                "list_url": localize(request, item["url"], rooted=True),
-                "add_url": localize(request, item["url"] + "/new", rooted=True)
-                if item["create_permission"]
-                and has_permission(ctx.principal, item["create_permission"])
-                else None,
-            }
-            for item in getattr(config, "_registered_resources", ())
-            if has_permission(ctx.principal, item["list_permission"])
-        )
+        for view in config.views:
+            if isinstance(view, type) and issubclass(view, ModelView) and view.has_view(GridView):
+                grant = f"{app_label}.{view.name}"
+                if has_permission(ctx.principal, f"{grant}.list"):
+                    url = localize(request, f"/{app_label}/{view.name}")
+                    can_create = view.has_view(CreateView) and has_permission(
+                        ctx.principal, f"{grant}.create"
+                    )
+                    entries.append(
+                        {
+                            "label": view.resource.model.__name__,
+                            "url": url,
+                            "kind": "resource",
+                            "list_url": url,
+                            "add_url": url + "/new" if can_create else None,
+                        }
+                    )
         entries.extend(await config.get_navigation(obox, request, ctx))
         if entries:
             result.append(
@@ -134,11 +139,7 @@ def build_catalog(obox: _Runtime) -> APIRouter:
             ),
         )
 
-    has_admin_get = any(
-        route.path_format == "/admin" and "GET" in (route.methods or ())
-        for route in iter_route_contexts(obox.app.routes)
-    )
-    if not has_admin_get:
+    if all(config._ui_prefix != "/admin" for config in obox.apps.values()):
 
         @router.get("/admin", name="obox_index")
         async def index(request: Request, ctx: Context = dependency) -> HTMLResponse:
@@ -153,8 +154,8 @@ def build_catalog(obox: _Runtime) -> APIRouter:
     for config in obox.apps.values():
         router.add_api_route(
             config._ui_prefix,
-            app_home(config._label),
-            name=f"obox_app_{config._label}",
+            app_home(config.name),
+            name=f"obox_app_{config.name}",
             response_class=HTMLResponse,
         )
     return router

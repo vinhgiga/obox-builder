@@ -49,10 +49,10 @@ class Example(Base):
 @pytest.mark.parametrize(
     ("operations", "message"),
     [
-        ("list", "sequence of action names"),
+        ("list", "valid resource API operations"),
         ([], "valid resource API operations"),
         (["sync"], "valid resource API operations"),
-        (["list", "list"], "Duplicate API route"),
+        (["list", "list"], "Duplicate Obox route"),
     ],
 )
 def test_api_rejects_invalid_operations(operations: Any, message: str) -> None:

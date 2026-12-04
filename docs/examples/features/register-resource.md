@@ -1,18 +1,16 @@
 # Register a resource
 
-Register a `ModelResource` to expose its default HTML and REST CRUD routes.
-The registration accepts a resource class or a `ModelView` class that binds a
-resource to custom HTML views.
+Declare a shared `ModelResource` and select the HTML views and REST operations to expose.
 
 ## REST detail response
 
-The default REST prefix is `/v0`. A directly registered resource uses its
-model's class name in `snake_case` under `/v0/admin`. For example, map
-Chinook's `album` table:
+The default REST prefix is `/v0`. This example publishes a detail operation for
+Chinook's `album` table.
 
 ```python
 from obox import ModelResource
-from obox.contrib import admin
+from obox.api import ModelApi
+from obox.apps import AppConfig
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -32,7 +30,15 @@ class AlbumResource(ModelResource[Album]):
     model = Album
 
 
-admin.site.register(AlbumResource)
+class AlbumApi(ModelApi):
+    name = "album"
+    resource = AlbumResource
+    operations = ["retrieve"]
+
+
+class AlbumsConfig(AppConfig):
+    name = "admin"
+    apis = [AlbumApi]
 ```
 
 `GET /v0/admin/album/1` returns one detail record with camelCase JSON keys:
@@ -78,26 +84,12 @@ class ProductResource(ModelResource[Product]):
     ordering = ["name"]
 ```
 
-Use `admin.site.register(ProductResource)` for direct registration or declare
-the resource in `AppConfig.routes`.
+Declare the HTML classes in `ModelView.views` and REST operations in
+`ModelApi.operations`. Register both in the app config.
 
 ```python
+from obox.api import ModelApi
 from obox.apps import AppConfig
-
-
-class ProductsConfig(AppConfig):
-    name = "catalog"
-    routes = [ProductResource]
-```
-
-The app-prefixed collections are `/catalog/product` and
-`/v0/catalog/product`. Both use the model class name in `snake_case` by
-default. A resource registration exposes both surfaces.
-
-Customize the generated HTML by registering a `ModelView` subclass. It owns
-the resource association, route name, and custom view classes.
-
-```python
 from obox.views.generic import GridView, ModelView
 
 
@@ -107,17 +99,25 @@ class ProductGrid(GridView):
 
 class ProductPages(ModelView):
     name = "products"
-    routes = [ProductGrid, ProductResource.as_view()]
+    resource = ProductResource
+    views = [ProductGrid]
+
+
+class ProductApi(ModelApi):
+    name = "products"
+    resource = ProductResource
+    operations = ["list", "retrieve"]
 
 
 class ProductsConfig(AppConfig):
     name = "catalog"
-    routes = [ProductPages]
+    views = [ProductPages]
+    apis = [ProductApi]
 ```
 
-For direct registration, call `admin.site.register(ProductPages)`. To customize REST
-routes, mount a `ModelApi` subclass separately. See the [custom REST route
-example](../apis/custom-action.md).
+The HTML collection is `/catalog/products` and the REST collection is
+`/v0/catalog/products`. See the [custom REST route example](../apis/custom-action.md)
+for actions beyond CRUD.
 
 Set `fields` to a fixed projection for sensitive models. Override
 `get_queryset(self)` to limit record visibility using `self.principal` before

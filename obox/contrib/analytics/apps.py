@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 
 class AnalyticsConfig(FeatureConfig):
-    name = "obox.contrib.analytics"
+    name = "analytics"
     feature = "Analytics"
     setting = "ANALYTICS"
 

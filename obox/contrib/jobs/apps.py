@@ -4,4 +4,4 @@ from obox.apps import AppConfig
 
 
 class JobsConfig(AppConfig):
-    name = "obox.contrib.jobs"
+    name = "jobs"

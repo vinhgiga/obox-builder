@@ -8,7 +8,7 @@ def model_label(model: type[Any]) -> tuple[str, str]:
 
     candidates = [config for config in apps.app_configs.values() if config._owns_model(model)]
     label = (
-        max(candidates, key=lambda config: len(config._package))._label
+        max(candidates, key=lambda config: len(config._package)).name
         if candidates
         else model.__module__.split(".")[-2]
         if "." in model.__module__

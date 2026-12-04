@@ -4,6 +4,6 @@ from obox.contrib._apps import FeatureConfig
 
 
 class WebhooksConfig(FeatureConfig):
-    name = "obox.contrib.webhooks"
+    name = "webhooks"
     feature = "Webhooks"
     setting = "WEBHOOKS"

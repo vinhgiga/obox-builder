@@ -9,19 +9,16 @@ registration signatures.
 | --- | --- |
 | `from obox import Obox, ModelResource, permission_required, setup` | FastAPI adapter, shared CRUD, route authorization and app loading |
 | `from obox.apps import AppConfig` | Installed app configuration and declarative registration |
-| `from obox.contrib import admin` | Direct model registration through `admin.site` |
 | `from obox.routes import Route` | HTML route declarations that bind views and permissions |
 | `from obox.components import Component` | Reusable component declarations |
 | `from obox.views.generic import ModelView, GridView, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
-| `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, api_context` | REST routes, authorization and schemas |
+| `from obox.api import CrudApi, ModelApi, action, ApiRequest, ApiResponse, Context, PUBLIC, api_context` | REST routes, authorization and schemas |
 | `from obox import forms` | Typed HTML forms and field controls |
 | `from obox.db import atomic` | Async transaction boundary |
 
-`admin.site.register(target)` and `AppConfig.routes` accept mapped SQLAlchemy
-models and `ModelResource`, `ModelView`, and `ModelApi` subclasses. A model or
-resource publishes both HTML and REST routes. Its registered name comes from
-the resource's `name` or the model's `__obox_name__`, with the model's
-`snake_case` name as a fallback.
+`AppConfig.views` accepts `ModelView` classes and `Route` declarations.
+`AppConfig.apis` accepts `CrudApi` and `ModelApi` classes. Each declaration uses
+the app's `name` as its namespace.
 
 `ModelResource` accepts a mapped `model`, optional shared Pydantic `schema`,
 `fields`, `readonly_fields`, `ordering`, `page_size`, `lookup_field` and
@@ -30,23 +27,22 @@ the resource's `name` or the model's `__obox_name__`, with the model's
 `get_queryset()` for scoped reads and `can()` and `get_writable_fields()` for
 write policy. `prepare_write()` can supply trusted values after validation.
 
-`ModelView` uses a required `name` and a sequence of `routes`. Register it in an
-app to expose HTML at `/<app>/<name>`. Use `ModelResource.as_view()` for the
-default CRUD routes or pass `actions` to select a subset. Use `GridView.field`
-for visible columns and `form_class` on create and update views for custom forms.
+Set `ModelView.name` and `resource` and list the view classes in `views`.
+This exposes HTML at `/<app>/<name>`. Use `GridView.field` for visible columns
+and `form_class` for custom create and update forms.
 
-Register `ModelApi` with `name` and `resource` to expose REST at
-`/v0/<app>/<name>`. Set `operations` to select generated endpoints and `router`
-to mount native FastAPI actions.
+Use `CrudApi` for decorated actions and `ModelApi` with a `resource` and explicit
+`operations` for CRUD. Both mount under `/v0/<app>/<name>` by default.
 
-`AppConfig.routes` accepts `Route` declarations that bind paths to `TemplateView` subclasses. Set the view's
-`template_name` on the class. Routes may set `permission` and `menu`. Templates declare components at their use site with
-`{{ component("package.module.Class") }}`. The supported literal options are
-`key`, `title`, and `filters`.
+Use `Route` in `AppConfig.views` to bind a path to a `TemplateView` subclass.
+Set `template_name` on the view, and set `permission` and `menu` on the route as needed.
+Declare reusable components in `AppConfig.components`.
 
-`Obox(app)` protects FastAPI's generated `/docs`, `/redoc`, and `/openapi.json`
-routes with `site.view_api_docs`. Set `docs_permission` to use another named
-permission. The scaffold enables docs while `DEBUG` is on.
+Instantiate `Obox(app)`, register host routes, then call `obox.check()` before
+serving requests. Discovery loads `INSTALLED_APPS` and any configs passed to
+`obox.add_app()` before discovery. The host's FastAPI lifespan awaits
+`obox.startup()` before yielding and `obox.shutdown()` in its cleanup.
+Configure docs and OpenAPI on the FastAPI app.
 
 Use `Depends(permission_required("app.action_model", html=True))` on HTML
 routes and omit `html=True` for REST routes. The dependency checks the named

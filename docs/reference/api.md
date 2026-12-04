@@ -1,18 +1,18 @@
 # Model REST API
 
-Register a `ModelResource` to generate HTML and REST CRUD together. Use
-`ModelApi` to group REST endpoints under an app namespace.
+Register a `ModelApi` in `AppConfig.apis` to expose selected operations on a shared
+`ModelResource`. Use `CrudApi` for custom actions.
 
 ## Generated routes
 
-`admin.site.register(Products)` exposes `/v0/admin/product` for resources outside
-an installed app. `AppConfig.routes` mounts a `ModelApi` at
-`/v0/<app>/<name>`, using the configured API version prefix.
+A `ModelApi` named `product` on the `admin` app mounts at
+`/v0/admin/product` with the default API prefix. Select operation names in
+`ModelApi.operations`.
 
 | Action | Method and path | Success | Permission |
 | --- | --- | --- | --- |
 | `list` | `GET /v0/admin/product` | 200 | `admin.product.list` |
-| `list` (groups) | `GET /v0/admin/product:groups` | 200 | `admin.product.list` |
+| `groups` | `GET /v0/admin/product:groups` | 200 | `admin.product.list` |
 | `retrieve` | `GET /v0/admin/product/{id}` | 200 | `admin.product.read` |
 | `create` | `POST /v0/admin/product` | 201 | `admin.product.create` |
 | `put` | `PUT /v0/admin/product/{id}` | 200 | `admin.product.update` |
@@ -60,32 +60,15 @@ with a `key` and `count` for each group. It includes `total` when requested.
 
 ## Customization and permissions
 
-`ModelApi` requires a `name` and accepts `apis`, a sequence of `BaseApi`
-classes and an optional `ModelResource.as_api()` declaration. The latter adds
-the default REST operations. An explicit API endpoint replaces a default
-with the same HTTP method and path.
+Set `name` on `CrudApi` and `ModelApi` subclasses. Set `resource` and `operations`
+on `ModelApi`. Select `["list", "retrieve"]` for read-only access. CRUD uses the
+permissions in the table and the resource's schema and write policy.
 
-`BaseApi.operations` selects generated operations from the table above.
-Set `resource` on the class or supply it through `ModelResource.as_api()` in
-the group. A `BaseApi` can also be mounted on a native FastAPI router with
-`ProductApi.as_router("/v0/product")`.
-
-Set `read_schema`, `create_schema`, or `update_schema` on `BaseApi` to customize
-the schemas for its generated operations. The read schema
-selects from the resource's readable fields. Create and update schemas add
-validation within the resource's writable fields. `update_schema` covers PUT
-and PATCH. The resource applies its own validation and write policy.
-
-Generated CRUD uses the permissions in the table. The `list` permission also
-applies to `:groups`. Select `["list", "retrieve"]` for a read-only API.
-
-Declare extra methods with `@action("POST", "/sync", permission=...)` on the
-`BaseApi` subclass. The decorator takes an HTTP method, a relative path, and
-FastAPI route options such as `status_code`. Use a permission string or a tuple
-that requires every permission. A required `ctx: Context` parameter
-receives the request context. A GET action supports HEAD and accepts
-`permission=PUBLIC`. Custom actions are registered before generated CRUD
-routes. Store per-request state on the context or in method locals. See the
+Declare extra methods with `@action.post("/sync", permission="sync")`. The
+permission resolves to `<app>.<name>.sync`. The decorator also accepts
+FastAPI route options such as `status_code`. Custom actions register before
+generated CRUD routes. Store request state in method locals or use
+`Depends(api_context())` to receive the request context. See the
 [custom action example](../examples/apis/custom-action.md).
 
 Use `api_context(permission=..., csrf=True)` on standalone FastAPI routes

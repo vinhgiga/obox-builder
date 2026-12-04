@@ -45,7 +45,7 @@ from obox.web.identity import get_principal
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import build_runtime
+from tests.runtime import build_runtime, runtime_lifespan
 
 
 class Base(DeclarativeBase):
@@ -237,7 +237,8 @@ async def application(
 
         class Reports(AppConfig):
             name = "admin"
-            routes = [Route("/report", Report), *widgets]
+            views = [Route("/report", Report)]
+            components = widgets
 
         config = Reports("obox")
         settings = RuntimeConfig(
@@ -249,7 +250,7 @@ async def application(
         app = build_runtime(
             FastAPI(), settings, app_configs=[config], features=[Analytics(**limits)]
         )
-        async with app.app.router.lifespan_context(app.app):
+        async with runtime_lifespan(app.app):
             async with app.uow(principal=STAFF) as ctx:
                 values = [
                     ("A", "East", "10"),

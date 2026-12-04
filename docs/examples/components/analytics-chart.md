@@ -5,9 +5,9 @@ the route's template.
 
 ```python
 from obox.apps import AppConfig
+from obox.components.views import ComponentView
 from obox.contrib.analytics import Bar, Sum
 from obox.routes import Route
-from obox.views.generic import TemplateView
 
 from app.sales.models import Sale
 
@@ -22,14 +22,16 @@ class RevenueByRegion(Bar):
     order = "-y"
 
 
-class RevenueView(TemplateView):
+class RevenueView(ComponentView):
     template_name = "sales/revenue.html"
     title = "Revenue"
+    component_names = ["revenueByRegion"]
 
 
 class SalesConfig(AppConfig):
-    name = "app.sales"
-    routes = [
+    name = "sales"
+    components = [RevenueByRegion]
+    views = [
         Route(
             path="/revenue",
             permission="sales.view_sale",
@@ -41,11 +43,10 @@ class SalesConfig(AppConfig):
 ```jinja
 {% extends base_template %}
 {% block content %}
-  {{ component("app.sales.components.RevenueByRegion") }}
+  {{ components.revenueByRegion }}
 {% endblock %}
 ```
 
 The source model's authorization policy controls aggregate and field access.
-The data endpoint also requires `sales.components.access`; a route permission
-does not grant component data access. Add the component to `AppConfig.components`
-only when it should also be published through the headless JSON API.
+The data endpoint requires `sales.components.access` in addition to any
+permission and source policy declared by the component.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Sequence
 from importlib import import_module
 from importlib.util import find_spec
@@ -17,48 +16,38 @@ from sqlalchemy.orm import Mapper
 from obox.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 
 if TYPE_CHECKING:
-    from fastapi import APIRouter, Request
+    from fastapi import Request
 
+    from obox.api import CrudApi
     from obox.components.declarations import Component
     from obox.routes import Route
     from obox.runtime.context import Context
     from obox.runtime.runtime import _Runtime
-
-
-def _app_label(name: str) -> str:
-    label = name.rsplit(".", 1)[-1]
-    if not re.fullmatch(r"[a-z][a-z0-9_]*", label):
-        label = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()
-        label = re.sub(r"[^a-z0-9_]+", "_", label).strip("_") or "app"
-    return f"app_{label}" if not label[0].isalpha() or label in {"en", "vi"} else label
+    from obox.views.generic.model import ModelView
 
 
 class AppConfig:
     name: str
-    routes: Sequence[type[Any] | Route | Component | APIRouter] = ()
+    views: Sequence[type[ModelView] | Route] = []
+    apis: Sequence[type[CrudApi]] = []
+    components: Sequence[type[Component] | Component] = []
 
     def __init__(self, app_name: str | None = None) -> None:
-        name = getattr(self, "name", None) or app_name
-        if not isinstance(name, str) or not name:
-            raise ImproperlyConfigured("AppConfig must define name.")
-        self.name = name
-        package, _, config_module = type(self).__module__.rpartition(".")
-        if config_module == "apps" and package.rsplit(".", 1)[-1] == name:
-            self._package = app_name or package
-        else:
-            self._package = app_name or name
+        name = getattr(self, "name", None) or (app_name or "").rsplit(".", 1)[-1]
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            raise ImproperlyConfigured("AppConfig.name must be a lowercase identifier.")
+        self._package = app_name or type(self).__module__.rpartition(".")[0] or name
         locations = list(dict.fromkeys(getattr(import_module(self._package), "__path__", ())))
         if len(locations) != 1:
             raise ImproperlyConfigured(
                 f"Application {self._package!r} must have one package directory."
             )
         self._directory = Path(locations[0])
-        self._label = _app_label(name)
-        self._ui_prefix = f"/{self._label}"
+        self.name = name
+        self._ui_prefix = f"/{name}"
         self.models: dict[str, type[Any]] = {}
         self._tables: list[Table] = []
         self.apps: Apps
-        self._registered_resources: list[dict[str, str]] = []
 
     @classmethod
     def create(cls, entry: str) -> AppConfig:
@@ -66,31 +55,11 @@ class AppConfig:
         config = getattr(import_module(module), name, None) if module else None
         if not isinstance(config, type) or not issubclass(config, cls):
             raise ImproperlyConfigured(f"{entry!r} must identify an AppConfig class.")
-        if not getattr(config, "name", None):
-            raise ImproperlyConfigured(f"{entry!r} must define name.")
         return config()
 
-    def _check_options(self) -> None:
-        if any(
-            hasattr(self, option)
-            for option in (
-                "path",
-                "register",
-                "label",
-                "verbose_name",
-                "ui_prefix",
-                "api_prefix",
-                "tab_bar_color",
-                "components",
-                "routers",
-                "migration_tables",
-                "views",
-                "apis",
-            )
-        ):
-            raise ImproperlyConfigured("Use only AppConfig.name and AppConfig.routes.")
-
     def import_models(self) -> None:
+        self.models.clear()
+        self._tables.clear()
         if find_spec(self._package + ".models") is not None:
             module = import_module(self._package + ".models")
             for model in vars(module).values():
@@ -114,6 +83,15 @@ class AppConfig:
     def ready(self) -> None:
         pass
 
+    def check(self) -> None:
+        pass
+
+    async def startup(self) -> None:
+        pass
+
+    async def shutdown(self) -> None:
+        pass
+
     async def get_navigation(
         self, obox: _Runtime, request: Request, ctx: Context
     ) -> list[dict[str, Any]]:
@@ -126,26 +104,37 @@ class Apps:
         self.models_ready = self.ready = self.loading = False
         self._lock = RLock()
 
-    def populate(self, installed_apps: Sequence[str | AppConfig]) -> None:
+    def populate(
+        self, installed_apps: Sequence[str | AppConfig], *, added: Sequence[AppConfig] = ()
+    ) -> None:
         with self._lock:
-            if self.ready:
+            if self.ready and not added:
                 return
             if self.loading:
                 raise RuntimeError("populate() isn't reentrant")
             self.loading = True
-            for entry in installed_apps:
-                config = entry if isinstance(entry, AppConfig) else AppConfig.create(entry)
-                config._check_options()
-                if config._label in self.app_configs:
-                    raise ImproperlyConfigured(f"Application names aren't unique: {config.name}.")
-                self.app_configs[config._label] = config
-                config.apps = self
-            for config in self.app_configs.values():
-                config.import_models()
-            self.models_ready = True
-            for config in self.app_configs.values():
-                config.ready()
-            self.ready = True
+            previous = self.app_configs.copy()
+            try:
+                entries = added if self.ready else [*installed_apps, *added]
+                for entry in entries:
+                    config = entry if isinstance(entry, AppConfig) else AppConfig.create(entry)
+                    if config.name in self.app_configs:
+                        raise ImproperlyConfigured(f"App names must be unique: {config.name}.")
+                    self.app_configs[config.name] = config
+                    config.apps = self
+                new = [config for name, config in self.app_configs.items() if name not in previous]
+                for config in new:
+                    config.import_models()
+                self.models_ready = True
+                for config in new:
+                    config.ready()
+                self.ready = True
+            except BaseException:
+                self.app_configs = previous
+                self.models_ready = self.ready
+                raise
+            finally:
+                self.loading = False
 
     def get_app_configs(self) -> Sequence[AppConfig]:
         if not self.models_ready:

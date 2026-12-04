@@ -14,7 +14,7 @@ from obox.runtime.context import Context
 
 
 class ActivityConfig(AppConfig):
-    name = "obox.contrib.activity"
+    name = "activity"
     feature = "Activity"
     setting = "ACTIVITY"
 

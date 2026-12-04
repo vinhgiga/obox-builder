@@ -42,6 +42,7 @@ def run_cli(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
         [*_CLI, *args],
         cwd=project,
         env=project_env(project),
+        input="",
         capture_output=True,
         text=True,
         check=False,
@@ -185,7 +186,7 @@ def test_startapp_generates_an_importable_app(
     registry = Apps()
     registry.populate([entry])
     assert registry.ready
-    assert [config.name for config in registry.get_app_configs()] == ["example_apps.products"]
+    assert [config.name for config in registry.get_app_configs()] == ["products"]
 
 
 def test_startapp_uses_a_lowercase_label_for_an_uppercase_package(
@@ -196,8 +197,7 @@ def test_startapp_uses_a_lowercase_label_for_an_uppercase_package(
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
     config = AppConfig.create(startapp("StockItems"))
-    assert config.name == "StockItems"
-    assert config._label == "stockitems"
+    assert config.name == "stockitems"
 
 
 def test_generated_project_runs_in_an_isolated_process(
@@ -245,8 +245,8 @@ async def run():
             assert home.headers["location"].startswith("/auth/login")
             assert (await client.get("/admin/")).status_code == 404
             assert (await client.get("/auth/login", follow_redirects=True)).status_code == 200
-            assert (await client.get("/docs")).status_code == 303
-            assert (await client.get("/openapi.json")).status_code == 401
+            assert (await client.get("/docs")).status_code == 200
+            assert (await client.get("/openapi.json")).status_code == 200
 asyncio.run(run())
 """
     result = subprocess.run(  # noqa: S603 - generated project in isolated test directory

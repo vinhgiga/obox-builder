@@ -23,9 +23,16 @@ from obox.core.exceptions import (
 )
 from obox.core.principal import Identity, Principal
 from obox.runtime.config import RuntimeConfig
-from obox.runtime.registration import mount_resource
 from obox.runtime.runtime import _Runtime
-from obox.views.generic import GridView, ModelView, TemplateView
+from obox.views.generic import (
+    CreateView,
+    DeleteView,
+    DetailView,
+    GridView,
+    ModelView,
+    TemplateView,
+    UpdateView,
+)
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
@@ -36,7 +43,7 @@ from sqlalchemy.orm import (
     selectinload,
 )
 
-from tests.runtime import sessions_for
+from tests.runtime import CRUD_OPERATIONS, declarations, runtime_lifespan, sessions_for
 from tests.storage import database
 from tests.test_forms_integration import configured
 
@@ -130,13 +137,15 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
 
     class DirectoryPages(ModelView):
         name = "entries"
-        routes = [Index, Directory.as_view(actions=["list", "read"])]
+        resource = Directory
+        views = [Index, DetailView]
 
     async def principal(request: Request) -> Principal:
         return Principal(id=1, is_authenticated=True, is_superuser=True)
 
     class DirectoryAPI(ModelApi):
         resource = Directory
+        operations = CRUD_OPERATIONS
 
     async def scenario() -> None:
         template = tmp_path / "listing" / "resource_entries_grid.html"
@@ -159,14 +168,14 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
                 settings=RuntimeConfig(
                     session_factory=sessions, principal_dependency=principal, secret_key="s" * 32
                 ),
+                app_configs=[declarations(DirectoryPages)],
             )
             loader = runtime.templates.env.loader
             assert loader is not None
             runtime.templates.env.loader = ChoiceLoader([FileSystemLoader(tmp_path), loader])
-            mount_resource(runtime, DirectoryPages)
             app.include_router(DirectoryAPI.as_router("/api/entries"))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -326,10 +335,12 @@ def test_adapters_share_resource_rules_and_transaction_boundary(
 
     class EntryPages(ModelView):
         name = "entries"
-        routes = [Entries.as_view(actions=["create"])]
+        resource = Entries
+        views = [CreateView]
 
     class EntryApi(ModelApi):
         resource = Entries
+        operations = CRUD_OPERATIONS
 
     async def scenario() -> None:
         async with (
@@ -342,11 +353,11 @@ def test_adapters_share_resource_rules_and_transaction_boundary(
                 settings=RuntimeConfig(
                     session_factory=sessions, principal_dependency=principal, secret_key="s" * 32
                 ),
+                app_configs=[declarations(EntryPages)],
             )
-            mount_resource(runtime, EntryPages)
             app.include_router(EntryApi.as_router("/api/entries"))
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
@@ -490,7 +501,8 @@ def test_write_rule_violation_restores_object_before_rendering(tmp_path: Path, a
 
     class EditPages(ModelView):
         name = "entries"
-        routes = [Guarded.as_view(actions=[action])]
+        resource = Guarded
+        views = [{"update": UpdateView, "delete": DeleteView}[action]]
 
     async def actor() -> Principal:
         return Principal(
@@ -505,15 +517,15 @@ def test_write_rule_violation_restores_object_before_rendering(tmp_path: Path, a
             async with sessions.begin() as session:
                 session.add(Entry(id=1, owner_id=1, name="original"))
             app = FastAPI()
-            runtime = _Runtime(
+            _Runtime(
                 app,
                 settings=RuntimeConfig(
                     session_factory=sessions, principal_dependency=actor, secret_key="s" * 32
                 ),
+                app_configs=[declarations(EditPages)],
             )
-            mount_resource(runtime, EditPages)
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,

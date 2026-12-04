@@ -1,4 +1,6 @@
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -54,10 +56,21 @@ os.environ.setdefault("OBOX_SETTINGS_MODULE", "main")
 if not settings.configured:
     settings.configure(**Settings().model_dump())
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    await obox.startup()
+    try:
+        yield
+    finally:
+        await obox.shutdown()
+
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     debug=settings.DEBUG,
     openapi_url="/openapi.json" if settings.DEBUG else None,
+    lifespan=lifespan,
 )
 
 
@@ -68,3 +81,4 @@ else:
     app.include_router(HomeView.as_router("/", dependencies=[Depends(login_required(html=True))]))
 
 obox = Obox(app)
+obox.check()

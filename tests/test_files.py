@@ -15,11 +15,17 @@ from obox.contrib.files import IMAGES, File, Files, attachments
 from obox.contrib.files.models import Base as FileBase
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
-from obox.runtime.registration import mount_resource
 from obox.runtime.runtime import _Runtime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import build_runtime, collection_filter
+from tests.runtime import (
+    build_runtime,
+    collection_filter,
+    crud_api,
+    declarations,
+    model_views,
+    runtime_lifespan,
+)
 from tests.storage import database
 from tests.test_forms_integration import configured
 
@@ -62,10 +68,12 @@ async def application(tmp_path: Path) -> AsyncIterator[tuple[_Runtime, httpx.Asy
                 session_factory=factory, principal_dependency=principal, secret_key="x" * 32
             ),
             features=[Files(root=tmp_path / "media", models=(Document,))],
+            app_configs=[
+                declarations(model_views("documents", Documents), crud_api("documents", Documents))
+            ],
         )
-        mount_resource(app, Documents)
         async with (
-            app.app.router.lifespan_context(app.app),
+            runtime_lifespan(app.app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app.app),
                 base_url="http://test",
@@ -332,7 +340,7 @@ def test_file_protocol_headers_and_problems(tmp_path: Path) -> None:
             assert problem["errors"][0]["pointer"].startswith("#/")
             schema = app.app.openapi()
             assert (
-                "application/problem+json"
+                "application/json"
                 in schema["paths"]["/files"]["post"]["responses"]["422"]["content"]
             )
 

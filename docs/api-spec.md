@@ -1,8 +1,8 @@
 # Model REST API
 
-`ModelApi` groups REST endpoints under an app and resource name. Use
-`ModelResource.as_api()` for its generated endpoints. A `BaseApi` subclass can
-also be mounted with an explicit prefix via `ProductApi.as_router("/v0/product")`.
+`CrudApi` groups custom actions under an app and resource name. Use
+`ModelApi` to expose selected operations on a shared resource. Declare both
+kinds of API in `AppConfig.apis`.
 
 The collection supports GET and POST. `/{id}` supports GET, PUT, PATCH and DELETE.
 The list route accepts `q`, `ordering`, and JSON `filter` on allowed fields.
@@ -23,9 +23,9 @@ conflicts as 409.
 
 | Task | Declaration |
 | --- | --- |
-| Override a REST schema | `BaseApi.read_schema`, `create_schema`, or `update_schema` |
-| Select generated endpoints | `BaseApi.operations` |
-| Add a named API operation | `@action` on a `BaseApi` method |
+| Override a REST schema | `ModelResource.schema` |
+| Select generated endpoints | `ModelApi.operations` |
+| Add a named API operation | `@action.get` or another HTTP method decorator on a `CrudApi` method |
 | Add behavior shared by REST and HTML writes | `ModelResource.perform_create`, `perform_update` or `perform_destroy` |
 | Reuse a business operation across routes, jobs and commands | `ModelResource.service_class` |
 

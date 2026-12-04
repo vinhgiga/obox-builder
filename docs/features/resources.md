@@ -26,19 +26,12 @@ class ProductResource(ModelResource[Product]):
     ordering = ["name"]
 ```
 
-Register `ProductResource` to publish both HTML and REST CRUD.
+Use `ModelView` to select HTML views for the resource. Declare it in the app's
+`views` list.
 
 ```python
-from obox.contrib import admin
-
-admin.site.register(ProductResource)
-```
-
-Use `ModelView` to attach custom HTML views to a resource. Register the view
-class to apply its view declarations under a required route name.
-
-```python
-from obox.views.generic import GridView, ModelView
+from obox.apps import AppConfig
+from obox.views.generic import DetailView, GridView, ModelView
 
 from .resources import ProductResource
 
@@ -50,16 +43,18 @@ class ProductGrid(GridView):
 
 class ProductPages(ModelView):
     name = "product"
-    routes = [ProductGrid, ProductResource.as_view()]
+    resource = ProductResource
+    views = [ProductGrid, DetailView]
+
+
+class CatalogConfig(AppConfig):
+    name = "catalog"
+    views = [ProductPages]
 ```
 
-Use `admin.site.register(ProductPages)` to select custom views directly.
 `GridView` accepts `field`, `page_size`, query seeds, and `summaries`. Set
-`form_class` to customize edit forms. Register a `ModelApi` group to expose
-REST routes alongside these views.
-
-Declare `routes = [ProductPages]` on the app's `AppConfig` for app-prefixed
-routes and permissions such as `catalog.product.list`.
+`form_class` to customize edit forms. Declare a `ModelApi` in `CatalogConfig.apis`
+to expose selected REST operations alongside these views.
 
 See the [registration example](../examples/features/register-resource.md),
 [list customization](../examples/views/list-and-filters.md) and

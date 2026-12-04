@@ -115,9 +115,7 @@ def build_router(app: _Runtime, auth: Auth) -> APIRouter:
         if await request.body():
             raise BuilderValidationError({"__all__": ["Request body must be empty."]})
 
-    @router.get(
-        "/csrf", response_model=CSRFToken, name="obox_api_auth_csrf", openapi_extra={"security": []}
-    )
+    @router.get("/csrf", response_model=CSRFToken, name="obox_api_auth_csrf")
     async def csrf(request: Request) -> CSRFToken:
         return CSRFToken(csrf_token=get_token(request))
 
@@ -125,7 +123,6 @@ def build_router(app: _Runtime, auth: Auth) -> APIRouter:
         "/login",
         response_model=CurrentUser,
         name="obox_api_auth_login",
-        openapi_extra={"security": []},
     )
     async def login(request: Request, response: Response, data: Credentials) -> CurrentUser:
         cookie_request(request)

@@ -4,8 +4,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from obox import ModelResource, Obox
-from obox.contrib import admin
+from obox import ModelResource
 from obox.core.exceptions import ImproperlyConfigured, ResourceConflict
 from obox.core.principal import ANONYMOUS
 from obox.db.engine import default_session_factory
@@ -14,6 +13,7 @@ from obox.runtime.context import Context
 from sqlalchemy import select
 from sqlalchemy.exc import InvalidRequestError
 
+from tests.runtime import configured_obox, crud_api, declarations, model_views, runtime_lifespan
 from tests.test_forms_integration import Item, configured
 from tests.test_resources import authenticated_app
 
@@ -23,7 +23,7 @@ def test_on_commit_runs_in_order_after_outer_commit_and_session_close() -> None:
 
     async def scenario() -> None:
         async with configured():
-            runtime = Obox(authenticated_app())._runtime
+            runtime = configured_obox(authenticated_app())._runtime
             async with runtime.uow(principal=ANONYMOUS) as ctx:
                 ctx.session.add(Item(name="visible", price=Decimal("2")))
 
@@ -55,7 +55,7 @@ def test_rollback_discards_callbacks_in_affected_savepoints() -> None:
 
     async def scenario() -> None:
         async with configured():
-            runtime = Obox(authenticated_app())._runtime
+            runtime = configured_obox(authenticated_app())._runtime
             async with runtime.uow(principal=ANONYMOUS) as ctx:
                 ctx.on_commit(calls.append, "outer")
                 with pytest.raises(ValueError, match="rollback parent"):  # noqa: PT012
@@ -80,7 +80,7 @@ def test_outer_rollback_and_commit_failure_discard_callbacks() -> None:
 
     async def scenario() -> None:
         async with configured():
-            runtime = Obox(authenticated_app())._runtime
+            runtime = configured_obox(authenticated_app())._runtime
             with pytest.raises(ValueError, match="rollback"):  # noqa: PT012
                 async with runtime.uow(principal=ANONYMOUS) as ctx:
                     ctx.on_commit(calls.append, "outer rollback")
@@ -110,7 +110,6 @@ def test_rest_and_html_delete_share_after_commit_hook(caplog: pytest.LogCaptureF
         raise RuntimeError("notification failed")
 
     class Deletions(ModelResource[Item]):
-        name = "items"
         model = Item
 
         async def perform_destroy(self, obj: Item) -> None:
@@ -122,10 +121,11 @@ def test_rest_and_html_delete_share_after_commit_hook(caplog: pytest.LogCaptureF
     async def scenario() -> None:
         async with configured():
             app = authenticated_app()
-            admin.site.register(Deletions)
-            Obox(app)
+            configured_obox(
+                app, declarations(model_views("items", Deletions), crud_api("items", Deletions))
+            )
             async with (
-                app.router.lifespan_context(app),
+                runtime_lifespan(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app),
                     base_url="http://test",

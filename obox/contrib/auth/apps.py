@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 
 class AuthConfig(AppConfig):
-    name = "obox.contrib.auth"
+    name = "auth"
     _title = N_("Users and roles")
 
     async def get_navigation(
@@ -301,12 +301,6 @@ class Auth:
 
             routes = views.router(app, self)
         required_routes = {self.login_route, self.logout_route}
-        public = required_routes | {
-            self.password_reset_route,
-            self.password_reset_done_route,
-            self.password_reset_confirm_route,
-            self.password_reset_complete_route,
-        }
         if not required_routes <= {route.name for route in iter_route_contexts(routes.routes)}:
             raise ImproperlyConfigured(
                 "Auth routes must include the configured login and logout names."
@@ -342,10 +336,6 @@ class Auth:
                 permission="auth.manage_access",
             )
             self._admin_installed = True
-        if self.router is None and app._enforce_permissions:
-            for route in iter_route_contexts(routes.routes):
-                if route.name in public:
-                    app._public_routes.add(id(route.original_route))
         app.include_router(routes, ui=True)
         from obox.web.identity import get_principal
 
@@ -353,15 +343,6 @@ class Auth:
         if self.api:
             from obox.contrib.auth.api import build_router
 
-            api_routes = build_router(app, self)
-            if app._enforce_permissions:
-                for route in iter_route_contexts(api_routes.routes):
-                    if route.name in {
-                        "obox_api_auth_csrf",
-                        "obox_api_auth_login",
-                        "obox_api_auth_logout",
-                    }:
-                        app._public_routes.add(id(route.original_route))
-            app.include_router(api_routes)
+            app.include_router(build_router(app, self))
         app.add_ui_prefix(self.prefix)
         self._installed = True

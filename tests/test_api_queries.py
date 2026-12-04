@@ -18,12 +18,11 @@ from fastapi import FastAPI
 from obox.core.exceptions import ImproperlyConfigured
 from obox.core.principal import Principal
 from obox.runtime.config import RuntimeConfig
-from obox.runtime.registration import mount_resource
 from obox.runtime.runtime import _Runtime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.runtime import collection_filter, resource_for
+from tests.runtime import collection_filter, crud_api, declarations, resource_for, runtime_lifespan
 from tests.storage import database
 
 CUSTOMERS = "/api/admin/customers"
@@ -83,18 +82,23 @@ async def application(
 ) -> AsyncIterator[tuple[httpx.AsyncClient, async_sessionmaker[AsyncSession], FastAPI]]:
     async with database(tmp_path / "queries.sqlite3", (Base.metadata,)) as sessions:
         app = FastAPI()
-        runtime = _Runtime(
+        _Runtime(
             app,
             settings=RuntimeConfig(
                 api_prefix="/api",
                 session_factory=sessions,
                 principal_dependency=lambda: Principal(is_authenticated=True, is_superuser=True),
             ),
+            app_configs=[
+                declarations(
+                    crud_api("customers", resource_for(Customer), groups=True),
+                    crud_api("invoices", resource_for(Invoice)),
+                    crud_api("types", resource_for(TypedRow), groups=True),
+                )
+            ],
         )
-        for model, slug in [(Customer, "customers"), (Invoice, "invoices"), (TypedRow, "types")]:
-            mount_resource(runtime, resource_for(model, name=slug))
         async with (
-            app.router.lifespan_context(app),
+            runtime_lifespan(app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client,

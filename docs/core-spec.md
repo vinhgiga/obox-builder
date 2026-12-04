@@ -3,7 +3,7 @@
 This document describes the supported core API behavior. Runtime models are
 native SQLAlchemy models,
 requests are native Starlette/FastAPI requests, and templates use Jinja2.
-`Obox(app)` installs the FastAPI adapter. `ModelResource` shares model operations between HTML and REST.
+`Obox(app).check()` installs the FastAPI adapter. `ModelResource` shares model operations between HTML and REST.
 
 ## Settings and applications
 
@@ -56,14 +56,11 @@ See [File forms](examples/views/index.md#file-forms) for routing and list integr
 
 ## ModelResource registration
 
-Register a `ModelResource` or `ModelView` subclass on `Obox` or in
-`AppConfig.ready()`. Registration builds HTML and REST routes on FastAPI. The
-shared resource owns visibility, input validation and write policy. A
-`ModelView` subclass binds custom HTML views to that resource. In an installed
-app, call `self.register(...)` in `ready()`. See [ModelResource
-registration](examples/features/register-resource.md).
+Register a `ModelView` in `AppConfig.views` and a `ModelApi` in `AppConfig.apis`.
+Both can share a `ModelResource` for visibility, validation and write policy.
+See [ModelResource registration](examples/features/register-resource.md).
 
-Startup checks that routes have a permission policy. Generated CRUD uses
-`service.resource.action`, where `service` is the installed app label or `admin`
-for direct registration. HTML and REST use the same resource slug.
+`Obox.check()` validates Obox's route declarations before mounting them.
+Generated CRUD uses `service.resource.action`, where `service` is the
+`AppConfig.name` namespace.
 See [access control](features/access-control.md) for custom routes and role setup.

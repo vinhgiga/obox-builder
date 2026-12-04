@@ -21,7 +21,7 @@ from obox.contrib.auth.views import safe_redirect_url
 from obox.runtime.config import RuntimeConfig
 from obox.runtime.runtime import _Runtime
 
-from tests.runtime import build_runtime, sessions_for
+from tests.runtime import build_runtime, runtime_lifespan, sessions_for
 
 PASSWORD = "correct horse battery staple"  # noqa: S105 - test fixture
 
@@ -61,7 +61,7 @@ async def make_app(path: Path, max_age: int | None = None) -> AsyncIterator[_Run
         features=[auth],
     )
     try:
-        async with app.app.router.lifespan_context(app.app):
+        async with runtime_lifespan(app.app):
             yield app
     finally:
         await sessions.kw["bind"].dispose()
