@@ -2,14 +2,14 @@
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
 from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 from pydantic import AliasChoices, AliasPath
 from pydantic.alias_generators import to_camel
 from starlette._utils import get_route_path
@@ -17,13 +17,14 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware.exceptions import ExceptionMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Match, NoMatchFound
 from starlette.types import Message, Receive, Scope, Send
 
 from obox.core.exceptions import (
     BuilderValidationError,
     DomainError,
+    ImproperlyConfigured,
     InvalidQuery,
     NotAuthenticated,
     NotFound,
@@ -95,19 +96,66 @@ class MethodRoute(APIRoute):
         await super().handle(scope, receive, send)
 
 
+async def _html_error(request: Request, exc: Exception) -> Response:
+    from jinja2 import TemplateNotFound
+    from markupsafe import escape
+
+    from obox.web.rendering import template_response
+
+    if request.headers.get("x-obox-request") == "true":
+        return await api_problem(request, exc)
+    status = error_status(exc)
+    if status in {403, 404}:
+        try:
+            return await template_response(
+                request.app.state.obox.templates,
+                request=request,
+                name=f"{status}.html",
+                status_code=status,
+                context={
+                    **getattr(request.state, "obox_template_context", {}),
+                    "principal": request.scope.get("user"),
+                },
+            )
+        except TemplateNotFound:
+            pass
+    detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+    if isinstance(exc, RequestValidationError):
+        detail = "Invalid input."
+    return authentication_response(
+        request,
+        exc,
+        HTMLResponse(
+            escape(str(detail)), status_code=status, headers=getattr(exc, "headers", None)
+        ),
+        ui=True,
+    )
+
+
 class OboxRoute(MethodRoute):
+    _html = False
+
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
-        middleware = ExceptionMiddleware(
-            super().handle,
-            handlers={DomainError: api_problem, RequestValidationError: api_problem},
-        )
+        handler = _html_error if self._html else api_problem
+        handlers = {DomainError: handler, RequestValidationError: handler}
+        if self._html:
+            handlers[HTTPException] = handler
+        middleware = ExceptionMiddleware(super().handle, handlers=handlers)
 
         async def respond(message: Message) -> None:
+            if self._html and message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["Cache-Control"] = "private, no-store"
+                headers.add_vary_header("Cookie, Authorization, Accept-Language")
             if scope["method"] == "HEAD" and message["type"] == "http.response.body":
                 message = {**message, "body": b""}
             await send(message)
 
         await middleware(dict(scope), receive, respond)
+
+
+class HTMLRoute(OboxRoute):
+    _html = True
 
 
 def authentication_challenge(request: Request, auth: object | None) -> str:
@@ -386,3 +434,32 @@ class ApiRoute(MethodRoute):
                 RequestValidationError: api_problem,
             },
         )(scope, receive, respond)
+
+
+class ModelApiRoute(ApiRoute):
+    """The route type used by generated REST operations."""
+
+
+def is_generated_route(route: RouteContext) -> bool:
+    return isinstance(route.original_route, ModelApiRoute) or (route.name or "").startswith(
+        "obox:views:"
+    )
+
+
+def _route_key(method: str, path: str) -> tuple[str, str]:
+    return method, re.sub(r"\{[^}]+\}", "{}", path)
+
+
+def check_route_conflicts(
+    routes: Iterable[RouteContext], *, generated_only: bool = False, kind: str = "API route"
+) -> None:
+    registered: dict[tuple[str, str], bool] = {}
+    for route in routes:
+        if route.path is None:
+            continue
+        generated = is_generated_route(route)
+        for method in route.methods or ():
+            key = _route_key(method, route.path)
+            if key in registered and (not generated_only or generated or registered[key]):
+                raise ImproperlyConfigured(f"Duplicate {kind}: {method} {route.path}.")
+            registered[key] = generated

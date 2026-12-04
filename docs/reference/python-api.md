@@ -12,8 +12,8 @@ registration signatures.
 | `from obox.contrib import admin` | Direct model registration through `admin.site` |
 | `from obox.routes import Route` | HTML route declarations that bind views and permissions |
 | `from obox.components import Component` | Reusable component declarations |
-| `from obox.views.generic import ModelView, GridView, ListView, ViewConfig, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
-| `from obox.api import BaseApi, ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, action, api_context` | REST routes, authorization and schemas |
+| `from obox.views.generic import ModelView, GridView, DetailView, CreateView, UpdateView, DeleteView, FormView, TemplateView` | Generated and standalone HTML views |
+| `from obox.api import ModelApi, ApiRequest, ApiResponse, Context, PUBLIC, api_context` | REST routes, authorization and schemas |
 | `from obox import forms` | Typed HTML forms and field controls |
 | `from obox.db import atomic` | Async transaction boundary |
 
@@ -30,19 +30,17 @@ the resource's `name` or the model's `__obox_name__`, with the model's
 `get_queryset()` for scoped reads and `can()` and `get_writable_fields()` for
 write policy. `prepare_write()` can supply trusted values after validation.
 
-`ModelView` uses a required `name` and a sequence of `views`. Register it in an
-app to expose HTML at `/<app>/<name>`. Use `ModelResource.as_view()` to include
-the generated views.
-`GridView` accepts `fields`, `page_size`, and `view`. Use `template_name` for
-a custom layout. `CreateView` and `UpdateView` accept `form_class` and `fieldsets`.
+`ModelView` uses a required `name` and a sequence of `routes`. Register it in an
+app to expose HTML at `/<app>/<name>`. Use `ModelResource.as_view()` for the
+default CRUD routes or pass `actions` to select a subset. Use `GridView.field`
+for visible columns and `form_class` on create and update views for custom forms.
 
-`ModelApi` uses a required `name` and a sequence of `apis`. Register it in an
-app to expose REST at `/v0/<app>/<name>`. Use `ModelResource.as_api()` to include
-generated REST endpoints. Declare custom actions and schemas on `BaseApi`.
+Register `ModelApi` with `name` and `resource` to expose REST at
+`/v0/<app>/<name>`. Set `operations` to select generated endpoints and `router`
+to mount native FastAPI actions.
 
 `AppConfig.routes` accepts `Route` declarations that bind paths to `TemplateView` subclasses. Set the view's
-`template_name`, `title`, and `component_names` on the class. Routes may set
-`permission` and `menu`. Templates declare components at their use site with
+`template_name` on the class. Routes may set `permission` and `menu`. Templates declare components at their use site with
 `{{ component("package.module.Class") }}`. The supported literal options are
 `key`, `title`, and `filters`.
 

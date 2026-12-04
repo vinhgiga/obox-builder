@@ -1,16 +1,16 @@
-"""The default applications landing page."""
+from fastapi import Request, Response
 
-from typing import Any
-
-from obox.views.generic.base import TemplateView
+from obox.views.base import TemplateView
+from obox.web.i18n import translate
+from obox.web.navigation import app_list
 
 
 class IndexView(TemplateView):
     template_name = "obox/index.html"
-    title = "Applications"
 
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        return {
-            **super().get_context_data(**kwargs),
-            "applications": self.request.state.obox_catalog["apps"],
-        }
+    async def get(self, request: Request) -> Response:
+        return await self.render(
+            request,
+            title=translate(request, "Applications"),
+            applications=await app_list(request.app.state.obox, request, self.ctx),
+        )

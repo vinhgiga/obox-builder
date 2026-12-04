@@ -278,7 +278,7 @@ class _Runtime:
                     route.permission,
                     Permission(
                         route.permission,
-                        getattr(route.view, "title", None) or route.name,
+                        route.name.replace("_", " ").title(),
                         "page",
                     ),
                 )
@@ -449,14 +449,9 @@ class _Runtime:
 
     def _audit_routes(self) -> None:
         routes = list(iter_route_contexts(self.app.routes))
-        from obox.api import _ModelRoute, check_route_conflicts
+        from obox.web.routes import check_route_conflicts, is_generated_route
 
         check_route_conflicts(routes)
-
-        def generated(route: RouteContext) -> bool:
-            return isinstance(route.original_route, _ModelRoute) or (route.name or "").startswith(
-                ("obox:api:", "obox:views:")
-            )
 
         for i, route in enumerate(routes):
             if id(route.original_route) in self._public_routes:
@@ -484,7 +479,7 @@ class _Runtime:
                 route.path,
             )
             for previous in routes[:i]:
-                if not (generated(route) or generated(previous)):
+                if not (is_generated_route(route) or is_generated_route(previous)):
                     continue
                 if dynamic and "{" not in (previous.path or ""):
                     continue
@@ -500,7 +495,7 @@ class _Runtime:
     def check(self) -> None:
         from jinja2 import TemplateNotFound
 
-        from obox.api import check_route_conflicts
+        from obox.web.routes import check_route_conflicts
 
         if not self._configured:
             raise ImproperlyConfigured("Application setup failed.")

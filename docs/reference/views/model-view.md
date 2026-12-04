@@ -1,33 +1,34 @@
-# `ModelView`
+# ModelView
 
-`ModelView` groups HTML routes under an app and resource name. Set the required
-`name` and list the view classes in `views`. Add `ModelResource.as_view()` to
-fill in the default HTML routes and supply the shared resource to the views.
-Register REST routes separately through [`ModelApi`](../api.md).
+Set `name` and list the view classes in `routes`. The group uses one
+`ModelResource` and mounts at `/<app>/<name>`. Use a lowercase identifier for
+the app and group names.
 
 ```python
-from obox.apps import AppConfig
-from obox.views.generic import GridView, ModelView, ViewConfig
+from fastapi import APIRouter
 
-from .models import Product
+from obox.apps import AppConfig
+from obox.views.generic import GridView, ModelView
+
 from .resources import Products
 
 
-class ProductGrid(GridView[Product]):
-    title = "All products"
-    fields = ["name", "price"]
+class ProductGrid(GridView):
+    field = ["name", "price"]
+    sort = ["-price"]
 
 
-class ProductsByPrice(GridView[Product]):
-    name = "by_price"
-    title = "By price"
-    fields = ["name", "price"]
-    view = ViewConfig(sort=["-price"])
+actions = APIRouter()
+
+
+@actions.get("/status", name="status")
+async def status() -> dict[str, str]:
+    return {"state": "ready"}
 
 
 class ProductPages(ModelView):
     name = "products"
-    views = [ProductGrid, ProductsByPrice, Products.as_view()]
+    routes = [ProductGrid, Products.as_view(actions=["list", "read"]), actions]
 
 
 class CatalogConfig(AppConfig):
@@ -35,24 +36,20 @@ class CatalogConfig(AppConfig):
     routes = [ProductPages]
 ```
 
-`ProductGrid` handles `/catalog/products`. The selector links to the sorted grid
-at `/catalog/products/-/views/by_price`.
-Each grid keeps its own fields and query defaults. Use `name` on a saved view
-to choose its URL segment and `title` to set the visible label. Configure
-`Products.ordering_fields` to allow the `price` sort used in this example.
+`Products.as_view()` generates all five CRUD routes. Pass `actions` to select a
+subset. A view class listed alongside the declaration replaces the default
+for its action. The example above exposes these paths.
 
-## Attributes
+| Path | Permission |
+| --- | --- |
+| `/catalog/products` | `catalog.products.list` |
+| `/catalog/products/{pk}` | `catalog.products.read` |
+| `/catalog/products/status` | `catalog.products.status` |
 
-| Attribute | Default | Description |
-| --- | --- | --- |
-| `name` | required | URL segment following the app namespace. |
-| `views` | empty | View classes and an optional `ModelResource.as_view()` declaration. |
+The other default actions are `create` at `/new`, `update` at `/{pk}/edit`, and
+`delete` at `/{pk}/delete` relative to the group. Native FastAPI routes keep
+their endpoint signatures and dependencies. Obox derives the permission from
+the route name. Use a qualified name such as `catalog.products.status` when
+reversing custom routes with identical action names in different groups.
 
-The first grid handles the collection URL. A `DetailView`, `CreateView`,
-`UpdateView`, `DeleteView`, or `HistoryView` takes the corresponding route.
-Further grids and custom forms use `/-/views/<name>`.
-
-Collection views require the resource's `list` permission. Forms require its
-`create` permission. `CreateView` writes through the resource. A configured
-`FormView` can handle a custom submission. For direct registration, use
-`admin.site.register(ProductPages)`.
+Register a [ModelApi](../api.md) alongside the view group to expose REST routes.

@@ -126,26 +126,6 @@ def test_history_captures_same_transaction_actor_changes_and_rollback(tmp_path: 
     asyncio.run(scenario())
 
 
-def test_history_page_is_scoped_and_uses_tracked_fields(tmp_path: Path) -> None:
-    async def scenario() -> None:
-        async with runtime(tmp_path, admin=True) as (app, _, client):
-            async with app.uow(principal=ACTOR) as ctx:
-                visible = Entry(name="First", tenant=1, private_note="Sensitive")
-                hidden = Entry(name="Other tenant", tenant=2, private_note="Hidden")
-                ctx.session.add_all((visible, hidden))
-                await ctx.session.flush()
-                visible.name = "Second"
-                await ctx.session.flush()
-
-            page = await client.get("/admin/entry/1/history")
-            assert page.status_code == 200, page.text
-            assert "Second" in page.text
-            assert "Sensitive" not in page.text
-            assert (await client.get("/admin/entry/2/history")).status_code == 404
-
-    asyncio.run(scenario())
-
-
 def test_history_is_scoped_redacted_paginated_and_signed(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with runtime(tmp_path) as (app, _, client):

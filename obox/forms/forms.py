@@ -9,6 +9,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any, ClassVar, Generic, Literal, cast, get_args, get_origin
 
+from fastapi import Request, Response
 from pydantic import BaseModel, ValidationError
 from pydantic.fields import FieldInfo
 from starlette.datastructures import UploadFile
@@ -24,6 +25,7 @@ from obox.forms.fields import (
     JSONField,
     TreeChoiceField,
 )
+from obox.views.base import TemplateView
 
 S = TypeVar("S", bound=BaseModel, default=BaseModel)
 MISSING = object()
@@ -94,7 +96,8 @@ class BoundField:
         return {"" if item is None else str(item) for item in values}
 
 
-class Form(Generic[S]):
+class Form(TemplateView, Generic[S]):
+    template_name = "obox/generic/form.html"
     schema: type[BaseModel] | None = None
     field_options: ClassVar[Mapping[str, Field]] = {}
 
@@ -142,6 +145,9 @@ class Form(Generic[S]):
         self.errors: dict[str, list[str]] = {}
         self._validated = False
         self._defaults: dict[str, Any] = {}
+
+    async def get(self, request: Request) -> Response:
+        return await self.render(request, form=self)
 
     def _initial_value(self, name: str, field: Field) -> Any:
         if name in self.initial:

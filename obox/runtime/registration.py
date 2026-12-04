@@ -12,9 +12,8 @@ from sqlalchemy.orm import Mapper
 
 from obox.api import ModelApi, _build_api_router
 from obox.core.exceptions import ImproperlyConfigured
-from obox.resources import ModelResource, _ResourceView
-from obox.views.generic import ModelView, View
-from obox.views.generic.model import _build_view_router
+from obox.resources import ModelResource
+from obox.views.generic.model import ModelRoute, ModelView, _build_view_router
 
 if TYPE_CHECKING:
     from obox.apps import AppConfig
@@ -28,7 +27,7 @@ def mount_resource(runtime: _Runtime, target: object, *, app: AppConfig | None =
             "Register a mapped SQLAlchemy model, ModelResource, ModelView or ModelApi."
         )
 
-    views: Sequence[type[View] | _ResourceView] | None = None
+    views: Sequence[ModelRoute] | None = None
     api_class: type[ModelApi] | None = None
     resource: type[ModelResource[Any]] | None = None
     name: object
@@ -36,8 +35,8 @@ def mount_resource(runtime: _Runtime, target: object, *, app: AppConfig | None =
     if issubclass(target, ModelView):
         kind = "ModelView"
         name = getattr(target, "name", None)
-        views = target.views
-        _check_sequence(views, "ModelView.views")
+        views = target.routes
+        _check_sequence(views, "ModelView.routes")
     elif issubclass(target, ModelApi):
         kind = "ModelApi"
         name = getattr(target, "name", None)
@@ -79,6 +78,8 @@ def mount_resource(runtime: _Runtime, target: object, *, app: AppConfig | None =
             key=lambda config: len(config._package),
             default=None,
         )
+    if issubclass(target, ModelView) and app is not None and app.name != app._label:
+        raise ImproperlyConfigured("ModelView requires a lowercase AppConfig.name identifier.")
     service = app._label if app else "admin"
     permission_prefix = f"{service}.{name}"
     view_key = (service, name, "view")

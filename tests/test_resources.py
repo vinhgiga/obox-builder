@@ -298,19 +298,14 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
     class ItemDetail(DetailView):
         resource = Items
 
-        def get_context_data(self, **kwargs: Any) -> Any:
-            context = super().get_context_data(**kwargs)
-            context["label"] = context["object"].name
-            return context
-
-        def render_to_response(self, context: Any, **kwargs: Any) -> Any:
+        async def render(self, request: Request, **context: Any) -> Any:
             from fastapi.responses import PlainTextResponse
 
-            return PlainTextResponse(context["label"])
+            return PlainTextResponse(context["object"].name)
 
     class ItemPages(ModelView):
         name = "inventory"
-        views = [ItemDetail, Items.as_view()]
+        routes = [ItemDetail, Items.as_view()]
 
     class InventoryApi(ModelApi):
         name = "inventory"
@@ -326,11 +321,11 @@ def test_app_registration_custom_views_and_direct_adapters() -> None:
             app = authenticated_app()
             obox = Obox(app)
             nested = APIRouter(prefix="/custom")
-            nested.add_api_route(
-                "/item/{pk}",
-                ItemDetail.as_view(),
-                methods=["GET"],
-                dependencies=[Depends(permission_required("tests.view_item", html=True))],
+            nested.include_router(
+                ItemDetail.as_router(
+                    "/item/{pk}",
+                    dependencies=[Depends(permission_required("tests.view_item", html=True))],
+                )
             )
             nested.include_router(ItemApi.as_router("/items"))
             app.include_router(nested)

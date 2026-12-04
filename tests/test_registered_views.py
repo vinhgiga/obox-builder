@@ -19,11 +19,9 @@ from obox.db.session import session_scope
 from obox.runtime.registration import mount_resource
 from obox.views.generic import (
     CreateView,
-    DeleteView,
     GridView,
     ModelView,
     UpdateView,
-    ViewConfig,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -66,12 +64,13 @@ def test_registration_uses_generic_views_and_preserves_route_names() -> None:
             with pytest.raises(ImproperlyConfigured, match="ModelView names are required"):
                 mount_resource(obox._runtime, MissingPages)
 
-            class MissingResource(GridView[Item]):
-                pass
+            class MissingResource(ModelView):
+                name = "missing"
+                routes = [GridView]
 
             with pytest.raises(ImproperlyConfigured, match="ModelResource"):
-                MissingResource.as_view()
-            assert str(app.url_path_for("obox:views:/admin/item:changelist")) == "/admin/item"
+                mount_resource(obox._runtime, MissingResource)
+            assert str(app.url_path_for("obox:views:admin.item.list")) == "/admin/item"
             assert obox._runtime.permissions.keys() >= {
                 "admin.item.list",
                 "admin.item.read",
@@ -90,20 +89,13 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
     events: list[tuple[str, int | bool]] = []
 
     class ItemList(GridView):
-        resource = resource_for(Item)
-        fields = ["id", "name"]
+        field = ["id", "name"]
 
     class ItemCreate(CreateView):
         form_class = ItemForm
-        fieldsets = [
-            ("Details", {"fields": ["name", "price", "quantity"]}),
-        ]
 
     class ItemUpdate(UpdateView):
         form_class = ItemForm
-
-    class ItemDelete(DeleteView):
-        success_url = "/item"
 
     class ItemsResource(ModelResource[Item]):
         model = Item
@@ -124,7 +116,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
 
     class ItemViews(ModelView):
         name = "item"
-        views = [ItemList, ItemCreate, ItemUpdate, ItemDelete, ItemsResource.as_view()]
+        routes = [ItemList, ItemCreate, ItemUpdate, ItemsResource.as_view()]
 
     class ItemApi(ModelApi):
         name = "item"
@@ -148,7 +140,6 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 assert (await client.get("/v0/tests/item")).status_code == 200
                 page = await client.get("/tests/item/new")
                 assert page.status_code == 200
-                assert "Details" in page.text
                 assert "Title" in page.text
                 assert 'name="quantity"' not in page.text
                 token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.text)
@@ -166,7 +157,7 @@ def test_registered_views_call_form_and_resource_hooks() -> None:
                 )
                 assert (deleted.status_code, deleted.headers["location"]) == (
                     303,
-                    "/item",
+                    "/tests/item",
                 )
                 assert events == [("save", False), ("save", True), ("delete", 1), ("delete", 1)]
                 assert (await client.get("/tests/item/1/edit")).status_code == 404
@@ -258,8 +249,8 @@ def test_registered_grid_links_and_pagination() -> None:
                 for name in ("alpha", "beta", "gamma"):
                     await resource.create({"name": name, "price": "1"})
 
-            class Items(GridView[Item]):
-                fields = ["name"]
+            class Items(GridView):
+                field = ["name"]
                 page_size = 2
 
             class LockedItems(ModelResource[Item]):
@@ -270,7 +261,7 @@ def test_registered_grid_links_and_pagination() -> None:
 
             class LockedItemViews(ModelView):
                 name = "item"
-                views = [Items, LockedItems.as_view()]
+                routes = [Items, LockedItems.as_view()]
 
             app = FastAPI(openapi_url=None)
             app.add_middleware(
@@ -285,14 +276,12 @@ def test_registered_grid_links_and_pagination() -> None:
                 response = await client.get("/tests/item")
                 assert "alpha" in response.text
                 assert "gamma" not in response.text
-                assert "/tests/item/1/edit" in response.text
+                assert 'href="/tests/item/1"' in response.text
                 assert 'name="q"' in response.text
                 assert (await client.post("/tests/item")).status_code == 405
                 protected = await client.get("/tests/item/3")
-                assert (protected.status_code, protected.headers["location"]) == (
-                    307,
-                    "/tests/item/3/edit",
-                )
+                assert protected.status_code == 200
+                assert 'href="/tests/item/3/edit"' in protected.text
                 assert 'href="/tests/item/3/delete"' not in protected.text
                 assert "gamma" in (await client.get("/tests/item?page=2")).text
 
@@ -310,18 +299,16 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
         def get_queryset(self) -> sa.Select[tuple[Item]]:
             return super().get_queryset().where(Item.name != "private")
 
-    class Items(GridView[Item]):
-        fields = ["name"]
+    class Items(GridView):
+        field = ["name"]
         page_size = 2
-        view = ViewConfig(
-            filter=FilterGroup(children=(FilterTerm("quantity", "is", 1),)),
-            sort=["-name"],
-            group=["quantity"],
-        )
+        filter = FilterGroup(children=(FilterTerm("quantity", "is", 1),))
+        sort = ["-name"]
+        group = ["quantity"]
 
     class ItemViews(ModelView):
         name = "inventory"
-        views = [Items, VisibleItems.as_view()]
+        routes = [Items, VisibleItems.as_view()]
 
     class ItemApi(ModelApi):
         name = "inventory"
@@ -347,27 +334,11 @@ def test_grid_shares_filters_search_and_scope_with_rest() -> None:
                 ) as client,
             ):
                 path = "/admin/inventory"
-                alias = await client.get("/admin/inventory/1")
-                assert (alias.status_code, alias.headers["location"]) == (
-                    307,
-                    "/admin/inventory/1/edit",
-                )
+                detail = await client.get("/admin/inventory/1")
+                assert detail.status_code == 200
                 assert (await client.get("/admin/inventory/1/history")).status_code == 404
                 first = await client.get(path)
                 assert first.status_code == 200
-                assert 'aria-expanded="true"' in first.text
-                assert re.search(
-                    r'<div class="grid-toolbar">\s*<div class="grid-toolbar-start">'
-                    r"\s*<button[^>]*data-view-sidebar-toggle.*?</button>"
-                    r'\s*<details class="grid-view-menu">',
-                    first.text,
-                    re.DOTALL,
-                )
-                assert first.text.count("data-view-sidebar-toggle") == 1
-                sidebar = re.search(r'<aside class="grid-view-sidebar"[^>]*>', first.text)
-                assert sidebar is not None
-                assert " hidden" not in sidebar[0]
-                assert 'class="grid-view-sidebar-item"' in first.text
                 assert first.text.index(">beta<") < first.text.index(">alpha<")
                 assert "alpine" not in first.text
                 assert 'class="group-count">2 records' in first.text
@@ -447,12 +418,12 @@ def test_grid_displays_default_resource_order() -> None:
         ordering_fields = ["name"]
         ordering = [Item.name.desc()]
 
-    class ItemList(GridView[Item]):
-        fields = ["name"]
+    class ItemList(GridView):
+        field = ["name"]
 
     class ItemViews(ModelView):
         name = "ordered_items"
-        views = [ItemList, OrderedItems.as_view()]
+        routes = [ItemList, OrderedItems.as_view()]
 
     async def scenario() -> None:
         async with configured():
@@ -491,21 +462,20 @@ def test_grid_displays_default_resource_order() -> None:
     asyncio.run(scenario())
 
 
-def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> None:
+def test_grid_summaries_cover_filtered_records() -> None:
     class SummaryItems(ModelResource[Item]):
         model = Item
         fields = ["name", "price", "quantity"]
         search_fields = ["name"]
 
-    class SummaryGrid(GridView[Item]):
-        fields = ["name", "price", "quantity"]
+    class SummaryGrid(GridView):
+        field = ["name", "price", "quantity"]
         page_size = 1
-        export_csv = True
-        summaries = {"price": "sum", "name": "unique", "quantity": "percent-filled"}
+        summaries = {"price": "sum", "name": "count", "quantity": "max"}
 
     class ItemViews(ModelView):
         name = "summary"
-        views = [SummaryGrid, SummaryItems.as_view()]
+        routes = [SummaryGrid, SummaryItems.as_view()]
 
     async def scenario() -> None:
         async with configured():
@@ -528,25 +498,20 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
             ):
                 response = await client.get("/admin/summary")
                 assert response.status_code == 200
-                assert 'aria-label="Summary grid menu"' in response.text
-                assert (
-                    'role="menuitem" href="http://test/admin/summary?format=csv"' in response.text
-                )
                 footer = response.text.split('<footer class="grid-footer grid-footer-grid"', 1)[
                     1
                 ].split("</footer>", 1)[0]
                 assert 'data-grid-footer-field="price"' in footer
                 assert re.search(
-                    r'grid-footer-summary-label">Sum</span>\s*<output[^>]*>12</output>',
+                    r'grid-footer-summary-label">Sum</span>\s*<output[^>]*>12(?:\.00)?</output>',
                     footer,
                 )
                 assert re.search(
-                    r'grid-footer-summary-label">Unique</span>\s*<output[^>]*>3</output>',
+                    r'grid-footer-summary-label">Count</span>\s*<output[^>]*>3</output>',
                     footer,
                 )
                 assert re.search(
-                    r'grid-footer-summary-label">Percent Filled</span>'
-                    r"\s*<output[^>]*>100\.0%</output>",
+                    r'grid-footer-summary-label">Maximum</span>\s*<output[^>]*>2</output>',
                     footer,
                 )
                 assert "data-summary-select" not in response.text
@@ -567,7 +532,7 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
                 assert 'aria-rowindex="3"' in fragment.text
                 assert ">beta<" in fragment.text
                 assert "<footer" not in fragment.text
-                assert "/admin/summary/2/edit" in fragment.text
+                assert "/admin/summary/2" in fragment.text
                 last = await client.get("/admin/summary", params={"grid_rows": 1, "page": 3})
                 assert 'data-grid-next=""' in last.text
                 assert ">gamma<" in last.text
@@ -583,7 +548,7 @@ def test_grid_view_menu_exports_csv_and_summaries_cover_filtered_records() -> No
                     filtered_footer,
                 )
                 assert re.search(
-                    r'grid-footer-summary-label">Unique</span>\s*<output[^>]*>1</output>',
+                    r'grid-footer-summary-label">Count</span>\s*<output[^>]*>1</output>',
                     filtered_footer,
                 )
 
@@ -600,12 +565,12 @@ def test_grid_displays_default_queryset_order() -> None:
         def get_queryset(self) -> sa.Select[tuple[Item]]:
             return super().get_queryset().order_by(Item.price.desc())
 
-    class ItemList(GridView[Item]):
-        fields = ["name"]
+    class ItemList(GridView):
+        field = ["name"]
 
     class ItemViews(ModelView):
         name = "ordered_items"
-        views = [ItemList, OrderedItems.as_view()]
+        routes = [ItemList, OrderedItems.as_view()]
 
     async def scenario() -> None:
         async with configured():
@@ -651,12 +616,12 @@ def test_grid_formats_date_and_datetime_columns() -> None:
     class DatedResource(ModelResource[DatedRecord]):
         model = DatedRecord
 
-    class DatedGrid(GridView[DatedRecord]):
-        fields = ["day", "updated", "starts_at"]
+    class DatedGrid(GridView):
+        field = ["day", "updated", "starts_at"]
 
     class DatedViews(ModelView):
         name = "dated_records"
-        views = [DatedGrid, DatedResource.as_view()]
+        routes = [DatedGrid, DatedResource.as_view()]
 
     async def scenario() -> None:
         async with configured():

@@ -3,7 +3,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from obox import Obox, permission_required
 from obox.api import ModelApi
@@ -29,7 +29,7 @@ class InventoryConfig(AppConfig):
 
 class ItemViews(ModelView):
     name = "stock_items"
-    views = [Items.as_view()]
+    routes = [Items.as_view()]
 
 
 def test_app_routes_replace_registration_method() -> None:
@@ -79,7 +79,7 @@ def test_installed_app_exposes_shared_resource_views_and_api() -> None:
 def test_app_declarations_accept_a_model_view() -> None:
     class ItemPages(ModelView):
         name = "item"
-        views = [Items.as_view()]
+        routes = [Items.as_view(actions=["list", "read"])]
 
     class Inventory(AppConfig):
         name = "inventory"
@@ -99,6 +99,7 @@ def test_app_declarations_accept_a_model_view() -> None:
                 ) as client,
             ):
                 assert (await client.get("/inventory/item")).status_code == 200
+                assert (await client.get("/inventory/item/new")).status_code == 404
                 assert (await client.get(INVENTORY_API)).status_code == 404
 
     asyncio.run(scenario())
@@ -106,31 +107,32 @@ def test_app_declarations_accept_a_model_view() -> None:
 
 def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
     class ItemDetail(DetailView):
-        def render_to_response(self, context: Any, **kwargs: Any) -> PlainTextResponse:
+        async def render(self, request: Request, **context: Any) -> PlainTextResponse:
             return PlainTextResponse(context["object"].name)
 
+    router = APIRouter()
+
+    @router.get("/status", name="status")
+    async def status() -> dict[str, str]:
+        return {"state": "ready"}
+
     class StockViews(ItemViews):
-        views = [ItemDetail, Items.as_view()]
+        routes = [ItemDetail, Items.as_view(), router]
 
     class StockApi(ModelApi):
         name = "stock_items"
         resource = Items
 
-    router = APIRouter()
-
-    @router.get("/status", dependencies=[Depends(permission_required("tests.view_item"))])
-    async def status() -> dict[str, str]:
-        return {"state": "ready"}
-
     class Inventory(AppConfig):
         name = "inventory"
-        routes = [StockViews, StockApi, router]
+        routes = [StockViews, StockApi]
 
     async def scenario() -> None:
         async with configured():
             settings.INSTALLED_APPS = [Inventory("tests")]
             app = authenticated_app()
-            Obox(app)
+            obox = Obox(app)
+            assert "inventory.stock_items.status" in obox._runtime.permissions
             schema = app.openapi()["paths"]
             api_path = "/v0/inventory/stock_items"
             assert set(schema[api_path]) == {"get", "post"}
@@ -156,7 +158,10 @@ def test_custom_model_view_and_native_router_use_application_prefixes() -> None:
                 rest = await client.get(api_path)
                 row = rest.json()["items"][0]
                 assert (await client.get(f"{root}/{row['id']}")).text == "alpha"
-                assert (await client.get("/v0/inventory/status")).json() == {"state": "ready"}
+                assert (await client.get(f"{root}/status")).json() == {"state": "ready"}
+                assert (
+                    await client.get(f"{root}/status", headers={"x-test-user": ""})
+                ).status_code == 401
                 assert (await client.get(api_path, headers={"x-test-user": ""})).status_code == 401
 
     asyncio.run(scenario())

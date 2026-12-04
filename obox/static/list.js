@@ -3,7 +3,7 @@
   const config = document.querySelector("[data-list-config]");
   if (!config) return;
 
-  const menus = [...document.querySelectorAll(".grid-toolbar details.field-menu, .grid-view-menu")];
+  const menus = [...document.querySelectorAll(".grid-toolbar details.field-menu")];
   const closeMenus = () =>
     menus.forEach((menu) => {
       menu.open = false;
@@ -25,10 +25,7 @@
   document.addEventListener("click", (event) => {
     const insideToolMenu = event
       .composedPath()
-      .some(
-        (node) =>
-          node instanceof Element && node.matches(".grid-toolbar .field-menu, .grid-view-menu"),
-      );
+      .some((node) => node instanceof Element && node.matches(".grid-toolbar .field-menu"));
     if (!insideToolMenu) closeMenus();
   });
   document.addEventListener("keydown", (event) => {
@@ -39,14 +36,6 @@
   const { fields, filter } = JSON.parse(config.textContent);
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const filterSpecs = new Map(fields.map((field) => [field.name, field]));
-  const sidebarToggle = document.querySelector("[data-view-sidebar-toggle]");
-  const viewSidebar = document.querySelector("[data-view-sidebar]");
-  sidebarToggle?.addEventListener("click", () => {
-    const expanded = sidebarToggle.getAttribute("aria-expanded") === "true";
-    sidebarToggle.setAttribute("aria-expanded", String(!expanded));
-    if (viewSidebar) viewSidebar.hidden = expanded;
-  });
-
   const gridScroll = table?.closest(".grid-scroll");
   const footer = document.querySelector("[data-grid-footer]");
   const horizontalScroll = document.querySelector("[data-horizontal-scroll]");
@@ -511,17 +500,6 @@
     renderFilter();
   });
 
-  document.querySelector("[data-record-list]")?.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    const links = [...event.currentTarget.querySelectorAll("li a")];
-    const position = links.indexOf(document.activeElement);
-    if (position < 0) return;
-    const next = links[position + (event.key === "ArrowDown" ? 1 : -1)];
-    if (next) {
-      event.preventDefault();
-      next.focus();
-    }
-  });
   const headings = [...(body?.querySelectorAll("[data-group-toggle]") ?? [])];
   const toggleGroup = (button, expanded) => {
     button.setAttribute("aria-expanded", String(expanded));

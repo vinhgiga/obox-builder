@@ -5,13 +5,14 @@
 ## File forms
 
 Declare the file in the form's Pydantic schema as `UploadFile` and call an
-application service from `form_valid()`. The service can parse and validate CSV
+application service from `submit()`. The service can parse and validate CSV
 rows and write the contacts in a transaction.
 
 ```python
 from typing import Any, ClassVar, cast
 
-from fastapi import Response, UploadFile
+from fastapi import Request, Response, UploadFile
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 from obox import forms
@@ -35,14 +36,12 @@ class ContactImportForm(forms.Form[ContactImportInput]):
 
 class ContactImportView(FormView):
     form_class = ContactImportForm
-    template_name = "obox/generic/form.html"
-    success_url = "/contacts/"
 
-    async def form_valid(self, form: forms.Form) -> Response:
+    async def submit(self, request: Request, form: forms.Form) -> Response:
         data = cast(ContactImportForm, form).cleaned_data
         if data is not None:
             await import_contacts(data.csv_file)
-        return await super().form_valid(form)
+        return RedirectResponse("/contacts/", status_code=303)
 ```
 
 This form accepts files up to 5 MiB. The `accept` attribute guides the browser's
@@ -58,11 +57,10 @@ Attach the file form as a native FastAPI route with its permission.
 from fastapi import Depends
 from obox import permission_required
 
-app.add_api_route(
-    "/contacts/import",
-    ContactImportView.as_view(),
-    methods=["GET", "POST"],
-    dependencies=[Depends(permission_required("crm.contact.import", html=True))],
-    include_in_schema=False,
+app.include_router(
+    ContactImportView.as_router(
+        "/contacts/import",
+        dependencies=[Depends(permission_required("crm.contact.import", html=True))],
+    )
 )
 ```

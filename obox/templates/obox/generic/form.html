@@ -5,15 +5,6 @@
 {% block title %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block heading %}{% if object %}Update {{ form_title }}{% else %}Create {{ form_title }}{% endif %}{% endblock %}
 {% block content %}
-  {% if saved_views %}
-    <nav class="nav nav-pills mb-3" aria-label="{{ _('Views') }}">
-      {% for saved_view in saved_views %}
-        <a class="nav-link{% if saved_view.active %} active{% endif %}"
-           href="{{ saved_view.url }}"
-           {% if saved_view.active %}aria-current="page"{% endif %}>{{ saved_view.title }}</a>
-      {% endfor %}
-    </nav>
-  {% endif %}
   <div class="record-form-panel p-0">
     {% for error in form.non_field_errors() %}
       <div class="alert alert-danger" role="alert">{{ error }}</div>
@@ -21,54 +12,17 @@
     <form method="post"
           {% if form.is_multipart() %} enctype="multipart/form-data"{% endif %}>
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      {% if submission_key %}
-        <input type="hidden" name="obox_submission" value="{{ submission_key }}">
-      {% endif %}
-      {% for group in fieldsets %}
-        <fieldset class="mb-4">
-          {% if group.title %}<legend class="form-label fw-semibold">{{ group.title }}</legend>{% endif %}
-          {% if group.description %}<p class="text-secondary">{{ group.description }}</p>{% endif %}
-          {% for name in group.fields %}
-            {% if name in readonly_fields %}
-              <div class="mb-3" data-record-field>
-                <div class="form-label text-secondary">{{ name.replace('_', ' ').capitalize() }}</div>
-                <div>{{ readonly_values[name] }}</div>
-              </div>
-            {% else %}
-              <div class="mb-3">{{ render_field(form[name]) }}</div>
-            {% endif %}
-          {% endfor %}
-        </fieldset>
-      {% else %}
-        <div class="generic-form-fields">
-          {% for field in form if field.name not in nested_rows|default({}) %}
-            <div class="mb-3" data-record-field>{{ render_field(field) }}</div>
-          {% endfor %}
-        </div>
-      {% endfor %}
+      <div class="generic-form-fields">
+        {% for field in form if field.name not in nested_rows|default({}) %}
+          <div class="mb-3" data-record-field>{{ render_field(field) }}</div>
+        {% endfor %}
+      </div>
       {% for group in (nested_rows|default({})).values() %}
         {{ render_nested(group, _('Add'), _('Remove')) }}
       {% endfor %}
-      {% if has_change_permission | default(true) %}
-        <div class="submit-row mt-4">
-          <button class="btn btn-primary"
-                  type="submit"
-                  name="_obox_action"
-                  value="save">{% trans %}Save{% endtrans %}</button>
-          {% if can_add_another %}
-            <button class="btn btn-outline-primary"
-                    type="submit"
-                    name="_obox_action"
-                    value="add_another">{% trans %}Save and add another{% endtrans %}</button>
-          {% endif %}
-          <button class="btn btn-outline-primary"
-                  type="submit"
-                  name="_obox_action"
-                  value="continue">{% trans %}Save and continue editing{% endtrans %}</button>
-          {% if delete_url %}<a class="btn btn-outline-danger"
-   href="{{ delete_url }}">{% trans %}Delete{% endtrans %}</a>{% endif %}
-        </div>
-      {% endif %}
+      <div class="submit-row mt-4">
+        <button class="btn btn-primary" type="submit">{% trans %}Save{% endtrans %}</button>
+      </div>
     </form>
   </div>
 {% endblock %}

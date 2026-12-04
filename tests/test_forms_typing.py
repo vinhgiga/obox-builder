@@ -35,8 +35,8 @@ class ReviewResource(ModelResource[Record]):
     fields = ["name", "rate", "note"]
     schema = ReviewInput
 
-class ReviewGrid(GridView[Record]):
-    resource = ReviewResource
+class ReviewGrid(GridView):
+    field = ["name", "rate"]
 
 async def validate(raw: dict[str, Any]) -> None:
     form = Review(raw)
@@ -50,9 +50,9 @@ async def model_types(
     resource: ReviewResource, detail: DetailView[Record], edit: UpdateView[Record]
 ) -> None:
     assert_type(await resource.create(ReviewInput(name="Example", rate=1)), Record)
-    assert_type(await detail.get_object(), Record)
-    assert_type(await edit.get_object(), Record)
-    assert_type(ReviewGrid().object_list[0], Record)
+    assert_type(detail.resource(), ModelResource[Record])
+    if edit.resource is not None:
+        assert_type(edit.resource(), ModelResource[Record])
 """
 
 

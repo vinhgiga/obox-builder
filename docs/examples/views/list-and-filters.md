@@ -7,7 +7,7 @@ presentation. A view filter is a display default that the user can clear.
 from obox import ModelResource
 from obox.contrib import admin
 from obox.db.filters import FilterGroup, FilterTerm
-from obox.views.generic import GridView, ModelView, ViewConfig
+from obox.views.generic import GridView, ModelView
 
 from .models import Product
 
@@ -18,18 +18,17 @@ class Products(ModelResource[Product]):
     ordering_fields = ["name", "price"]
 
 
-class ProductGrid(GridView[Product]):
-    fields = ["name", "price"]
+class ProductGrid(GridView):
+    field = ["name", "price"]
     page_size = 25
-    view = ViewConfig(
-        filter=FilterGroup(children=(FilterTerm("status", "is", "live"),)),
-        sort=["-price"],
-    )
+    filter = FilterGroup(children=(FilterTerm("status", "is", "live"),))
+    sort = ["-price"]
+    summaries = {"price": "sum"}
 
 
 class ProductPages(ModelView):
     name = "product"
-    views = [ProductGrid, Products.as_view()]
+    routes = [ProductGrid, Products.as_view()]
 
 
 admin.site.register(ProductPages)

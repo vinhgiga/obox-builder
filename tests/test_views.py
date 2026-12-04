@@ -6,7 +6,7 @@ from typing import Any, ClassVar, cast
 import httpx
 import pytest
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, FastAPI, Request, UploadFile
+from fastapi import Depends, FastAPI, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from obox import Obox, forms, login_required, permission_required
 from obox.core.principal import Principal
@@ -14,12 +14,12 @@ from obox.runtime.runtime import _Runtime
 from obox.views import HomeView
 from obox.views.generic import (
     CreateView,
-    DeleteView,
     FormView,
     GridView,
     IndexView,
+    ModelView,
+    TemplateView,
     UpdateView,
-    View,
 )
 from pydantic import BaseModel, Field, field_validator
 
@@ -36,19 +36,17 @@ def test_home_view_is_distinct_from_index_view() -> None:
                 Actors,
                 actor=Principal(id=1, is_authenticated=True, is_active=True),
             )
-            app.add_api_route(
-                "/",
-                HomeView.as_view(),
-                methods=["GET"],
-                dependencies=[Depends(login_required(html=True))],
-                include_in_schema=False,
+            app.include_router(
+                HomeView.as_router(
+                    "/",
+                    dependencies=[Depends(login_required(html=True))],
+                )
             )
-            app.add_api_route(
-                "/index",
-                IndexView.as_view(),
-                methods=["GET"],
-                dependencies=[Depends(login_required(html=True))],
-                include_in_schema=False,
+            app.include_router(
+                IndexView.as_router(
+                    "/index",
+                    dependencies=[Depends(login_required(html=True))],
+                )
             )
             Obox(app)
             async with (
@@ -91,7 +89,7 @@ def test_typed_form_view_renders_errors_and_reads_validated_attributes() -> None
         form_class = Contact
         template_name = "obox/generic/form.html"
 
-        async def form_valid(self, form: forms.Form) -> HTMLResponse:
+        async def submit(self, request: Request, form: forms.Form) -> HTMLResponse:
             contact = cast(Contact, form)
             assert contact.cleaned_data is not None
             result = f"{contact.cleaned_data.name}:{contact.cleaned_data.rate}"
@@ -107,9 +105,7 @@ def test_typed_form_view_renders_errors_and_reads_validated_attributes() -> None
             )
             Obox(app)
             guard = [Depends(permission_required("tests.use_views", html=True))]
-            app.add_api_route(
-                "/contact/", ContactView.as_view(), methods=["GET", "POST"], dependencies=guard
-            )
+            app.include_router(ContactView.as_router("/contact/", dependencies=guard))
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
@@ -148,28 +144,17 @@ def test_typed_form_view_renders_errors_and_reads_validated_attributes() -> None
 
 def test_generic_views_create_update_delete_and_queryset_contract() -> None:
     class Create(CreateView):
-        resource = resource_for(Item)
         form_class = ItemForm
-        template_name = "obox/generic/form.html"
-        success_url = "/items/"
 
     class Update(UpdateView):
-        resource = resource_for(Item)
         form_class = ItemForm
-        template_name = "obox/generic/form.html"
-
-        def get_success_url(self) -> str:
-            assert self.object is not None
-            return f"/items/{self.object.id}/"
-
-    class Delete(DeleteView):
-        resource = resource_for(Item)
-        template_name = "obox/generic/confirm_delete.html"
-        success_url = "/items/"
 
     class List(GridView):
-        resource = resource_for(Item, fields=["id", "name", "price", "quantity"])
-        fields = ["name"]
+        field = ["name"]
+
+    class Items(ModelView):
+        name = "items"
+        routes = [List, Create, Update, resource_for(Item).as_view()]
 
     async def scenario() -> None:
         async with configured():
@@ -177,86 +162,83 @@ def test_generic_views_create_update_delete_and_queryset_contract() -> None:
             app.add_middleware(
                 Actors, actor=Principal(id=1, is_authenticated=True, is_superuser=True)
             )
+            from obox.contrib import admin
+
+            admin.site.register(Items)
             Obox(app)
-            guard = [Depends(permission_required("tests.use_views", html=True))]
-            for route, view, methods in (
-                ("/items/", List, ["GET"]),
-                ("/new/", Create, ["GET", "POST"]),
-                ("/items/{pk:int}/", Update, ["GET", "POST"]),
-                ("/items/{pk:int}/delete/", Delete, ["GET", "POST"]),
-            ):
-                app.add_api_route(route, view.as_view(), methods=methods, dependencies=guard)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                page = await client.get("/new/")
+                page = await client.get("/admin/items/new")
                 assert page.status_code == 200
                 token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.text)
                 assert token is not None
-                denied = await client.post("/new/", data={"name": "a", "price": "1"})
+                denied = await client.post("/admin/items/new", data={"name": "a", "price": "1"})
                 assert denied.status_code == 403
-                invalid = await client.post("/new/", data={"csrfmiddlewaretoken": token[1]})
+                invalid = await client.post(
+                    "/admin/items/new", data={"csrfmiddlewaretoken": token[1]}
+                )
                 assert invalid.status_code == 422
                 assert "Field required" in invalid.text
                 created = await client.post(
-                    "/new/", data={"csrfmiddlewaretoken": token[1], "name": "Alpha", "price": "1"}
+                    "/admin/items/new",
+                    data={"csrfmiddlewaretoken": token[1], "name": "Alpha", "price": "1"},
                 )
                 assert created.status_code == 303
-                assert created.headers["location"] == "/items/"
-                listing = await client.get("/items/")
+                assert created.headers["location"] == "/admin/items"
+                listing = await client.get("/admin/items")
                 assert listing.status_code == 200
                 updated = await client.post(
-                    "/items/1/",
+                    "/admin/items/1/edit",
                     data={"csrfmiddlewaretoken": token[1], "name": "Beta", "price": "2"},
                 )
                 assert updated.status_code == 303
-                assert updated.headers["location"] == "/items/1/"
-                assert (await client.get("/items/999/")).status_code == 404
-                confirm = await client.get("/items/1/delete/")
+                assert updated.headers["location"] == "/admin/items"
+                assert (await client.get("/admin/items/999")).status_code == 404
+                confirm = await client.get("/admin/items/1/delete")
                 assert confirm.status_code == 200
-                assert "delete <strong>Beta</strong>" in confirm.text
-                assert (await client.post("/items/1/delete/")).status_code == 403
+                assert "delete <strong>beta</strong>" in confirm.text
+                assert (await client.post("/admin/items/1/delete")).status_code == 403
                 non_form = await client.post(
-                    "/items/1/delete/",
+                    "/admin/items/1/delete",
                     json={},
                     headers={"X-CSRFToken": token[1], "X-Obox-Request": "true"},
                 )
                 assert non_form.status_code == 422
                 assert non_form.json()["errors"][0]["detail"] == "Use form data."
                 unsupported = await client.put(
-                    "/items/1/delete/", headers={"X-CSRFToken": token[1]}
+                    "/admin/items/1/delete", headers={"X-CSRFToken": token[1]}
                 )
                 assert unsupported.status_code == 405
                 assert "PUT" not in unsupported.headers["allow"]
                 deleted = await client.post(
-                    "/items/1/delete/", data={"csrfmiddlewaretoken": token[1]}
+                    "/admin/items/1/delete", data={"csrfmiddlewaretoken": token[1]}
                 )
                 assert deleted.status_code == 303
-                assert deleted.headers["location"] == "/items/"
-                assert (await client.get("/items/1/delete/")).status_code == 404
-                assert (await client.get("/items/")).status_code == 200
+                assert deleted.headers["location"] == "/admin/items"
+                assert (await client.get("/admin/items/1/delete")).status_code == 404
+                assert (await client.get("/admin/items")).status_code == 200
 
     asyncio.run(scenario())
 
 
-def test_as_view_uses_new_instances_and_preserves_path_parameters() -> None:
-    class Counter(View):
+def test_as_router_uses_new_instances_and_preserves_path_parameters() -> None:
+    class Counter(TemplateView):
+        template_name = "obox/home.html"
         count = 0
 
-        def get(self, request: Request, **kwargs: Any) -> HTMLResponse:
+        async def get(self, request: Request) -> HTMLResponse:
             self.count += 1
-            return HTMLResponse(f"{self.count}:{kwargs['pk']}")
+            return HTMLResponse(f"{self.count}:{request.path_params['pk']}")
 
     async def scenario() -> None:
         async with configured():
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
-            router = APIRouter()
-            Counter.as_route(router, "/{pk:int}/", name="count")
-            app.include_router(router, prefix="/nested")
+            app.include_router(Counter.as_router("/{pk:int}/", name="count"), prefix="/nested")
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -272,12 +254,14 @@ def test_as_view_uses_new_instances_and_preserves_path_parameters() -> None:
 def test_native_route_names_and_csrf_origin_checks(scheme: str) -> None:
     from obox.conf import settings
 
-    class Echo(View):
-        def get(self, request: Request, **kwargs: Any) -> HTMLResponse:
+    class Echo(TemplateView):
+        template_name = "obox/home.html"
+
+        async def get(self, request: Request) -> HTMLResponse:
             from obox.middleware.csrf import get_token
 
             get_token(request)
-            return HTMLResponse(str(kwargs))
+            return HTMLResponse(str(request.path_params))
 
         post = get
 
@@ -286,11 +270,7 @@ def test_native_route_names_and_csrf_origin_checks(scheme: str) -> None:
             settings.CSRF_TRUSTED_ORIGINS = ["https://trusted.test"]
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
-            router = APIRouter(prefix="/group")
-            router.add_api_route(
-                "/{key}/", Echo.as_view(), name="test:echo", methods=["GET", "POST"]
-            )
-            app.include_router(router)
+            app.include_router(Echo.as_router("/{key}/", name="test:echo"), prefix="/group")
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url=f"{scheme}://test"
             ) as client:
@@ -336,13 +316,16 @@ def test_jinja_autoescaping_and_standalone_template_view(tmp_path: Any) -> None:
             settings.TEMPLATE_DIRS = [tmp_path]
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
-            app.add_api_route(
-                "/",
-                TemplateView.as_view(
-                    template_name="hello.html", extra_context={"value": "<ok>", "marker": "yes"}
-                ),
-                methods=["GET"],
-            )
+
+            class Hello(TemplateView):
+                template_name = "hello.html"
+
+                async def get(self, request: Request) -> HTMLResponse:
+                    return cast(
+                        HTMLResponse, await self.render(request, value="<ok>", marker="yes")
+                    )
+
+            app.include_router(Hello.as_router("/"))
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -362,14 +345,16 @@ def test_template_loading_and_rendering_run_off_event_loop(tmp_path: Any) -> Non
             settings.TEMPLATE_DIRS = [tmp_path]
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
-            app.add_api_route(
-                "/",
-                TemplateView.as_view(
-                    template_name="thread.html",
-                    extra_context={"thread_id": threading.get_ident},
-                ),
-                methods=["GET"],
-            )
+
+            class Thread(TemplateView):
+                template_name = "thread.html"
+
+                async def get(self, request: Request) -> HTMLResponse:
+                    return cast(
+                        HTMLResponse, await self.render(request, thread_id=threading.get_ident)
+                    )
+
+            app.include_router(Thread.as_router("/"))
             loop_thread = threading.get_ident()
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -399,7 +384,7 @@ def test_native_uuid_lookup_works_in_generic_views() -> None:
     class Detail(DetailView):
         resource = resource_for(Record)
 
-        def render_to_response(self, context: Any, **kwargs: Any) -> HTMLResponse:
+        async def render(self, request: Request, **context: Any) -> HTMLResponse:
             return HTMLResponse(str(context["object"].record_key))
 
     async def scenario() -> None:
@@ -408,7 +393,7 @@ def test_native_uuid_lookup_works_in_generic_views() -> None:
                 record = await resource_for(Record)(session, ANONYMOUS).create({"name": "first"})
             app = FastAPI(openapi_url=None)
             _Runtime(app, enforce_permissions=False)
-            app.add_api_route("/records/{pk:uuid}/", Detail.as_view(), methods=["GET"])
+            app.include_router(Detail.as_router("/records/{pk:uuid}/"))
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:

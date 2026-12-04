@@ -32,7 +32,7 @@ async def app_list(obox: _Runtime, request: Request, ctx: Context) -> list[dict[
         entries: list[dict[str, Any]] = []
         entries.extend(
             {
-                "label": translate(request, getattr(route.view, "title", None) or str(route.name)),
+                "label": translate(request, route.name.replace("_", " ").title()),
                 "url": localize(
                     request, str(request.url_for(route.route_name(label)).path), rooted=True
                 ),

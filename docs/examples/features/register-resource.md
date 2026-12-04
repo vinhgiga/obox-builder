@@ -98,20 +98,16 @@ Customize the generated HTML by registering a `ModelView` subclass. It owns
 the resource association, route name, and custom view classes.
 
 ```python
-from obox.views.generic import CreateView, GridView, ModelView
+from obox.views.generic import GridView, ModelView
 
 
-class ProductGrid(GridView[Product]):
-    fields = ["name", "price"]
-
-
-class ProductCreate(CreateView[Product]):
-    fieldsets = [("Details", {"fields": ["name", "price"]})]
+class ProductGrid(GridView):
+    field = ["name", "price"]
 
 
 class ProductPages(ModelView):
     name = "products"
-    views = [ProductGrid, ProductCreate, ProductResource.as_view()]
+    routes = [ProductGrid, ProductResource.as_view()]
 
 
 class ProductsConfig(AppConfig):

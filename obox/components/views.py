@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from obox.components.ui import render_components
-from obox.views.generic.base import TemplateView
+from obox.views.base import TemplateView
 
 if TYPE_CHECKING:
     from fastapi import Request, Response
@@ -18,11 +18,10 @@ class ComponentView(TemplateView):
     component_names: Sequence[str] = ()
     components: Sequence[ComponentService] = ()
 
-    async def get(self, request: Request, **kwargs: Any) -> Response:
+    async def get(self, request: Request) -> Response:
+        kwargs: dict[str, Any] = {}
         if self.components:
             kwargs.update(
-                await render_components(
-                    request.app.state.obox, self.components, request, request.state.obox_context
-                )
+                await render_components(request.app.state.obox, self.components, request, self.ctx)
             )
-        return await super().get(request, **kwargs)
+        return await self.render(request, **kwargs)

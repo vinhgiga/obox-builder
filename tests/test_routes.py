@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from obox.apps import AppConfig
 from obox.contrib.auth.apps import Auth
 from obox.core.exceptions import ImproperlyConfigured
@@ -27,8 +27,8 @@ from tests.runtime import build_runtime, sessions_for, track_checkouts
 
 
 class ContextView(TemplateView):
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        return {**super().get_context_data(**kwargs), "value": "allowed"}
+    async def get(self, request: Request) -> Response:
+        return await self.render(request, value="allowed")
 
 
 def page(template: str, base: type[TemplateView] = TemplateView) -> type[TemplateView]:

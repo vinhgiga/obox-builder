@@ -1,5 +1,4 @@
 {% extends base_template|default("obox/base.html") %}
-{% set resource = view.bound_resource() %}
 {% set model_label = resource.model.__name__ %}
 {% set record = namespace(label=none) %}
 {% for name in resource.readable if name != resource.pk_name and record.label is none %}
@@ -16,15 +15,15 @@
     <h2 class="h3 alert-title">Are you sure?</h2>
     <div>Are you sure you want to delete <strong>{{ object_label }}</strong>?</div>
   </div>
-  {% for error in form.non_field_errors() %}
+  {% for error in errors %}
     <div class="alert alert-danger" role="alert">{{ error }}</div>
   {% endfor %}
   <form method="post" class="submit-row mt-4">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <button class="btn btn-danger" type="submit">Confirm delete</button>
-    {% if view.route_names.get("list") %}
+    {% if list_url %}
       <a class="btn btn-outline-secondary"
-         href="{{ request.url_for(view.route_names['list']) }}">Cancel</a>
+         href="{{ list_url }}">Cancel</a>
     {% endif %}
   </form>
 {% endblock %}

@@ -1,9 +1,8 @@
 {% extends base_template|default("obox/base.html") %}
 {% block content %}
-  {% set routes = view.route_names|default({}) %}
   <nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Record actions">
-    {% if routes.get("list") %}<a class="btn btn-outline-secondary btn-sm"
-   href="{{ request.url_for(routes['list']) }}">Back to list</a>{% endif %}
+    {% if list_url %}<a class="btn btn-outline-secondary btn-sm"
+   href="{{ list_url }}">Back to list</a>{% endif %}
     {% if change_url %}<a class="btn btn-primary btn-sm" href="{{ change_url }}">Edit</a>{% endif %}
     {% if delete_url %}<a class="btn btn-outline-danger btn-sm"
    href="{{ delete_url }}">Delete</a>{% endif %}

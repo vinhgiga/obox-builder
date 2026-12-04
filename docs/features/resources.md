@@ -40,23 +40,22 @@ class to apply its view declarations under a required route name.
 ```python
 from obox.views.generic import GridView, ModelView
 
-from .models import Product
 from .resources import ProductResource
 
 
-class ProductGrid(GridView[Product]):
-    fields = ["id", "name", "price"]
+class ProductGrid(GridView):
+    field = ["id", "name", "price"]
     page_size = 25
 
 
 class ProductPages(ModelView):
     name = "product"
-    views = [ProductGrid, ProductResource.as_view()]
+    routes = [ProductGrid, ProductResource.as_view()]
 ```
 
 Use `admin.site.register(ProductPages)` to select custom views directly.
-`GridView` accepts `fields`, `page_size`, `view` and `template_name`. Edit
-views accept `fieldsets` and `form_class`. Register a `ModelApi` group to expose
+`GridView` accepts `field`, `page_size`, query seeds, and `summaries`. Set
+`form_class` to customize edit forms. Register a `ModelApi` group to expose
 REST routes alongside these views.
 
 Declare `routes = [ProductPages]` on the app's `AppConfig` for app-prefixed

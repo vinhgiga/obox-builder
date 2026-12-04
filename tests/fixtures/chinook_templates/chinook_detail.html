@@ -1,7 +1,7 @@
 {% extends base_template|default("obox/base.html") %}
 {% block content %}
   <nav aria-label="Breadcrumb">
-    <a href="{{ view.route_url('list') }}">Back to list</a> <span>{{ title }}</span>
+    <a href="{{ list_url }}">Back to list</a> <span>{{ title }}</span>
   </nav>
   {% for group, fields in (groups or {"Details": values}).items() %}
     <section>

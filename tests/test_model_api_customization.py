@@ -377,11 +377,10 @@ def test_create_only_api_and_form_do_not_expose_submissions(review: bool) -> Non
 
     class Submit(CreateView[Item]):
         resource = Intake
-        success_url = "/tests/thanks"
 
     class SurveyViews(ModelView):
         name = "submission"
-        views = [Submit]
+        routes = [Submit]
 
     class Surveys(AppConfig):
         name = "tests"
@@ -441,8 +440,7 @@ def test_create_only_api_and_form_do_not_expose_submissions(review: bool) -> Non
                         "price": "2",
                     },
                 )
-                assert submitted.status_code == 303
-                assert submitted.headers["Location"] == "/tests/thanks"
+                assert submitted.status_code == 204
                 assert (await client.get("/tests/submission", headers=grant)).status_code == 404
                 async with default_session_factory()() as session:
                     names = await session.scalars(select(Item.name).order_by(Item.id))

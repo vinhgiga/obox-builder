@@ -93,6 +93,8 @@ def nested_fields(
         if name in resource.writable:
             continue
         relation = mapper.relationships.get(name)
+        if name in resource.readable and (relation is None or not relation.uselist):
+            continue
         annotation = field.annotation
         args = get_args(annotation)
         if (

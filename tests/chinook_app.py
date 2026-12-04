@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from markupsafe import Markup
 from obox.api import ModelApi
 from obox.apps import AppConfig
@@ -29,20 +29,17 @@ from obox.core.exceptions import BuilderValidationError
 from obox.core.pagination import Paginator
 from obox.core.principal import Identity, Principal
 from obox.db.filters import FilterGroup, FilterTerm
-from obox.forms import ChoiceField, Field, Form
+from obox.forms import Field, Form
 from obox.resources import ModelResource
 from obox.runtime.config import RuntimeConfig
-from obox.views import HomeView
 from obox.views.generic import (
     CreateView,
     DetailView,
     GridView,
+    IndexView,
     ModelView,
     UpdateView,
-    ViewConfig,
 )
-from obox.views.generic._model import Column
-from obox.web.dependencies import permission_required
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.chinook_models import (
@@ -169,56 +166,6 @@ RESOURCES.update(
 )
 
 
-async def add_choices(view: Any, form: Form[Any]) -> None:
-    resource = view.bound_resource()
-    for name, model in RELATIONS.get(resource.model, {}).items():
-        if name not in form.fields or form.fields[name].disabled:
-            continue
-        spec = resource.specs[name]
-        field = form.fields[name]
-        referenced = RESOURCES[model]().bind(view.session, view.principal)
-        choices = (
-            [
-                (getattr(obj, referenced.pk_name), label(obj))
-                for obj in (await referenced.list()).items
-            ]
-            if view.principal.has_perm(f"admin.{alias(model)}.list")
-            else []
-        )
-        if spec.column.nullable:
-            choices.insert(0, ("", "—"))
-        form.fields[name] = ChoiceField(choices=choices, label=field.label, required=field.required)
-        value = form[name].value()
-        if (
-            form.is_bound
-            and value not in (None, "")
-            and str(value) not in {str(key) for key, _ in choices}
-        ):
-            form.add_error(name, "Choose an available record.")
-
-
-class Create(CreateView[Any]):
-    async def get_form(self) -> Form[Any]:
-        form = await super().get_form()
-        await add_choices(self, form)
-        return form
-
-
-class Update(UpdateView[Any]):
-    async def get_form(self) -> Form[Any]:
-        form = await super().get_form()
-        await add_choices(self, form)
-        return form
-
-
-class ArtistCreate(Create):
-    idempotent = True
-
-
-class CustomerCreate(Create):
-    prefill_fields = ["country", "support_rep_id"]
-
-
 class EmployeeForm(Form[Any]):
     field_options = {
         name: Field(kind="date", required=False) for name in ("birth_date", "hire_date")
@@ -232,37 +179,43 @@ class EmployeeForm(Form[Any]):
         return data
 
 
-class EmployeeCreate(Create):
+class EmployeeCreate(CreateView):
     form_class = EmployeeForm
 
 
-class EmployeeUpdate(Update):
+class EmployeeUpdate(UpdateView):
     form_class = EmployeeForm
 
 
-class ChinookGrid(GridView[Any]):
-    async def get_columns(self, resource: ModelResource[Any]) -> dict[str, Column]:
-        fields = await super().get_columns(resource)
-        if "unit_price" in fields:
-            fields["unit_price"]["label"] = "Giá"
+class ChinookGrid(GridView):
+    async def render(self, request: Request, **context: Any):
+        resource = context["resource"]
         self.related: dict[str, dict[Any, Any]] = {}
         for name, model in RELATIONS.get(resource.model, {}).items():
-            if name in fields:
-                target = RESOURCES[model]().bind(self.session, self.principal)
-                if self.principal.has_perm(f"admin.{alias(model)}.list"):
-                    records = (await target.list()).items
-                    self.related[name] = {getattr(obj, target.pk_name): obj for obj in records}
-                    fields[name]["foreign_choices"] = [
-                        (str(key), label(obj)) for key, obj in self.related[name].items()
-                    ]
-        return fields
+            if self.ctx.principal.has_perm(f"admin.{alias(model)}.list"):
+                target = RESOURCES[model]().bind(self.ctx.session, self.ctx.principal)
+                records = (await target.list()).items
+                self.related[name] = {getattr(obj, target.pk_name): obj for obj in records}
+                for field in context["query"]["fields"]:
+                    if field["name"] == name:
+                        field["foreign_choices"] = [
+                            (str(key), label(obj)) for key, obj in self.related[name].items()
+                        ]
+        for column in context["columns"]:
+            if column["name"] == "unit_price":
+                column["label"] = "Giá"
+        for obj, row in zip(context["object_list"], context["rows"], strict=True):
+            row["values"] = [
+                self.display_value(obj, field["name"], value)
+                for field, value in zip(context["columns"], row["values"], strict=True)
+            ]
+        return await super().render(request, **context)
 
-    def display_value(self, obj: Any, name: str) -> Any:
-        value = super().display_value(obj, name)
+    def display_value(self, obj: Any, name: str, value: Any) -> Any:
         target = self.related.get(name, {}).get(value)
         if target is not None:
             model = type(target)
-            if self.principal.has_perm(f"admin.{alias(model)}.read"):
+            if self.ctx.principal.has_perm(f"admin.{alias(model)}.read"):
                 return Markup('<a href="/admin/{}/{}">{}</a>').format(
                     alias(model), value, label(target)
                 )
@@ -274,7 +227,8 @@ class ChinookGrid(GridView[Any]):
             return f"{minutes}:{seconds:02}"
         if name == "bytes" and value is not None:
             return f"{value / 1024:,.1f} KiB"
-        if isinstance(value, datetime):
+        if isinstance(raw := getattr(obj, name), datetime):
+            value = raw
             return (
                 value.replace(tzinfo=value.tzinfo or UTC)
                 .astimezone(ZoneInfo(settings.TIME_ZONE))
@@ -284,64 +238,32 @@ class ChinookGrid(GridView[Any]):
 
 
 class CustomerGrid(ChinookGrid):
-    fields = ["first_name", "country", "company", "email", "city", "state"]
-    export_csv = True
+    field = ["first_name", "country", "company", "email", "city", "state"]
 
 
 class TrackGrid(ChinookGrid):
-    fields = ["name", "unit_price", "album_id", "genre_id", "composer", "milliseconds", "bytes"]
+    field = ["name", "unit_price", "album_id", "genre_id", "composer", "milliseconds", "bytes"]
 
 
 class AlbumGrid(ChinookGrid):
-    fields = ["title", "artist_id"]
+    field = ["title", "artist_id"]
 
 
 class RockGrid(TrackGrid):
     page_size = 25
-    view = ViewConfig(
-        filter=FilterGroup(
-            "and",
-            (
-                FilterTerm("milliseconds", "gt", 300_000),
-                FilterTerm("genre_id", "is", 1),
-            ),
+    filter = FilterGroup(
+        "and",
+        (
+            FilterTerm("milliseconds", "gt", 300_000),
+            FilterTerm("genre_id", "is", 1),
         ),
-        sort=["-milliseconds"],
     )
+    sort = ["-milliseconds"]
 
 
-class AlbumGallery(AlbumGrid):
-    layout = "gallery"
-    page_size = 100
-
-    async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        counts = await self.session.execute(
-            sa.select(Track.album_id, sa.func.count())
-            .where(Track.album_id.in_([obj.album_id for obj in self.object_list]))
-            .group_by(Track.album_id)
-        )
-        totals = dict(counts.tuples().all())
-        kwargs["columns"].append({"primary": False})
-        for row in kwargs["rows"]:
-            row["values"].append(f"{totals.get(row['pk'], 0)} tracks")
-        return cast(dict[str, Any], super().get_context_data(**kwargs))
-
-
-class PlaylistList(ChinookGrid):
-    fields = ["name"]
-    layout = "list"
-
-    async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        counts = await self.session.execute(
-            sa.select(PlaylistTrack.playlist_id, sa.func.count())
-            .where(PlaylistTrack.playlist_id.in_([obj.playlist_id for obj in self.object_list]))
-            .group_by(PlaylistTrack.playlist_id)
-        )
-        totals = dict(counts.tuples().all())
-        kwargs["columns"].append({"primary": False})
-        for row in kwargs["rows"]:
-            row["values"].append(f"{totals.get(row['pk'], 0)} tracks")
-        return cast(dict[str, Any], super().get_context_data(**kwargs))
+class RockTracks(ModelView):
+    name = "rock_tracks"
+    routes = [RockGrid, TrackResource.as_view(actions=["list"])]
 
 
 CHILD = {
@@ -356,10 +278,10 @@ CHILD = {
 class RecordDetail(DetailView[Any]):
     template_name = "chinook_detail.html"
 
-    async def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        obj = self.object
+    async def render(self, request: Request, **kwargs: Any):
+        obj = kwargs["object"]
         model = type(obj)
-        key = getattr(obj, self.bound_resource().pk_name)
+        key = getattr(obj, kwargs["resource"].pk_name)
         kwargs["title"] = label(obj) or str(key)
         if model is Customer:
             sets = {
@@ -373,15 +295,15 @@ class RecordDetail(DetailView[Any]):
             }
         if model in CHILD:
             child, fk = CHILD[model]
-            if self.principal.has_perm(f"admin.{alias(child)}.list"):
-                resource = RESOURCES[child]().bind(self.session, self.principal)
+            if self.ctx.principal.has_perm(f"admin.{alias(child)}.list"):
+                resource = RESOURCES[child]().bind(self.ctx.session, self.ctx.principal)
                 stmt = resource.get_queryset().where(fk == key)
                 if model is Playlist:
                     stmt = stmt.join(PlaylistTrack, Track.track_id == PlaylistTrack.track_id)
-                raw = self.request.query_params.get("child_page", "1")
+                raw = request.query_params.get("child_page", "1")
                 page = max(1, int(raw)) if raw.isascii() and raw.isdigit() and len(raw) <= 8 else 1
                 child_page = await Paginator.paginate(
-                    self.session,
+                    self.ctx.session,
                     stmt.order_by(resource.pk),
                     page,
                     key=resource.pk,
@@ -391,12 +313,13 @@ class RecordDetail(DetailView[Any]):
                     (getattr(row, resource.pk_name), label(row)) for row in child_page.items
                 ]
                 kwargs["child_page"] = child_page
-        return cast(dict[str, Any], super().get_context_data(**kwargs))
+        return await super().render(request, **kwargs)
 
 
 class ChinookConfig(AppConfig):
     name = "admin"
     routes = [
+        RockTracks,
         Pivot(
             name="revenue",
             source=Invoice,
@@ -410,17 +333,12 @@ class ChinookConfig(AppConfig):
                 (ModelView,),
                 {
                     "name": alias(model),
-                    "views": [
+                    "routes": [
                         {Album: AlbumGrid, Customer: CustomerGrid, Track: TrackGrid}.get(
                             model, ChinookGrid
                         ),
                         *([RecordDetail] if model in CHILD else []),
-                        {
-                            Artist: ArtistCreate,
-                            Customer: CustomerCreate,
-                            Employee: EmployeeCreate,
-                        }.get(model, Create),
-                        EmployeeUpdate if model is Employee else Update,
+                        *([EmployeeCreate, EmployeeUpdate] if model is Employee else []),
                         resource.as_view(),
                     ],
                 },
@@ -436,14 +354,6 @@ class ChinookConfig(AppConfig):
             for model, resource in RESOURCES.items()
         ],
     ]
-
-
-class ChinookHome(HomeView):
-    template_name = "obox/index.html"
-
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        kwargs["applications"] = self.request.state.obox_catalog["apps"]
-        return cast(dict[str, Any], super().get_context_data(**kwargs))
 
 
 async def seed(sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -493,7 +403,7 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
     ) as sessions:
         await seed(sessions)
         app = FastAPI(title="Chinook")
-        app.add_api_route("/", ChinookHome.as_view(), methods=["GET"], include_in_schema=False)
+        app.include_router(IndexView.as_router("/"))
         auth = Auth(secure=False)
 
         async def principal(request: Request) -> Identity:
@@ -519,7 +429,7 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
             return {"existing": True}
 
         config = ChinookConfig("tests")
-        runtime = build_runtime(
+        build_runtime(
             app,
             RuntimeConfig(
                 session_factory=sessions,
@@ -529,31 +439,6 @@ async def chinook(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Any,
             app_configs=[config],
             features=[auth, Idempotency(), Analytics()],
         )
-        router = APIRouter(include_in_schema=False)
-        for path, model, view in [
-            ("/gallery", Album, AlbumGallery),
-            ("/playlist-list", Playlist, PlaylistList),
-            ("/rock-tracks", Track, RockGrid),
-        ]:
-            model_path = f"{UI}/{alias(model)}"
-            detail = f"obox:views:{model_path}:detail"
-            view.as_route(
-                router,
-                UI + path,
-                name=f"chinook:{view.__name__}",
-                initkwargs={
-                    "resource": RESOURCES[model],
-                    "route_names": {
-                        "detail": detail,
-                        "read_detail": detail,
-                    },
-                    "permission_prefix": f"admin.{alias(model)}",
-                },
-                dependencies=[
-                    Depends(permission_required(f"admin.{alias(model)}.list", html=True))
-                ],
-            )
-        runtime.include_router(router, ui=True)
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

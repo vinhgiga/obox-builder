@@ -78,7 +78,7 @@ Use the Pydantic schema or Resource to validate other allowed choices.
 
 ## Model editing
 
-`CreateView` and `UpdateView` choose the schema and editable fields from their
-`ModelResource`. Configure `schema` on the resource and `form_class` on
-the view to customize controls. The views call `resource.create()` or
+`CreateView` and `UpdateView` use the resource's writable fields. Set
+`form_class` to customize the schema and controls. The resource's input
+schema is the default. The views call `resource.create()` or
 `resource.update()`, which validate and write in the current unit of work.

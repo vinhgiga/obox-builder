@@ -38,7 +38,7 @@ class ProductCreate(CreateView[Product]):
 
 class ProductPages(ModelView):
     name = "product"
-    views = [ProductCreate, Products.as_view()]
+    routes = [ProductCreate, Products.as_view()]
 
 
 admin.site.register(ProductPages)

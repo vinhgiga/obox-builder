@@ -65,12 +65,6 @@ frontend = settings.BASE_DIR / "dist"
 if frontend.is_dir():
     app.frontend("/", directory=frontend)
 else:
-    app.add_api_route(
-        "/",
-        HomeView.as_view(),
-        methods=["GET"],
-        dependencies=[Depends(login_required(html=True))],
-        include_in_schema=False,
-    )
+    app.include_router(HomeView.as_router("/", dependencies=[Depends(login_required(html=True))]))
 
 obox = Obox(app)

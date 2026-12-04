@@ -225,7 +225,7 @@ async def application(
         templates = path / "templates" / "admin"
         templates.mkdir(parents=True, exist_ok=True)
         source = (
-            "{% extends base_template %}{% block content %}"
+            '{% extends base_template %}{% set title = "Sales <report>" %}{% block content %}'
             + "".join(f"{{{{ components.{widget.name} }}}}" for widget in widgets)
             + "{% endblock %}"
         )
@@ -233,7 +233,6 @@ async def application(
 
         class Report(ComponentView):
             template_name = "admin/report.html"
-            title = "Sales <report>"
             component_names = [str(widget.name) for widget in widgets]
 
         class Reports(AppConfig):

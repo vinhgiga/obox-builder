@@ -8,7 +8,7 @@ from typing import Any, cast
 import httpx
 import pytest
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from jinja2 import ChoiceLoader, FileSystemLoader
 from obox import ModelResource
@@ -23,8 +23,9 @@ from obox.core.exceptions import (
 )
 from obox.core.principal import Identity, Principal
 from obox.runtime.config import RuntimeConfig
+from obox.runtime.registration import mount_resource
 from obox.runtime.runtime import _Runtime
-from obox.views.generic import CreateView, DetailView, GridView, View
+from obox.views.generic import GridView, ModelView, TemplateView
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
@@ -125,11 +126,11 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
             await super().check_permission(action, obj)
 
     class Index(GridView):
-        resource = Directory
         template_name = "listing/resource_entries_grid.html"
 
-    class Detail(DetailView):
-        resource = Directory
+    class DirectoryPages(ModelView):
+        name = "entries"
+        routes = [Index, Directory.as_view(actions=["list", "read"])]
 
     async def principal(request: Request) -> Principal:
         return Principal(id=1, is_authenticated=True, is_superuser=True)
@@ -162,10 +163,7 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
             loader = runtime.templates.env.loader
             assert loader is not None
             runtime.templates.env.loader = ChoiceLoader([FileSystemLoader(tmp_path), loader])
-            router = APIRouter()
-            Index.as_route(router, "/entries", name="entry-list")
-            Detail.as_route(router, "/entries/{pk}", name="entry-detail")
-            app.include_router(router)
+            mount_resource(runtime, DirectoryPages)
             app.include_router(DirectoryAPI.as_router("/api/entries"))
             async with (
                 app.router.lifespan_context(app),
@@ -173,7 +171,7 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                assert (await client.get("/entries?page=2")).text == "2:restricted"
+                assert (await client.get("/admin/entries?page=2")).text == "2:restricted"
                 page = await client.get("/api/entries?limit=1&offset=1&includeTotal=true")
                 assert page.json()["items"][0]["name"] == "restricted"
                 assert (page.json()["limit"], page.json()["offset"], page.json()["total"]) == (
@@ -186,17 +184,17 @@ def test_html_and_api_share_page_order_and_scoped_lookup(tmp_path: Path) -> None
                 capped = await client.get("/api/entries?limit=101")
                 assert capped.status_code == 200
                 assert capped.json()["limit"] == 100
-                assert (await client.get(f"/entries?page={10**40}")).status_code == 404
+                assert (await client.get(f"/admin/entries?page={10**40}")).status_code == 404
                 assert (
                     await client.get("/api/entries?offset=100000000000000000000")
                 ).status_code == 422
-                assert (await client.get("/entries/private")).status_code == 404
+                assert (await client.get("/admin/entries/private")).status_code == 404
                 assert (await client.get("/api/entries/private")).status_code == 404
-                assert (await client.get("/entries/alpha")).status_code == 200
+                assert (await client.get("/admin/entries/alpha")).status_code == 200
                 assert (await client.get("/api/entries/alpha")).status_code == 200
-                assert (await client.get("/entries/restricted")).status_code == 403
-                assert (await client.get("/entries/private")).text == (
-                    await client.get("/entries/missing")
+                assert (await client.get("/admin/entries/restricted")).status_code == 403
+                assert (await client.get("/admin/entries/private")).text == (
+                    await client.get("/admin/entries/missing")
                 ).text
                 denied = await client.get("/api/entries/restricted")
                 assert denied.status_code == 403
@@ -326,10 +324,9 @@ def test_adapters_share_resource_rules_and_transaction_boundary(
         request.state.obox_bearer_principal = actor
         return actor
 
-    class EntryCreate(CreateView):
-        resource = Entries
-        success_url = "/done"
-        csrf_protect = False
+    class EntryPages(ModelView):
+        name = "entries"
+        routes = [Entries.as_view(actions=["create"])]
 
     class EntryApi(ModelApi):
         resource = Entries
@@ -346,9 +343,7 @@ def test_adapters_share_resource_rules_and_transaction_boundary(
                     session_factory=sessions, principal_dependency=principal, secret_key="s" * 32
                 ),
             )
-            router = APIRouter()
-            EntryCreate.as_route(router, "/new", name="new")
-            app.include_router(router)
+            mount_resource(runtime, EntryPages)
             app.include_router(EntryApi.as_router("/api/entries"))
             async with (
                 app.router.lifespan_context(app),
@@ -356,13 +351,20 @@ def test_adapters_share_resource_rules_and_transaction_boundary(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
-                response = (
-                    await client.post("/new", data={"name": name, "amount": "1"})
-                    if surface == "html"
-                    else await client.post("/api/entries", json={"name": name, "amount": 1})
-                )
+                if surface == "html":
+                    await client.get("/admin/entries/new")
+                    response = await client.post(
+                        "/admin/entries/new",
+                        data={
+                            "name": name,
+                            "amount": "1",
+                            "csrfmiddlewaretoken": client.cookies["csrftoken"],
+                        },
+                    )
+                else:
+                    response = await client.post("/api/entries", json={"name": name, "amount": 1})
                 expected = status or (
-                    422 if name == "blocked" else 303 if surface == "html" else 201
+                    422 if name == "blocked" else 204 if surface == "html" else 201
                 )
                 assert response.status_code == expected, response.text
                 if name == "blocked":
@@ -401,9 +403,8 @@ def test_html_route_catches_dependency_entry_and_exit_errors() -> None:
         yield
         raise ResourceConflict("Commit failed.")
 
-    class Endpoint(View):
-        dependencies = [Depends(dependency, scope="function")]
-        csrf_protect = False
+    class Endpoint(TemplateView):
+        template_name = "obox/home.html"
 
         async def get(self, request: Request, **kwargs: Any) -> HTMLResponse:
             return HTMLResponse("success")
@@ -421,9 +422,12 @@ def test_html_route_catches_dependency_entry_and_exit_errors() -> None:
                 ),
                 enforce_permissions=False,
             )
-            router = APIRouter()
-            Endpoint.as_route(router, "/endpoint", name="endpoint")
-            app.include_router(router)
+            app.include_router(
+                Endpoint.as_router(
+                    "/endpoint",
+                    dependencies=[Depends(dependency, scope="function")],
+                )
+            )
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -474,7 +478,6 @@ def test_schema_defaults_and_invalid_configuration(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("action", ["update", "delete"])
 def test_write_rule_violation_restores_object_before_rendering(tmp_path: Path, action: str) -> None:
-    from obox.views.generic import DeleteView, UpdateView
 
     class Guarded(Entries):
         async def perform_update(self, obj: Entry, data: dict[str, Any]) -> Entry:
@@ -485,17 +488,14 @@ def test_write_rule_violation_restores_object_before_rendering(tmp_path: Path, a
             await super().perform_destroy(obj)
             raise RuleViolation("blocked", "Cannot change this record.")
 
-    edit = cast(
-        type[View],
-        type(
-            "Edit",
-            (UpdateView if action == "update" else DeleteView,),
-            {"resource": Guarded, "csrf_protect": False, "success_url": "/done"},
-        ),
-    )
+    class EditPages(ModelView):
+        name = "entries"
+        routes = [Guarded.as_view(actions=[action])]
 
     async def actor() -> Principal:
-        return Principal(id=1, is_authenticated=True)
+        return Principal(
+            id=1, is_authenticated=True, permissions=frozenset({f"admin.entries.{action}"})
+        )
 
     async def scenario() -> None:
         async with (
@@ -505,23 +505,28 @@ def test_write_rule_violation_restores_object_before_rendering(tmp_path: Path, a
             async with sessions.begin() as session:
                 session.add(Entry(id=1, owner_id=1, name="original"))
             app = FastAPI()
-            _Runtime(
+            runtime = _Runtime(
                 app,
                 settings=RuntimeConfig(
                     session_factory=sessions, principal_dependency=actor, secret_key="s" * 32
                 ),
             )
-            router = APIRouter()
-            edit.as_route(router, "/entries/{pk}", name="edit")
-            app.include_router(router)
+            mount_resource(runtime, EditPages)
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
+                path = f"/admin/entries/1/{'edit' if action == 'update' else 'delete'}"
+                await client.get(path)
                 response = await client.post(
-                    "/entries/1", data={"name": "attempted", "amount": "2"}
+                    path,
+                    data={
+                        "name": "attempted",
+                        "amount": "2",
+                        "csrfmiddlewaretoken": client.cookies["csrftoken"],
+                    },
                 )
                 assert response.status_code == 422, response.text
                 assert "Cannot change this record." in response.text
@@ -536,11 +541,11 @@ def test_write_rule_violation_restores_object_before_rendering(tmp_path: Path, a
 @pytest.mark.parametrize("native", [True, False])
 def test_html_error_template_methods_and_configuration_checks(native: bool) -> None:
     from jinja2 import DictLoader
-    from obox.views.generic import DeleteView, FormView, GridView, TemplateView, UpdateView
+    from obox.views.generic import TemplateView
     from starlette.exceptions import HTTPException
 
-    class Missing(View):
-        csrf_protect = False
+    class Missing(TemplateView):
+        template_name = "obox/home.html"
 
         async def get(self, request: Request, **kwargs: Any) -> HTMLResponse:
             if native:
@@ -561,9 +566,7 @@ def test_html_error_template_methods_and_configuration_checks(native: bool) -> N
                 enforce_permissions=False,
             )
             runtime.templates.env.loader = DictLoader({"404.html": "<h1>Missing page</h1>"})
-            router = APIRouter()
-            Missing.as_route(router, "/missing", name="missing")
-            app.include_router(router)
+            app.include_router(Missing.as_router("/missing"))
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -576,16 +579,7 @@ def test_html_error_template_methods_and_configuration_checks(native: bool) -> N
                 assert unsupported.status_code == 405
                 assert "GET" in unsupported.headers["allow"]
             await session_factory.kw["bind"].dispose()
-        with pytest.raises(ImproperlyConfigured):
-            TemplateView.as_route(router, "/bad-template", name="bad-template")
-        with pytest.raises(ImproperlyConfigured):
-            GridView.as_route(router, "/bad-list", name="bad-list")
-        with pytest.raises(ImproperlyConfigured):
-            FormView.as_route(router, "/bad-form", name="bad-form")
-        for view in (CreateView, UpdateView, DeleteView):
-            with pytest.raises(ImproperlyConfigured, match="success_url"):
-                view.as_route(
-                    router, "/bad-redirect", name="bad-redirect", initkwargs={"resource": Entries}
-                )
+        with pytest.raises(ImproperlyConfigured, match="template_name"):
+            TemplateView.as_router("/bad-template")
 
     asyncio.run(scenario())

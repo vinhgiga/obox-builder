@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from types import GenericAlias
 from typing import Annotated, Any, Literal, cast
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
-from fastapi.routing import RouteContext, iter_route_contexts
+from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation, create_model
 from pydantic.alias_generators import to_camel
 
@@ -22,7 +22,7 @@ from obox.resources import ModelResource
 from obox.runtime.context import Context
 from obox.web.dependencies import PUBLIC, api_context
 from obox.web.query import invalid, parameters
-from obox.web.routes import ApiRoute
+from obox.web.routes import ModelApiRoute, check_route_conflicts
 from obox.web.schemas import ApiRequest, ApiResponse
 
 __all__ = ["PUBLIC", "ApiRequest", "ApiResponse", "Context", "ModelApi", "api_context"]
@@ -39,10 +39,6 @@ _ROUTES: dict[ApiOperation, tuple[str, str, int, str]] = {
     "groups": ("GET", ":groups", 200, "list"),
 }
 _WRITES = {"create", "put", "patch"}
-
-
-class _ModelRoute(ApiRoute):
-    """Identify generated routes during collision and shadowing checks."""
 
 
 class ModelApi:
@@ -316,23 +312,6 @@ def _record_endpoint(
     return read_row
 
 
-def _route_key(method: str, path: str) -> tuple[str, str]:
-    return method, re.sub(r"\{[^}]+\}", "{}", path)
-
-
-def check_route_conflicts(routes: Iterable[RouteContext], *, generated_only: bool = False) -> None:
-    registered: dict[tuple[str, str], bool] = {}
-    for route in routes:
-        if route.path is None:
-            continue
-        generated = isinstance(route.original_route, _ModelRoute)
-        for method in route.methods or ():
-            key = _route_key(method, route.path)
-            if key in registered and (not generated_only or generated or registered[key]):
-                raise ImproperlyConfigured(f"Duplicate API route: {method} {route.path}.")
-            registered[key] = generated
-
-
 def _add_resource(
     router: APIRouter,
     definition: ModelResource[Any],
@@ -422,7 +401,7 @@ def _build_api_router(
     if resource is not None:
         if not isinstance(resource, type) or not issubclass(resource, ModelResource):
             raise ImproperlyConfigured("ModelApi.resource must be a ModelResource class.")
-        generated = APIRouter(prefix=prefix, route_class=_ModelRoute)
+        generated = APIRouter(prefix=prefix, route_class=ModelApiRoute)
         _add_resource(generated, resource(), operations, return_record, permission_prefix)
         router.include_router(generated)
     elif operations is not None or return_record is not None:

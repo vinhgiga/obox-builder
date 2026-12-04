@@ -39,11 +39,14 @@ if TYPE_CHECKING:
 ModelT = TypeVar("ModelT")
 P = ParamSpec("P")
 WriteAction = Literal["create", "update", "delete"]
+ViewAction = Literal["list", "read", "create", "update", "delete"]
+_VIEW_ACTIONS: tuple[ViewAction, ...] = ("list", "read", "create", "update", "delete")
 
 
 @dataclass(frozen=True)
 class _ResourceView:
     resource: type[ModelResource[Any]]
+    actions: tuple[ViewAction, ...]
 
 
 class ModelResource(Generic[ModelT]):
@@ -65,9 +68,16 @@ class ModelResource(Generic[ModelT]):
     group_fields: Sequence[str] | None = None
 
     @classmethod
-    def as_view(cls) -> _ResourceView:
+    def as_view(cls, *, actions: Sequence[ViewAction] = _VIEW_ACTIONS) -> _ResourceView:
         """Declare the default HTML views for this resource."""
-        return _ResourceView(cls)
+        if (
+            isinstance(actions, str)
+            or not actions
+            or any(action not in _VIEW_ACTIONS for action in actions)
+            or len(set(actions)) != len(actions)
+        ):
+            raise ImproperlyConfigured("Choose unique HTML CRUD actions.")
+        return _ResourceView(cls, tuple(actions))
 
     def __init__(
         self,

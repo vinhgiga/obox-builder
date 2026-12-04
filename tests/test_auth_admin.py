@@ -93,7 +93,6 @@ async def make_app(principal: Principal = SUPERUSER, *, admin: bool = True) -> t
 
     class Widgets(TemplateView):
         template_name = "obox/index.html"
-        title = "Widgets"
 
     class Admin(AppConfig):
         name = "admin"
