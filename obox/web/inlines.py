@@ -54,12 +54,21 @@ class Inline:
             bool: "boolean",
         }.get(self.target.columns[name].python_type, "text")
 
+    @property
+    def initial(self) -> dict[str, str]:
+        values: dict[str, str] = {}
+        for name in self.fields:
+            default = self.schema.model_fields[name].default
+            if isinstance(default, (str, int, float, Decimal)):
+                values[name] = str(default).lower() if isinstance(default, bool) else str(default)
+        return values
+
     def rows(self, form: FormData | None = None) -> list[InlineRow]:
         if form is None:
             rows = [
                 InlineRow(key, self.display_values(child)) for key, child in self.children.items()
             ]
-            return rows or ([InlineRow("", {})] if self.allows("create") else [])
+            return rows or ([InlineRow("", self.initial)] * 2 if self.allows("create") else [])
         ids = form.getlist(f"{self.prefix}.id")
         columns = {name: form.getlist(f"{self.prefix}.{name}") for name in self.fields}
         deleted = form.getlist(f"{self.prefix}.delete")
@@ -92,6 +101,7 @@ class Inline:
         data: list[Json] = []
         keys: list[str] = []
         removed: set[str] = set()
+        initial = self.initial
         for row in self.rows(form):
             if row.remove:
                 if not row.key or row.key in removed:
@@ -99,7 +109,10 @@ class Inline:
                 removed.add(row.key)
                 continue
             values = row.values.copy()
-            if not row.key and not any(str(value).strip() for value in values.values()):
+            if not row.key and all(
+                str(value).strip() == initial.get(name, "").strip()
+                for name, value in values.items()
+            ):
                 continue
             for name, value in list(values.items()):
                 field = self.target.columns[name]

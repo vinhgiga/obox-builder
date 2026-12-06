@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from typing import Any, ClassVar, cast, get_args, get_origin, get_type_hints
 
 from pydantic import ConfigDict, create_model
-from pydantic import Field as SchemaField
 from pydantic.alias_generators import to_camel
 from sqlalchemy import Column, inspect
 from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
@@ -223,6 +222,7 @@ class Resource:
                 )
             return explicit
 
+        configured_relations = set(map(field_name, self.config.relations))
         fields: dict[str, Any] = {}
         for attr, spec in self.columns.items():
             column = spec.column
@@ -234,7 +234,7 @@ class Resource:
                 else (spec.python_type | None)
             )
             optional = (
-                self.foreign_relations.get(attr) in self.relation_names
+                self.foreign_relations.get(attr) in configured_relations
                 or op == "update"
                 or (
                     op == "create"
@@ -247,13 +247,9 @@ class Resource:
             )
             fields[attr] = (kind, None if optional else ...)
         if op != "read":
-            for attr in self.relation_names:
+            for attr in configured_relations:
                 rel = self.relations[attr].relation
                 if rel is None or rel.viewonly:
-                    continue
-                read = self.explicit["read"]
-                if read is not None and (child := self.inline_schema(attr, read)) is not None:
-                    fields[attr] = (list[child], SchemaField(default_factory=list))
                     continue
                 primary_key = rel.mapper.primary_key[0]
                 kind = column_type(primary_key) if isinstance(primary_key, Column) else Any

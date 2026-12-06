@@ -35,13 +35,19 @@ roles. A reader viewing the Question grid needs `polls.question.list` and
 `polls.choice.list` because the grid displays the associated choices.
 
 New and Edit Question let you add, edit, and remove choices in the same save.
-Inline edits change the choice text and preserve its vote count. A Question's
+Each inline row has a choice text field and a vote count that starts at zero. A Question's
 delete form lists the choices it will remove. The inline editor checks the
 corresponding Choice permissions for each change.
 
 `QuestionSchema` declares `choices: list[ChoiceSchema]` using the SQLAlchemy
-relationship name. Obox uses the child schema to generate inline fields for the
-default forms and the generated write schemas. In REST, a `choices` array
+relationship name. The polls resource sets `schema = QuestionSchema` to share
+these fields, and overrides `update_schema` to allow partial updates.
+Each write operation uses its own schema override, then the shared `schema`
+as a fallback. With neither configured, Obox generates inputs from model
+columns and the relationships listed in `relations`. A field declared only in
+`read_schema` does not enable writes to that relationship.
+
+In REST, a `choices` array
 replaces the current set of choices in scope. An entry with an `id` edits an
 existing choice, and an entry without an `id` creates one. A PATCH that omits
 `choices` leaves the collection unchanged.

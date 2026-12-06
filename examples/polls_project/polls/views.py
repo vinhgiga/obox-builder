@@ -1,11 +1,12 @@
 from obox import GridView, ModelResource, ModelView
 
 from .models import Choice, Question
-from .schemas import QuestionSchema
+from .schemas import QuestionSchema, QuestionUpdateSchema
 
 
 class QuestionResource(ModelResource[Question]):
-    read_schema = QuestionSchema
+    schema = QuestionSchema
+    update_schema = QuestionUpdateSchema
     relation_label = "text"
 
 

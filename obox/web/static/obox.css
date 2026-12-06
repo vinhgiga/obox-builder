@@ -148,10 +148,10 @@
   .grid-filter-row > :is(.form-select, .form-control) { flex: 1 1 6.5rem; width: 0; }
   .grid-filter-heading { flex-wrap: wrap; }
 }
-.inline-choices { border: var(--tblr-border-width) solid var(--tblr-border-color); padding: .75rem; border-radius: var(--tblr-border-radius); }
+.inline-choices { min-width: 0; border: var(--tblr-border-width) solid var(--tblr-border-color); padding: .75rem; border-radius: var(--tblr-border-radius); }
 .inline-choices legend { width: auto; padding: 0 .25rem; margin: 0; font-size: 1rem; font-weight: 600; }
-.inline-row { display: flex; align-items: center; gap: .75rem; }
-.inline-row .form-control { min-width: 0; }
+.inline-choices td:last-child { width: 1%; white-space: nowrap; }
+.inline-choices .form-control { min-width: 7rem; }
 .record-form { max-width: 42rem; }
 .form { display: grid; gap: .65rem; max-width: 32rem; margin: .6rem 0; }
 .form > button { justify-self: start; }

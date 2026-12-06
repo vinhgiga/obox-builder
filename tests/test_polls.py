@@ -19,8 +19,14 @@ CHOICE = "/v0/polls/choice"
 
 
 @pytest.fixture
-async def polls(tmp_path, monkeypatch):
+async def polls(tmp_path, monkeypatch, request):
     monkeypatch.syspath_prepend(str(PROJECT))
+    if getattr(request, "param", None) == "read_schema_only":
+        from polls.views import QuestionResource
+
+        monkeypatch.setattr(QuestionResource, "read_schema", QuestionResource.schema)
+        monkeypatch.setattr(QuestionResource, "schema", None)
+        monkeypatch.setattr(QuestionResource, "update_schema", None)
     app = Obox(
         Settings(
             apps=["polls"],
@@ -50,12 +56,41 @@ async def polls(tmp_path, monkeypatch):
         await app.engine.dispose()
 
 
+@pytest.mark.parametrize("polls", ["read_schema_only"], indirect=True)
+async def test_read_schema_only_choices(polls):
+    api = f"/v0{QUESTION}"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=mount_obox(polls)), base_url="http://test"
+    ) as client:
+        headers = await login(client)
+        fields = {"text": "Favorite color?", "pubDate": "2026-12-06T09:00:00"}
+        nested = {"choices": [{"text": "Blue"}]}
+        assert (await client.post(api, headers=headers, json=fields | nested)).status_code == 422
+        created = await client.post(api, headers=headers, json=fields)
+        assert created.status_code == 201, created.text
+        question = created.json()
+        assert question["choices"] == []
+        url = f"{api}/{question['id']}"
+        assert (await client.patch(url, headers=headers, json=nested)).status_code == 422
+        for path in [f"{QUESTION}/_new", f"{QUESTION}/{question['id']}/_edit"]:
+            form = await client.get(path)
+            assert form.status_code == 200
+            assert 'name="choices"' not in form.text
+            assert "data-inline-rows" not in form.text
+
+
 async def test_question_inline_crud(polls):
     app = mount_obox(polls)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         headers = await login(client)
+        new = await client.get(f"{QUESTION}/_new")
+        assert new.status_code == 200
+        rows = new.text.split("<tbody data-inline-rows>")[1].split("</tbody>")[0]
+        assert rows.count("data-inline-row") == 2
+        assert rows.count('name="inline.choices.votes"') == 2
+        assert "Add another Choice" in new.text
         form = {
             "_csrf": headers["X-CSRF-Token"],
             "text": "Favorite season?",
@@ -65,15 +100,14 @@ async def test_question_inline_crud(polls):
             f"{QUESTION}/_new",
             data={
                 **form,
-                "inline.choices.id": ["", ""],
-                "inline.choices.text": ["Winter", "Summer"],
+                "inline.choices.id": ["", "", ""],
+                "inline.choices.text": ["Winter", "Summer", ""],
+                "inline.choices.votes": ["5", "0", "0"],
             },
         )
         assert created.status_code == 303, created.text
         assert created.headers["Location"] == f"{QUESTION}/1"
-        assert (
-            await client.patch(f"{CHOICE}/1", headers=headers, json={"votes": 9})
-        ).status_code == 200
+        assert (await client.get(f"{CHOICE}/1")).json()["votes"] == 5
         assert "Winter" in (await client.get(f"{QUESTION}/1")).text
 
         changed = await client.post(
@@ -82,6 +116,7 @@ async def test_question_inline_crud(polls):
                 **form,
                 "inline.choices.id": ["1", "2", ""],
                 "inline.choices.text": ["Spring", "Summer", "Autumn"],
+                "inline.choices.votes": ["9", "0", "0"],
                 "inline.choices.delete": "2",
             },
         )
@@ -95,6 +130,7 @@ async def test_question_inline_crud(polls):
                 "text": "Another question",
                 "inline.choices.id": "",
                 "inline.choices.text": "Other",
+                "inline.choices.votes": "0",
             },
         )
         assert unrelated.status_code == 303
@@ -107,6 +143,7 @@ async def test_question_inline_crud(polls):
                 "text": "Rejected",
                 "inline.choices.id": ["1", str(by_text["Autumn"])],
                 "inline.choices.text": ["Would change", "   "],
+                "inline.choices.votes": ["2", "1"],
             },
         )
         assert invalid.status_code == 422, invalid.text
@@ -119,6 +156,7 @@ async def test_question_inline_crud(polls):
                 **form,
                 "inline.choices.id": str(by_text["Other"]),
                 "inline.choices.text": "Tampered",
+                "inline.choices.votes": "3",
             },
         )
         assert foreign.status_code == 422, foreign.text
@@ -136,6 +174,7 @@ async def test_question_inline_crud(polls):
                     "text": "Forbidden change",
                     "inline.choices.id": "1",
                     "inline.choices.text": "No access",
+                    "inline.choices.votes": "0",
                 },
             )
             assert denied.status_code == 403, denied.text
@@ -166,7 +205,7 @@ async def test_question_inline_schema_api(polls):
         question = created.json()
         url = f"{api}/{question['id']}"
         blue, green = question["choices"]
-        assert blue == {"id": blue["id"], "text": "Blue"}
+        assert blue == {"id": blue["id"], "text": "Blue", "votes": 0}
 
         changed = await client.patch(url, headers=headers, json={"text": "Pick a color"})
         assert changed.status_code == 200, changed.text
@@ -225,9 +264,11 @@ async def test_question_inline_browser(polls):
         await page.get_by_label("Text", exact=True).fill("Choose a color")
         await page.get_by_label("Pub Date").fill("2026-12-06T09:00")
         choices = page.get_by_role("textbox", name="Choice text")
+        await expect(choices).to_have_count(2)
+        await expect(page.get_by_role("spinbutton", name="Choice votes").first).to_have_value("0")
         await choices.first.fill("Blue")
         assert await page.evaluate("window.documentSentinel") == sentinel, "open form"
-        add = page.get_by_role("button", name="Add choice")
+        add = page.get_by_role("button", name="Add another Choice")
         await add.click()
         await choices.last.fill("Green")
         async with page.expect_response(lambda response: response.url.endswith("/_edit")) as edit:
