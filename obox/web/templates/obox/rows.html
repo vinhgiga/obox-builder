@@ -1,0 +1,20 @@
+{% for row in rows %}
+  <div role="row" class="grid-row">
+    {% for column in columns %}
+      <div role="cell" data-column="{{ column.name }}" class="pin-{{ column.pin }}">{% if column.template %}{% with value=row[column.name] %}{% include column.template %}{% endwith %}{% else %}{{ display_value(row[column.name]) if row[column.name] is defined and row[column.name] is not none else '' }}{% endif %}</div>
+    {% endfor %}
+    {% if actions.read or actions.get("update") or actions.delete %}
+      <div role="cell" class="actions">
+        {% if actions.read %}<a href="{{ actions.read|replace('{item_id}', row._id|string|urlencode) }}">View</a>{% endif %}
+        {% if actions.get("update") %}<a href="{{ actions.get("update")|replace('{item_id}', row._id|string|urlencode) }}">Edit</a>{% endif %}
+        {% if actions.delete %}<a href="{{ actions.delete|replace('{item_id}', row._id|string|urlencode) }}">Delete</a>{% endif %}
+      </div>
+    {% endif %}
+  </div>
+{% else %}
+  {% if not next_query %}<div role="row" class="grid-row"><div role="cell">No matching records.</div></div>{% endif %}
+{% endfor %}
+{% if next_query %}
+  <button type="button" class="grid-next" hx-post="{{ query_path }}" hx-target="this" hx-swap="outerHTML"
+          hx-trigger="click, intersect once root:#grid-scroll" hx-vals='{{ {"q": next_query, "partial": "rows"}|tojson }}'>Load more records</button>
+{% endif %}

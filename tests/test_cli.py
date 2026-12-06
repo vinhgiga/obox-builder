@@ -1,0 +1,79 @@
+import os
+import shutil
+from pathlib import Path
+from subprocess import run
+from sys import executable
+
+from obox.cli.scaffold import startproject
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples/polls_project/polls"
+
+
+def cli(directory: Path, *args: str, expected: int = 0) -> str:
+    command = [str(Path(executable).parent / "obox"), *args]
+    result = run(command, cwd=directory, capture_output=True, text=True, check=False)  # noqa: S603
+    assert result.returncode == expected, result.stdout + result.stderr
+    return result.stdout + result.stderr
+
+
+def test_scaffold_copy_and_migrations(tmp_path: Path):
+    root = tmp_path / "demo"
+    startproject(root)
+    cli(root, "startapp", "notes")
+    assert "apps: list[str] = []" in (root / "settings.py").read_text()
+    assert (root / "notes/migrations/versions").is_dir()
+    shutil.copytree(EXAMPLE, root / "polls", ignore=shutil.ignore_patterns("__pycache__"))
+    (root / "settings.py").write_text(
+        "from obox.conf import Settings as BaseSettings\n"
+        "class Settings(BaseSettings):\n"
+        '    apps: list[str] = ["notes", "polls"]\n'
+        "    admin_enabled: bool = True\n"
+        f"    database_url: str = {('sqlite+aiosqlite:///' + str(root / 'cli.sqlite3'))!r}\n"
+    )
+    (root / "notes/apps.py").write_text(
+        "from obox import AppConfig\n"
+        "class NotesConfig(AppConfig):\n"
+        '    name = "notes"\n'
+        '    depends_on = ["polls"]\n'
+    )
+    (root / "notes/models.py").write_text(
+        "from obox.db import Base, fk\n"
+        "from polls.models import Question\n"
+        "from sqlalchemy.orm import Mapped\n"
+        "class Note(Base):\n"
+        "    question_id: Mapped[int] = fk(Question)\n"
+    )
+    assert "Generating" in cli(root, "makemigrations", "notes", "-m", "initial")
+    assert "CREATE TABLE polls_question" in cli(root, "migrate", "--sql")
+    assert "CREATE TABLE notes_note" in cli(root, "migrate", "--sql")
+    cli(root, "migrate")
+    assert "Obox checks passed" in cli(root, "check")
+    assert "pending: none" in cli(root, "showmigrations", "polls")
+    assert "dependent app" in cli(root, "downgrade", "polls", "base", expected=1)
+    assert cli(root, "routes") == (ROOT / "tests/exposed_routes.txt").read_text()
+    with (root / "notes/models.py").open("a") as model:
+        model.write("    text: Mapped[str]\n")
+    assert "upgrade operations" in cli(root, "check", expected=1)
+    cli(root, "downgrade", "notes", "base")
+    cli(root, "downgrade", "polls", "base")
+
+
+def test_polls_reference_size():
+    source = (EXAMPLE / name for name in ("apps.py", "models.py", "views.py"))
+    lines = [
+        line
+        for path in source
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(lines) <= 40
+
+
+def test_settings_switch(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("OBOX_SETTINGS_MODULE", raising=False)
+    assert os.getenv("OBOX_SETTINGS_MODULE") is None
+    (tmp_path / "alternate.py").write_text(
+        "from obox.conf import Settings\n",
+    )
+    assert "public" in cli(tmp_path, "--settings", "alternate", "routes")

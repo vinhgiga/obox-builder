@@ -1,0 +1,33 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: obox
+          POSTGRES_PASSWORD: obox
+          POSTGRES_DB: obox_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U obox -d obox_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      OBOX_TEST_DATABASE_URL: postgresql+asyncpg://obox:obox@127.0.0.1:5432/obox_test
+      OBOX_BROWSER: "1"
+      OBOX_BENCHMARK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12 --group browser
+      - run: uv run --group browser playwright install --with-deps chromium
+      - run: uv run ruff check .
+      - run: uv run pyright
+      - run: uv run --group browser pytest -s
+      - run: uv build

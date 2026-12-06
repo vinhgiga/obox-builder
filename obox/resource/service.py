@@ -1,0 +1,356 @@
+from collections import defaultdict
+from types import SimpleNamespace
+from typing import Any, cast
+
+from pydantic import ValidationError
+from sqlalchemy import func, inspect, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Load, aliased, undefer
+from sqlalchemy.sql.util import ClauseAdapter
+
+from obox.core.errors import RequestError, forbidden, not_found
+from obox.db import Base
+from obox.query.compiler import Compiler
+from obox.query.fields import Fields
+from obox.query.operators import database_value, value_as
+from obox.query.state import Json, QueryState, disallowed, invalid, is_array, is_object
+
+from .meta import Resource
+
+
+def project(data: Json, selection: dict[str, bool]) -> Json:
+    include_only = any(selection.values())
+    return {key: value for key, value in data.items() if selection.get(key, not include_only)}
+
+
+class Records:
+    def __init__(self, fields: Fields, resource: Resource):
+        self.fields = fields
+        self.ctx = fields.ctx
+        self.resource = resource
+
+    async def get(self, item_id: Any) -> Base:
+        resource = self.resource
+        value = value_as(item_id, resource.pk.python_type, "id")
+        item = await self.ctx.session.scalar(
+            select(resource.model)
+            .options(undefer("*"))
+            .where(
+                resource.pk.attribute == value,
+                *await resource.scope(self.ctx),
+            )
+        )
+        if item is None:
+            raise not_found()
+        return item
+
+    async def related(
+        self, resource: Resource, name: str, parents: list[Base]
+    ) -> dict[Any, list[Base]]:
+        if not parents:
+            return {}
+        target = self.fields.target(resource, name, f"include.{name}").resource
+        spec = resource.relations[name]
+        rel = spec.relation
+        assert rel is not None
+        child = aliased(target.model)
+        adapter = ClauseAdapter(cast(Any, child)._aliased_insp.selectable)
+        scope = [
+            cast(Any, adapter.traverse(condition)) for condition in await target.scope(self.ctx)
+        ]
+        keys = [getattr(parent, resource.pk.name) for parent in parents]
+        pairs = (
+            await self.ctx.session.execute(
+                select(resource.pk.attribute, child)
+                .options(Load(child).undefer("*"))
+                .select_from(resource.model)
+                .join(spec.attribute.of_type(child))
+                .where(resource.pk.attribute.in_(keys), *scope)
+                .order_by(getattr(child, target.pk.name)),
+            )
+        ).all()
+        result: dict[Any, list[Base]] = defaultdict(list)
+        for parent_id, item in pairs:
+            result[parent_id].append(item)
+        return result
+
+    def namespace(self, resource: Resource, data: Json) -> SimpleNamespace:
+        values: Json = {}
+        for name, alias in resource.aliases.items():
+            if alias not in data:
+                continue
+            value = data[alias]
+            if value is not None and name in resource.relations:
+                target = self.fields.target(resource, name, f"include.{alias}").resource
+                value = (
+                    [self.namespace(target, child) for child in value]
+                    if is_array(value)
+                    else self.namespace(target, value)
+                )
+            values[name] = value
+        return SimpleNamespace(**values)
+
+    async def serialize(
+        self,
+        resource: Resource,
+        items: list[Base],
+        selection: dict[str, bool] | None = None,
+        include: Json | None = None,
+        values: list[Json] | None = None,
+        depth: int = 0,
+    ) -> list[Json]:
+        if depth > 5:
+            raise invalid("Relation projection exceeds five levels", "include")
+        include = include or {}
+        for key in selection or {}:
+            field = self.fields.name(resource, key)
+            if field not in resource.aliases and (
+                self.fields.public or field not in resource.computed
+            ):
+                raise disallowed(key, f"select.{key}")
+
+        related_models: dict[str, list[Any]] = {}
+        related_outputs: dict[str, list[Any]] = {}
+        requested: dict[str, Any] = {
+            name: True
+            for name in resource.schemas["read"].model_fields
+            if name in resource.relations
+        }
+        for key, spec in include.items():
+            name = self.fields.name(resource, key)
+            if name not in resource.relation_names or (
+                self.fields.public and name not in resource.schemas["read"].model_fields
+            ):
+                raise disallowed(key, f"include.{key}")
+            if spec is not False:
+                requested[name] = spec
+        for name, spec in requested.items():
+            if spec is True:
+                rules: Json = {}
+            elif is_object(spec) and not spec.keys() - {"select", "include"}:
+                rules = spec
+                for key in rules:
+                    if not isinstance(rules[key], dict):
+                        raise invalid("Expected a projection object", f"include.{name}.{key}")
+                if any(type(flag) is not bool for flag in rules.get("select", {}).values()):
+                    raise invalid("Expected boolean field flags", f"include.{name}.select")
+            else:
+                raise invalid("Expected true or a nested projection", f"include.{name}")
+            target = self.fields.target(resource, name, f"include.{name}").resource
+            relation = resource.relations[name].relation
+            assert relation is not None
+            grouped = await self.related(resource, name, items)
+            flat = [child for children in grouped.values() for child in children]
+            explicit_field = name in resource.schemas["read"].model_fields
+            nested = await self.serialize(
+                target,
+                flat,
+                None if explicit_field else rules.get("select"),
+                rules.get("include"),
+                depth=depth + 1,
+            )
+            if explicit_field:
+                for key in rules.get("select", {}):
+                    if key not in target.aliases.values():
+                        raise disallowed(key, f"include.{name}.select.{key}")
+            mapped: dict[Any, list[Json]] = {}
+            index = 0
+            for parent, children in grouped.items():
+                mapped[parent] = nested[index : index + len(children)]
+                index += len(children)
+
+            multiple = bool(relation.uselist)
+
+            def shaped(
+                source: dict[Any, list[Any]], parent_key: Any, *, multiple: bool = multiple
+            ) -> Any:
+                result = source.get(parent_key, [])
+                return result if multiple else next(iter(result), None)
+
+            related_outputs[name] = [
+                shaped(mapped, getattr(item, resource.pk.name)) for item in items
+            ]
+            if explicit_field:
+                sanitized = {
+                    key: [self.namespace(target, child) for child in children]
+                    for key, children in mapped.items()
+                }
+                related_models[name] = [
+                    shaped(sanitized, getattr(item, resource.pk.name)) for item in items
+                ]
+
+        model = resource.schemas["read"]
+        result: list[Json] = []
+        for index, item in enumerate(items):
+            if related_models:
+                attrs = {name: columns[index] for name, columns in related_models.items()}
+                attrs.update(
+                    {
+                        name: getattr(item, name)
+                        for name in model.model_fields
+                        if name not in attrs and hasattr(item, name)
+                    }
+                )
+                subject = SimpleNamespace(**attrs)
+            else:
+                subject = item
+            body = model.model_validate(subject, from_attributes=True, by_name=True).model_dump(
+                mode="json",
+                by_alias=True,
+            )
+            if values:
+                body.update(
+                    {
+                        resource.public_name(name): value
+                        for name, value in values[index].items()
+                        if not self.fields.public or name in resource.aliases
+                    }
+                )
+            if selection is not None:
+                body = project(body, selection)
+            for name, output in related_outputs.items():
+                key = resource.public_name(name)
+                if name in model.model_fields:
+                    projection = include.get(key)
+                    selected = projection.get("select") if is_object(projection) else None
+                    if key in body and is_object(selected):
+                        if is_array(body[key]):
+                            body[key] = [project(child, selected) for child in body[key]]
+                        elif is_object(body[key]):
+                            body[key] = project(body[key], selected)
+                    continue
+                if (include and key in include) or selection is None or selection.get(key, False):
+                    body[key] = output[index]
+            result.append(body)
+        return result
+
+    async def query(
+        self, state: QueryState, *, grid: bool = False
+    ) -> tuple[Json, list[Base], bool]:
+        resource = self.resource
+        dialect = self.ctx.session.get_bind().dialect.name
+        if grid and state.by is not None and len(state.by) > 3:
+            raise invalid("The grid supports up to three grouping dimensions", "by")
+        compiler = Compiler(self.fields, resource, dialect, depth=3 if grid else 5)
+        criteria = await compiler.conditions_for(state)
+        meta = {"skip": state.skip, "take": state.take}
+        if state.by is not None:
+            stmt, keys = await compiler.group(state, criteria, extra_row=grid)
+            data: list[Json] = []
+            rows = (await self.ctx.session.execute(stmt)).all()
+            for row in rows[: state.take]:
+                group: Json = {}
+                for key, value in zip(keys, row, strict=True):
+                    if key.startswith("_") and "." in key:
+                        operator, attr = key.split(".", 1)
+                        group.setdefault(operator, {})[attr] = value
+                    else:
+                        group[key] = value
+                data.append(group)
+            return {"data": data, "meta": meta}, [], len(rows) > state.take
+        stmt, keys = await compiler.listing(state, criteria, extra_row=grid)
+        rows = (await self.ctx.session.execute(stmt)).all()
+        items = [row[0] for row in rows[: state.take]]
+        values = [dict(zip(keys, row[1:], strict=True)) for row in rows[: state.take]]
+        data = await self.serialize(resource, items, state.select, state.include, values)
+        if state.with_total:
+            meta["total"] = (
+                await self.ctx.session.scalar(
+                    select(func.count()).select_from(resource.model).where(*criteria),
+                )
+            ) or 0
+        return {"data": data, "meta": meta}, items, len(rows) > state.take
+
+    async def resolve(self, name: str, value: Any) -> Any:
+        field = self.resource.relations[name]
+        rel = field.relation
+        assert rel is not None
+        if rel.viewonly:
+            raise RequestError(422, "INVALID_INPUT", "Relation is read-only", name)
+        if not rel.uselist and value is None:
+            return None
+        if rel.uselist and not is_array(value):
+            raise RequestError(422, "INVALID_INPUT", "Expected a list of IDs", name)
+        target = self.fields.target(self.resource, name, name).resource
+        if target.pk.name not in target.aliases:
+            raise forbidden()
+        values = value if rel.uselist else [value]
+        ids = [value_as(item, target.pk.python_type, name) for item in values]
+        if len(set(ids)) != len(ids) or None in ids:
+            raise RequestError(422, "INVALID_INPUT", "Invalid or duplicate relation ID", name)
+        objects = (
+            await self.ctx.session.scalars(
+                select(target.model).where(
+                    target.pk.attribute.in_(ids),
+                    *await target.scope(self.ctx),
+                )
+            )
+        ).all()
+        indexed = {getattr(item, target.pk.name): item for item in objects}
+        if missing := set(ids) - indexed.keys():
+            raise RequestError(
+                422, "INVALID_INPUT", f"Unknown relation IDs: {sorted(map(str, missing))}", name
+            )
+        return [indexed[key] for key in ids] if rel.uselist else indexed[ids[0]]
+
+    async def persist(
+        self, op: str, raw: object = None, item: Base | None = None, *, by_name: bool | None = None
+    ) -> Base:
+        return await self._persist(op, raw, item, by_name=by_name)
+
+    async def _persist(
+        self, op: str, raw: object = None, item: Base | None = None, *, by_name: bool | None = None
+    ) -> Base:
+        resource = self.resource
+        if op == "delete":
+            assert item is not None
+            await self.ctx.session.delete(item)
+        else:
+            schema = resource.schemas[op]
+            try:
+                validated = schema.model_validate(raw, by_name=by_name)
+            except ValidationError as error:
+                first = error.errors()[0]
+                raise RequestError(
+                    422, "INVALID_INPUT", first["msg"], ".".join(map(str, first["loc"]))
+                ) from error
+            supplied = validated.model_fields_set
+            for foreign, relation in resource.foreign_relations.items():
+                if foreign in supplied and relation in supplied:
+                    raise RequestError(
+                        422,
+                        "INVALID_INPUT",
+                        f"Choose either {foreign} or {relation}",
+                        relation,
+                    )
+            if item is None:
+                item = resource.model()
+                self.ctx.session.add(item)
+            for name in schema.model_fields:
+                if name not in supplied and (op == "update" or resource.explicit[op] is None):
+                    continue
+                if name == resource.pk.name or name in resource.hidden:
+                    continue
+                value = getattr(validated, name)
+                if name in resource.foreign_relations and value is not None:
+                    await self.resolve(resource.foreign_relations[name], value)
+                if name in resource.relations:
+                    value = await self.resolve(name, value)
+                    if op == "update":
+                        await self.ctx.session.refresh(item, attribute_names=[name])
+                if name in resource.columns:
+                    column = resource.columns[name].column
+                    value = database_value(value, column.type) if column is not None else value
+                    setattr(item, name, value)
+                elif name in resource.relations:
+                    setattr(item, name, value)
+        try:
+            await self.ctx.session.flush()
+        except IntegrityError as error:
+            raise RequestError(409, "CONFLICT", "Record violates a database constraint") from error
+        assert item is not None
+        if op != "delete":
+            deferred = inspect(item).unloaded & resource.columns.keys()
+            if deferred:
+                await self.ctx.session.refresh(item, attribute_names=sorted(deferred))
+        return item

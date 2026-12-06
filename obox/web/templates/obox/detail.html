@@ -1,0 +1,8 @@
+<nav aria-label="Record actions" class="actions">
+  {% if actions.list %}<a href="{{ actions.list }}">Back to records</a>{% endif %}
+  {% if actions.get("update") %}<a href="{{ actions.get("update") }}">Edit</a>{% endif %}
+  {% if actions.delete %}<a href="{{ actions.delete }}">Delete</a>{% endif %}
+</nav>
+<dl class="record">
+  {% for name, value in record.items() %}<dt>{{ name }}</dt><dd>{{ value if value is not none else '' }}</dd>{% endfor %}
+</dl>

@@ -1,0 +1,38 @@
+{% if grouped %}
+  {% if group_nodes %}
+    {% macro branch(nodes) %}
+      {% for node in nodes %}
+        <details class="group">
+          <summary>{{ node.value if node.value is not none else '—' }}
+            {% for name, value in node.metrics %}<span>{{ name }} {{ value if value is not none else '—' }}</span>{% endfor %}
+          </summary>
+          {% if node.children %}{{ branch(node.children.values()) }}{% elif node.query %}
+            <div data-group-rows="{{ node.query }}"><button type="button" data-load-group>Load records</button></div>
+          {% endif %}
+        </details>
+      {% endfor %}
+    {% endmacro %}
+    {{ branch(group_nodes) }}
+    {% if next_query %}
+      <button type="button" hx-post="{{ query_path }}" hx-target="#grid-results" hx-swap="innerHTML"
+              hx-vals='{{ {"q": next_query}|tojson }}'>Next groups</button>
+    {% endif %}
+  {% else %}
+    {% for row in rows %}<output>{{ row }}</output>{% else %}<p>No matching groups.</p>{% endfor %}
+  {% endif %}
+{% else %}
+  <div id="grid-scroll" class="grid-scroll" tabindex="0" aria-label="Records">
+    <div role="table" class="data-grid">
+      <div role="row" class="grid-head grid-row">
+        {% for column in columns %}<div role="columnheader" data-column="{{ column.name }}" class="pin-{{ column.pin }}">{{ column.label }}</div>{% endfor %}
+        {% if actions.read or actions.get("update") or actions.delete %}<div role="columnheader">Record</div>{% endif %}
+      </div>
+      <div role="rowgroup">{% include "obox/rows.html" %}</div>
+    </div>
+  </div>
+{% endif %}
+{% if totals %}
+  <dl class="totals">{% for metric, metrics in totals.items() %}{% for field, value in metrics.items() %}
+    <dt>{{ metric[1:]|capitalize }} {{ field }}</dt><dd>{{ value if value is not none else '—' }}</dd>
+  {% endfor %}{% endfor %}</dl>
+{% endif %}

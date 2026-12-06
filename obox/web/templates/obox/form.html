@@ -1,0 +1,13 @@
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form class="form" method="post" action="{{ ctx.request.url.path }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if operation == 'delete' %}
+    <p>Delete this record?</p>
+  {% else %}
+    {% for field in fields %}{% include field.template %}{% endfor %}
+  {% endif %}
+  <div class="actions">
+    <button type="submit" class="primary">{{ 'Delete' if operation == 'delete' else 'Save' }}</button>
+    {% if actions.list %}<a href="{{ actions.list }}">Cancel</a>{% endif %}
+  </div>
+</form>

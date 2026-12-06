@@ -1,0 +1,212 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
+from sys import modules
+from types import SimpleNamespace
+from typing import Any, ClassVar, cast, get_args, get_origin, get_type_hints
+
+from pydantic import ConfigDict, create_model
+from pydantic.alias_generators import to_camel
+from sqlalchemy import Column, inspect
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
+
+from obox.core.context import Context, invoke
+from obox.core.types import field_name
+from obox.db import Base
+from obox.resource import ModelResource
+from obox.schema import Schema
+from obox.schema.registry import field_type_for
+
+
+@dataclass(frozen=True, slots=True)
+class Field:
+    name: str
+    attribute: InstrumentedAttribute[Any]
+    python_type: Any
+    column: Column[Any] | None = None
+    relation: RelationshipProperty[Any] | None = None
+
+
+def column_type(column: Column[Any]) -> Any:
+    spec = field_type_for(column.type)
+    if spec is not None:
+        return spec.python_type
+    try:
+        return column.type.python_type
+    except NotImplementedError:
+        return Any
+
+
+class Resource:
+    def __init__(self, model: type[Base], config: type[ModelResource[Any]], key: str) -> None:
+        self.model = model
+        self.config = config
+        self.key = key
+        self.computed: dict[str, Any] = {}
+        mapper = cast(Mapper[Any], inspect(model))
+        self.hidden = frozenset(map(field_name, config.hidden))
+        self.columns: dict[str, Field] = {}
+        for prop in mapper.column_attrs:
+            column = prop.columns[0]
+            if isinstance(column, Column):
+                python_type = column_type(column)
+                if python_type in {dict, list}:
+                    for parent in model.__mro__:
+                        annotation = vars(parent).get("__annotations__", {}).get(prop.key)
+                        if annotation is None:
+                            continue
+                        if isinstance(annotation, str):
+                            placeholder = SimpleNamespace(__annotations__={prop.key: annotation})
+                            module = vars(modules[parent.__module__])
+                            annotation = get_type_hints(placeholder, module).get(prop.key)
+                        if get_origin(annotation) is Mapped:
+                            python_type = get_args(annotation)[0]
+                        break
+                self.columns[prop.key] = Field(
+                    prop.key,
+                    getattr(model, prop.key),
+                    python_type,
+                    column,
+                )
+        self.relations = {
+            rel.key: Field(rel.key, getattr(model, rel.key), Any, relation=rel)
+            for rel in mapper.relationships
+        }
+        self.foreign_relations: dict[str, str] = {}
+        for name, field in self.relations.items():
+            relation = field.relation
+            if (
+                relation is None
+                or relation.uselist
+                or relation.viewonly
+                or relation.secondary is not None
+            ):
+                continue
+            pairs = relation.local_remote_pairs or []
+            if len(pairs) != 1:
+                continue
+            local, remote = pairs[0]
+            foreign_keys = local.foreign_keys
+            if remote in relation.mapper.primary_key and any(
+                key.column is remote for key in foreign_keys
+            ):
+                self.foreign_relations[mapper.get_property_by_column(local).key] = name
+        self.relation_names = set(map(field_name, config.relations))
+        if self.relation_names - self.relations.keys() or self.relation_names & self.hidden:
+            raise ValueError(f"{key}: invalid configured relations")
+        unknown = self.hidden - self.columns.keys() - self.relations.keys()
+        if unknown:
+            raise ValueError(f"{key}: unknown hidden fields {sorted(unknown)}")
+        if len(mapper.primary_key) != 1:
+            raise ValueError(f"{key}: exactly one primary key is required")
+        self.pk = self.columns[mapper.get_property_by_column(mapper.primary_key[0]).key]
+        self.explicit = {
+            "read": config.read_schema or config.schema,
+            "create": config.create_schema or config.schema,
+            "update": config.update_schema or config.schema,
+        }
+        for explicit_schema in self.explicit.values():
+            if explicit_schema:
+                self.relation_names.update(
+                    explicit_schema.model_fields.keys() & self.relations.keys()
+                )
+        self.schemas = {
+            op: self.build_schema(op, model_schema) for op, model_schema in self.explicit.items()
+        }
+        read = self.schemas["read"]
+        self.aliases = {
+            name: spec.serialization_alias or spec.alias or name
+            for name, spec in read.model_fields.items()
+            if not spec.exclude
+        }
+        self.aliases.update(
+            {name: info.alias or name for name, info in read.model_computed_fields.items()}
+        )
+        if len(set(self.aliases.values())) != len(self.aliases):
+            raise ValueError(f"{key}: duplicate schema output aliases")
+        self.allowed: dict[str, set[str]] = {}
+        scalar = {
+            name
+            for name, spec in self.columns.items()
+            if (get_origin(spec.python_type) or spec.python_type) not in {dict, list, bytes}
+        }
+        defaults = {
+            "filter": self.columns.keys(),
+            "sort": scalar,
+            "search": [name for name, spec in self.columns.items() if spec.python_type is str],
+            "group": scalar,
+        }
+        for op, default in defaults.items():
+            configured = getattr(config, op)
+            self.allowed[op] = (
+                set(map(field_name, configured))
+                if configured is not None
+                else set(default) & self.aliases.keys()
+            )
+
+    def build_schema(self, op: str, explicit: type[Schema] | None) -> type[Schema]:
+        name = f"{self.model.__name__}{op.title()}"
+        if explicit:
+            conflicts = self.hidden & (
+                explicit.model_fields.keys() | explicit.model_computed_fields.keys()
+            )
+            if conflicts:
+                raise ValueError(f"{self.key}: hidden fields in schema {sorted(conflicts)}")
+            if op != "read" and self.pk.name in explicit.model_fields:
+                return type(
+                    name,
+                    (explicit,),
+                    {
+                        "__annotations__": {self.pk.name: ClassVar[Any]},
+                        "model_config": ConfigDict(extra="forbid"),
+                    },
+                )
+            return explicit
+
+        fields: dict[str, Any] = {}
+        for attr, spec in self.columns.items():
+            column = spec.column
+            if column is None or attr in self.hidden or (op != "read" and column.primary_key):
+                continue
+            kind = (
+                spec.python_type
+                if not column.nullable or spec.python_type is Any
+                else (spec.python_type | None)
+            )
+            optional = (
+                self.foreign_relations.get(attr) in self.relation_names
+                or op == "update"
+                or (
+                    op == "create"
+                    and (
+                        column.nullable
+                        or column.default is not None
+                        or column.server_default is not None
+                    )
+                )
+            )
+            fields[attr] = (kind, None if optional else ...)
+        if op != "read":
+            for attr in self.relation_names:
+                rel = self.relations[attr].relation
+                if rel is None or rel.viewonly:
+                    continue
+                primary_key = rel.mapper.primary_key[0]
+                kind = column_type(primary_key) if isinstance(primary_key, Column) else Any
+                fields[attr] = (list[kind] if rel.uselist else kind | None, None)
+        return create_model(
+            name,
+            __base__=Schema,
+            __config__=ConfigDict(
+                alias_generator=to_camel,
+                validate_by_alias=True,
+                validate_by_name=False,
+            ),
+            **fields,
+        )
+
+    def public_name(self, field: str) -> str:
+        return self.aliases.get(field, to_camel(field) if not self.explicit["read"] else field)
+
+    async def scope(self, ctx: Context) -> tuple[Any, ...]:
+        value = await invoke(self.config(ctx, self.model).scope)
+        return tuple(cast(Sequence[Any], value)) if isinstance(value, (tuple, list)) else (value,)

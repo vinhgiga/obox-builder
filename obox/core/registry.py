@@ -1,0 +1,433 @@
+import ast
+import re
+from dataclasses import dataclass, field
+from importlib import import_module
+from importlib.util import find_spec, resolve_name
+from pathlib import Path
+from types import ModuleType
+from typing import Any, cast
+
+from sqlalchemy.orm import configure_mappers
+
+from obox.conf import Settings
+from obox.core.config import AppConfig
+from obox.core.errors import forbidden
+from obox.core.names import snake_case
+from obox.core.types import field_name, model_argument
+from obox.db import Base
+from obox.resource import ModelResource
+from obox.resource.meta import Resource
+from obox.views import Action, FormView, GridView, ModelView, Slot
+
+ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete"})
+PUBLIC = ACTIONS - {"update", "delete"}
+IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
+SLUG = re.compile(r"[a-z][a-z0-9_-]*")
+
+
+@dataclass(slots=True)
+class InstalledApp:
+    config: AppConfig[Any]
+    path: Path
+
+    @property
+    def name(self) -> str:
+        return self.config.name
+
+    @property
+    def label(self) -> str:
+        return self.name.rsplit(".", 1)[-1]
+
+
+@dataclass(slots=True)
+class ModelPage:
+    app: InstalledApp
+    view: type[ModelView[Any]]
+    resource: Resource
+    name: str
+    grids: dict[str, type[GridView[Any]]] = field(default_factory=dict[str, type[GridView[Any]]])
+    slots: dict[str, dict[str, Slot]] = field(default_factory=dict[str, dict[str, Slot]])
+
+
+@dataclass(frozen=True, slots=True)
+class Route:
+    method: str
+    path: str
+    surface: str
+    action: str
+    permission: str
+    public: bool = False
+    page: ModelPage | None = None
+    grid: str = ""
+    form: type[FormView[Any]] | None = None
+    custom: str = ""
+
+
+def optional_module(name: str) -> ModuleType | None:
+    return import_module(name) if find_spec(name) else None
+
+
+def local_subclasses(module: ModuleType | None, base: type) -> list[type]:
+    return (
+        [
+            value
+            for value in vars(module).values()
+            if isinstance(value, type)
+            and value is not base
+            and issubclass(value, base)
+            and value.__module__ == module.__name__
+        ]
+        if module is not None
+        else []
+    )
+
+
+class Registry:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.apps = self.load_apps(settings.apps)
+        self.pages: list[ModelPage] = []
+        self.by_model: dict[type[Base], list[ModelPage]] = {}
+        self.routes: list[Route] = []
+        self.warnings: list[str] = []
+        self._route_shapes: set[tuple[str, str]] = set()
+        for app in self.apps:
+            optional_module(f"{app.name}.models")
+        view_modules = [(app, optional_module(f"{app.name}.views")) for app in self.apps]
+        configure_mappers()
+        if any(table.name.startswith("obox_") for table in Base.metadata.tables.values()):
+            raise ValueError("Table prefix obox_ is reserved for framework tables")
+        for app, module in view_modules:
+            for view in local_subclasses(module, ModelView):
+                self.add_page(app, cast(type[ModelView[Any]], view))
+        self.validate_fields()
+        self.check_imports()
+        for page in self.pages:
+            self.add_page_routes(page)
+
+    @staticmethod
+    def load_apps(names: list[str]) -> list[InstalledApp]:
+        discovered: dict[str, InstalledApp] = {}
+        labels: set[str] = set()
+        for name in names:
+            package = import_module(name)
+            configs = local_subclasses(optional_module(f"{name}.apps"), AppConfig)
+            if len(configs) != 1:
+                raise ValueError(f"{name}: expected exactly one AppConfig in apps.py")
+            config = cast(AppConfig[Any], configs[0]())
+            if config.name != name or package.__file__ is None:
+                raise ValueError(f"{name}: AppConfig.name must match the package name")
+            app = InstalledApp(config, Path(package.__file__).parent)
+            if name in discovered or app.label in labels or app.label in {"obox", "auth"}:
+                raise ValueError(f"Duplicate or reserved app name {name}")
+            discovered[name] = app
+            labels.add(app.label)
+        ordered: dict[str, InstalledApp] = {}
+
+        def visit(name: str, stack: tuple[str, ...] = ()) -> None:
+            if name in stack:
+                raise ValueError(f"App dependency cycle: {' -> '.join((*stack, name))}")
+            if name in ordered:
+                return
+            if name not in discovered:
+                raise ValueError(f"Unknown app dependency {name!r} required by {stack[-1]}")
+            app = discovered[name]
+            for dependency in app.config.depends_on:
+                visit(dependency, (*stack, name))
+            ordered[name] = app
+
+        for name in names:
+            visit(name)
+        return list(ordered.values())
+
+    @property
+    def permissions(self) -> frozenset[str]:
+        return frozenset(route.permission for route in self.routes if route.permission)
+
+    def add_route(self, route: Route) -> None:
+        shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))
+        if shape in self._route_shapes:
+            raise ValueError(f"Duplicate route {route.method} {route.path}")
+        if not route.permission and not route.public:
+            raise ValueError(f"Route {route.path} requires a permission or explicit public access")
+        self._route_shapes.add(shape)
+        self.routes.append(route)
+
+    def add_page(self, app: InstalledApp, view: type[ModelView[Any]]) -> None:
+        model = model_argument(view, ModelView)
+        name = view.name or snake_case(view.__name__.removesuffix("View"))
+        if not IDENTIFIER.fullmatch(name) or any(
+            page.app is app and page.name == name for page in self.pages
+        ):
+            raise ValueError(f"Invalid or duplicate view {app.label}.{name}")
+        config = getattr(view, "resource", ModelResource)
+        if config is not ModelResource and model_argument(config, ModelResource) is not model:
+            raise ValueError(f"{view.__name__}: resource model does not match view model")
+        resource = Resource(model, config, f"{app.label}.{name}")
+        page = ModelPage(app, view, resource, name)
+        for grid in view.views:
+            if grid == "list":
+                grid = GridView
+            if not isinstance(grid, type) or not issubclass(grid, GridView):
+                continue
+            grid_cls = cast(type[GridView[Any]], grid)
+            if grid_cls is not GridView and model_argument(grid_cls, GridView) is not model:
+                raise ValueError(f"{grid_cls.__name__}: grid model does not match view model")
+            grid_name = grid_cls.name
+            if (grid_name and not SLUG.fullmatch(grid_name)) or grid_name in page.grids:
+                raise ValueError(f"{name}: invalid or duplicate grid {grid_name!r}")
+            page.grids[grid_name] = grid_cls
+            declared: dict[str, Slot] = {}
+            for parent in reversed(grid_cls.__mro__):
+                for attr, spec in vars(parent).items():
+                    if isinstance(spec, Slot):
+                        declared[spec.name or attr] = spec
+            page.slots[grid_name] = declared
+            resource.relation_names.update(
+                set(map(field_name, grid_cls.fields)) & resource.relations.keys()
+            )
+            for attr, spec in declared.items():
+                if (
+                    attr in resource.columns
+                    or attr in resource.relations
+                    or attr in resource.hidden
+                ):
+                    raise ValueError(f"{name}: slot collides with field {attr}")
+                if not spec.sql:
+                    if spec.filterable or spec.sortable or spec.groupable:
+                        raise ValueError(f"{name}: Python slots cannot be queried")
+                    continue
+                if attr in resource.computed:
+                    raise ValueError(f"{name}: duplicate computed field {attr}")
+                expr = spec.function(grid_cls()) if spec.function else spec.expression
+                resource.computed[attr] = expr
+                for op in ("filter", "sort", "group"):
+                    if getattr(spec, f"{op}able"):
+                        resource.allowed[op].add(attr)
+        self.pages.append(page)
+        self.by_model.setdefault(model, []).append(page)
+
+    def relation(self, model: type[Base]) -> ModelPage:
+        pages = self.by_model.get(model, [])
+        if len(pages) == 1:
+            return pages[0]
+        if pages:
+            canonical = [page for page in pages if page.name == snake_case(model.__name__)]
+            if len(canonical) == 1:
+                return canonical[0]
+        raise forbidden()
+
+    def validate_fields(self) -> None:
+        for page in self.pages:
+            resource = page.resource
+            available = (
+                resource.aliases.keys() | resource.relations.keys() | resource.computed.keys()
+            )
+            for name, relation in resource.relations.items():
+                rel = relation.relation
+                if rel is None or rel.uselist or name in resource.hidden:
+                    continue
+                targets = self.by_model.get(rel.mapper.class_, [])
+                if len(targets) == 1:
+                    target = targets[0].resource
+                    label = target.config.relation_label
+                    if label in target.aliases and label in target.columns:
+                        for op in ("filter", "sort"):
+                            if getattr(resource.config, op) is None:
+                                resource.allowed[op].add(f"{name}.{label}")
+            for op, fields in resource.allowed.items():
+                for configured_field in fields:
+                    segments = configured_field.split(".")
+                    metadata = resource
+                    for segment in segments[:-1]:
+                        rel_field = metadata.relations.get(segment)
+                        if (
+                            rel_field is None
+                            or rel_field.relation is None
+                            or segment in metadata.hidden
+                        ):
+                            raise ValueError(
+                                f"{resource.key}: unknown {op} field {configured_field!r}"
+                            )
+                        metadata = self.relation(rel_field.relation.mapper.class_).resource
+                    last = segments[-1]
+                    queryable = (
+                        metadata.columns.keys() & metadata.aliases.keys()
+                        | metadata.computed.keys()
+                        | metadata.relations.keys()
+                    )
+                    if last in metadata.hidden or last not in queryable:
+                        raise ValueError(f"{resource.key}: unknown {op} field {configured_field!r}")
+            for grid_name, grid in page.grids.items():
+                fields = set(map(field_name, [*grid.fields, *grid.pin_left, *grid.pin_right]))
+                if fields - available - page.slots[grid_name].keys() or fields & resource.hidden:
+                    raise ValueError(f"{resource.key}: invalid grid fields {sorted(fields)}")
+                if {field_name(item).removeprefix("-") for item in grid.sort} - resource.allowed[
+                    "sort"
+                ]:
+                    raise ValueError(f"{resource.key}: invalid grid sort")
+                grid_group = set(map(field_name, grid.group))
+                if len(grid_group) > 3 or grid_group - resource.allowed["group"]:
+                    raise ValueError(f"{resource.key}: invalid grid groups")
+                for name, metric in grid.summaries.items():
+                    if name not in available or metric not in {
+                        "count",
+                        "sum",
+                        "avg",
+                        "average",
+                        "min",
+                        "max",
+                    }:
+                        raise ValueError(f"{resource.key}: invalid grid summary {name!r}")
+
+    def add_page_routes(self, page: ModelPage) -> None:
+        view, resource = page.view, page.resource
+        html = f"/{page.app.label}/{page.name}"
+        api = f"/v0{html}"
+        if set(view.public_apis) - set(view.apis) or set(view.public_views) - set(view.views):
+            raise ValueError(f"{resource.key}: public actions must be exposed")
+        if len(set(view.apis)) != len(view.apis) or len(set(view.views)) != len(view.views):
+            raise ValueError(f"{resource.key}: duplicate actions")
+
+        def add(
+            method: str, path: str, surface: str, action: str, public: bool = False, **extra: Any
+        ) -> None:
+            if public and (
+                action not in PUBLIC
+                or resource.explicit["read"] is None
+                or (action == "create" and resource.explicit["create"] is None)
+            ):
+                raise ValueError(f"{resource.key}: public {action} requires explicit schemas")
+            permission = extra.pop("permission", "list" if action == "query" else action)
+            self.add_route(
+                Route(
+                    method,
+                    path,
+                    surface,
+                    action,
+                    f"{resource.key}.{permission}",
+                    public,
+                    page,
+                    **extra,
+                )
+            )
+
+        for name in view.apis:
+            if name not in ACTIONS:
+                raise ValueError(f"{resource.key}: unknown API action {name}")
+            method, suffix = {
+                "list": ("GET", ""),
+                "query": ("POST", ":query"),
+                "read": ("GET", "/{item_id}"),
+                "create": ("POST", ""),
+                "update": ("PATCH", "/{item_id}"),
+                "delete": ("DELETE", "/{item_id}"),
+            }[name]
+            add(method, api + suffix, "api", name, name in view.public_apis)
+        for declaration in view.views:
+            public = declaration in view.public_views
+            if declaration == "list" or (
+                isinstance(declaration, type) and issubclass(declaration, GridView)
+            ):
+                grid = (
+                    ""
+                    if isinstance(declaration, str)
+                    else cast(type[GridView[Any]], declaration).name
+                )
+                path = f"{html}/_grid/{grid}" if grid else html
+                add("GET", path, "html", "list", public, grid=grid)
+                add("POST", f"{path}:query", "html", "list", public, grid=grid)
+                continue
+            form = None
+            if not isinstance(declaration, str):
+                if not issubclass(cast(type, declaration), FormView):
+                    raise ValueError(f"{resource.key}: invalid view {declaration}")
+                form = declaration
+                if model_argument(form, FormView) is not resource.model:
+                    raise ValueError(f"{form.__name__}: form model does not match view model")
+                name = form.action
+            else:
+                name = declaration
+            if name not in ("read", "create", "update", "delete"):
+                raise ValueError(f"{resource.key}: unknown HTML action {name}")
+            if form:
+                invalid: set[str] = (
+                    set(map(field_name, form.fields)) - resource.schemas[name].model_fields.keys()
+                    if name != "delete"
+                    else set()
+                )
+                if invalid:
+                    raise ValueError(f"{resource.key}: invalid form fields {sorted(invalid)}")
+            path = (
+                html
+                + {
+                    "read": "/{item_id}",
+                    "create": "/_new",
+                    "update": "/{item_id}/_edit",
+                    "delete": "/{item_id}/_delete",
+                }[name]
+            )
+            add("GET", path, "html", name, public, form=form)
+            if name != "read":
+                add("POST", path, "html", name, public, form=form)
+        custom_permissions = set(ACTIONS)
+        for name in dir(view):
+            spec = getattr(getattr(view, name), "__obox_action__", None)
+            if not isinstance(spec, Action):
+                continue
+            slug = spec.path or snake_case(name).replace("_", "-")
+            if (
+                not SLUG.fullmatch(slug)
+                or not IDENTIFIER.fullmatch(spec.permission)
+                or spec.permission in custom_permissions
+            ):
+                raise ValueError(f"{resource.key}: invalid path or duplicate permission for {name}")
+            custom_permissions.add(spec.permission)
+            add(
+                spec.method,
+                f"{api}/{slug}",
+                "api",
+                spec.permission,
+                custom=name,
+                permission=spec.permission,
+            )
+        if not any(route.page is page for route in self.routes):
+            self.warnings.append(f"{resource.key}: view exposes no routes")
+
+    def check_imports(self) -> None:
+        names = {app.name for app in self.apps}
+        for app in self.apps:
+            forbidden_names = names - {app.name, *app.config.depends_on}
+            for path in [
+                app.path / "apps.py",
+                app.path / "models.py",
+                app.path / "views.py",
+                *sorted((app.path / "models").glob("*.py")),
+            ]:
+                if not path.is_file():
+                    continue
+                for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+                    imports: list[str] = []
+                    if isinstance(node, ast.Import):
+                        imports = [alias.name for alias in node.names]
+                    elif isinstance(node, ast.ImportFrom):
+                        package = app.name if path.parent == app.path else f"{app.name}.models"
+                        module = (
+                            resolve_name(
+                                "." * node.level + (node.module or ""),
+                                package,
+                            )
+                            if node.level
+                            else node.module
+                        )
+                        if module:
+                            imports = [module, *(f"{module}.{alias.name}" for alias in node.names)]
+                    for imported in imports:
+                        if any(
+                            imported == name or imported.startswith(f"{name}.")
+                            for name in forbidden_names
+                        ):
+                            raise ValueError(
+                                f"{path}:{getattr(node, 'lineno', 0)}: "
+                                f"declare depends_on for {imported}"
+                            )

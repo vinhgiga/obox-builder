@@ -27,3 +27,6 @@ node_modules/
 
 # Docs build
 site/
+
+# Local databases
+*.sqlite3

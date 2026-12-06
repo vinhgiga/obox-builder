@@ -1,0 +1,19 @@
+<title>{{ title }} · Obox</title>
+<div id="shell">
+  <header class="top">
+    <a class="brand" href="/">Obox</a>
+    <nav aria-label="Main navigation">
+      {% for url, label in links.items() %}<a href="{{ url }}">{{ label }}</a>{% endfor %}
+    </nav>
+    {% if ctx.user %}
+      <form method="post" action="/_obox/auth/logout">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit">Sign out<span class="sr-only"> {{ ctx.user.username }}</span></button>
+      </form>
+    {% else %}<a href="/_obox/auth/login">Sign in</a>{% endif %}
+  </header>
+  <main id="main">
+    <h1>{{ title }}</h1>
+    {{ content|safe }}
+  </main>
+</div>
