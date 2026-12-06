@@ -4,10 +4,9 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
@@ -21,7 +20,7 @@ from obox.query.fields import Fields
 from obox.resource.service import Records
 from obox.web.api import api_contract, run_api
 from obox.web.auth import administration, auth_route, new_session, request_context
-from obox.web.context import Context
+from obox.web.context import HOME_ROUTE, Context, router_prefix
 from obox.web.forms import form_route
 from obox.web.grid import grid_route, links
 from obox.web.http import navigate
@@ -32,7 +31,7 @@ logger = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-class Obox(FastAPI):
+class Obox:
     def __init__(self, config: Settings | None = None, *, settings_module: str | None = None):
         self.config = config if config is not None else settings.get(settings_module)
         self.registry = Registry(self.config)
@@ -55,101 +54,84 @@ class Obox(FastAPI):
                 finally:
                     await self.engine.dispose()
 
-        super().__init__(
-            title="Obox",
-            version="0.1.0",
-            lifespan=lifespan,
-            docs_url=None,
-            redoc_url=None,
-            openapi_url=None,
-            redirect_slashes=False,
-        )
-        self._definitions: dict[str, Any] = {}
+        self.router = APIRouter(lifespan=lifespan)
         for route in sorted(self.registry.routes, key=lambda item: ("{" in item.path, item.path)):
-            extra = api_contract(route, self._definitions)
+            response_model, extra = api_contract(route)
+            api = route.surface == "api"
+            status = {"create": 201, "delete": 204}.get(route.action, 200) if api else 200
             self.router.add_api_route(
                 route.path,
                 self.endpoint(route),
                 methods=[route.method],
-                name=f"{route.method.lower()}_{route.path}",
-                status_code=(
-                    {"create": 201, "delete": 204}.get(route.action, 200)
-                    if route.surface == "api" and not route.custom
-                    else 200
-                ),
-                response_class=Response,
-                response_model=None,
-                include_in_schema=route.surface == "api"
-                and route.action not in {"openapi", "csrf", "login", "logout"},
+                name=HOME_ROUTE
+                if route.action == "home"
+                else f"{route.method.lower()}_{route.path}",
+                status_code=status,
+                response_class=JSONResponse if api and status != 204 else Response,
+                response_model=response_model,
+                include_in_schema=api and route.action not in {"csrf", "login", "logout"},
                 openapi_extra=extra,
             )
 
-        @self.middleware("http")
-        async def headers(
-            request: Request, next_handler: Callable[[Request], Awaitable[Response]]
-        ) -> Response:
-            request.state.request_id = uuid4().hex
-            request.state.script_nonce = uuid4().hex
-            response = await next_handler(request)
-            response.headers["X-Request-ID"] = request.state.request_id
+    def endpoint(self, route: Route) -> Callable[[Request], Awaitable[Response]]:
+        async def endpoint(request: Request) -> Response:
+            request_id = uuid4().hex
+            nonce = uuid4().hex
+            request.state.obox_script_nonce = nonce
+            response = await self.handle_request(route, request, request_id)
+            response.headers["X-Request-ID"] = request_id
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "same-origin"
             response.headers["Content-Security-Policy"] = (
-                f"default-src 'self'; script-src 'self' 'nonce-{request.state.script_nonce}'; "
+                f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; "
                 "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
             )
-            if request.cookies or request.url.path.startswith("/v0/"):
+            if request.cookies or route.surface == "api":
                 response.headers["Cache-Control"] = "no-store"
             return response
 
-    def openapi(self) -> dict[str, Any]:
-        definition = super().openapi()
-        definition.setdefault("components", {}).setdefault("schemas", {}).update(self._definitions)
-        return definition
-
-    def endpoint(self, route: Route) -> Callable[[Request], Awaitable[Response]]:
-        async def endpoint(request: Request) -> Response:
-            ctx: Context | None = None
-            if route.action in {"asset", "static"} and route.page is None:
-                try:
-                    return self.asset(route, request)
-                except RequestError as error:
-                    return Response(status_code=error.status)
-            async with self.sessions() as session:
-                try:
-                    ctx = await request_context(request, session)
-                    if not route.public:
-                        if ctx.user is None:
-                            raise unauthorized()
-                        if not ctx.allows(route.permission):
-                            raise forbidden()
-                    response = await self.dispatch(route, ctx)
-                    await session.commit()
-                    return response
-                except RequestError as error:
-                    await session.rollback()
-                    return await self.render_error(route, request, ctx, error)
-                except IntegrityError:
-                    await session.rollback()
-                    return await self.render_error(
-                        route,
-                        request,
-                        ctx,
-                        RequestError(409, "CONFLICT", "Duplicate or invalid entry"),
-                    )
-                except Exception:
-                    await session.rollback()
-                    logger.exception("Request %s failed", request.state.request_id)
-                    return await self.render_error(
-                        route,
-                        request,
-                        ctx,
-                        RequestError(500, "INTERNAL_ERROR", "Internal server error"),
-                    )
-
         return endpoint
+
+    async def handle_request(self, route: Route, request: Request, request_id: str) -> Response:
+        ctx: Context | None = None
+        if route.action in {"asset", "static"} and route.page is None:
+            try:
+                return self.asset(route, request)
+            except RequestError as error:
+                return Response(status_code=error.status)
+        async with self.sessions() as session:
+            try:
+                ctx = await request_context(request, session)
+                if not route.public:
+                    if ctx.user is None:
+                        raise unauthorized()
+                    if not ctx.allows(route.permission):
+                        raise forbidden()
+                response = await self.dispatch(route, ctx)
+                await session.commit()
+                return response
+            except RequestError as error:
+                await session.rollback()
+                return await self.render_error(route, request, ctx, error)
+            except IntegrityError:
+                await session.rollback()
+                return await self.render_error(
+                    route,
+                    request,
+                    ctx,
+                    RequestError(409, "CONFLICT", "Duplicate or invalid entry"),
+                )
+            except Exception:
+                await session.rollback()
+                logger.exception("Request %s failed", request_id)
+                return await self.render_error(
+                    route,
+                    request,
+                    ctx,
+                    RequestError(500, "INTERNAL_ERROR", "Internal server error"),
+                )
 
     async def render_error(
         self, route: Route, request: Request, ctx: Context | None, error: RequestError
@@ -157,7 +139,7 @@ class Obox(FastAPI):
         if route.surface == "api":
             return JSONResponse(error.payload(), status_code=error.status)
         if error.status == 401:
-            return navigate(request, "/_obox/auth/login")
+            return navigate(request, f"{router_prefix(request)}/_obox/auth/login")
         if ctx is not None:
             return await self.renderer.page(
                 ctx, "obox/error.html", "Request failed", error=str(error), status=error.status
@@ -184,8 +166,6 @@ class Obox(FastAPI):
                 return await auth_route(ctx, self.renderer, route.action, route.surface)
             if route.action == "admin":
                 return await administration(ctx, self.renderer)
-            if route.action == "openapi":
-                return JSONResponse(self.openapi())
             return await self.renderer.page(ctx, "obox/home.html", "Obox")
         resolve_relation = partial(self.registry.resolve_relation, ctx=ctx, surface=route.surface)
         records = Records(Fields(ctx, resolve_relation, public=route.public), route.page.resource)

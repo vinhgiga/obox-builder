@@ -10,7 +10,7 @@ from obox.conf import Settings
 from obox.migrations import Migrations
 from sqlalchemy import insert
 
-from tests.conftest import serve
+from tests.conftest import mount_obox, serve
 from tests.test_foundation import PASSWORD, login
 
 PROJECT = Path(__file__).resolve().parents[1] / "examples/polls_project"
@@ -51,8 +51,9 @@ async def polls(tmp_path, monkeypatch):
 
 
 async def test_question_inline_crud(polls):
+    app = mount_obox(polls)
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=polls), base_url="http://test"
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         headers = await login(client)
         form = {
@@ -124,7 +125,7 @@ async def test_question_inline_crud(polls):
         assert (await client.get(f"{CHOICE}/{by_text['Other']}")).json()["text"] == "Other"
 
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=polls), base_url="http://test"
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as editor:
             token = (await login(editor, "editor"))["X-CSRF-Token"]
             denied = await editor.post(
@@ -155,7 +156,7 @@ async def test_question_inline_browser(polls):
         page = await browser.new_page()
         page.set_default_timeout(6000)
         await page.add_init_script("window.documentSentinel = crypto.randomUUID();")
-        await page.goto(url)
+        await page.goto(url + "/_obox")
         sentinel = await page.evaluate("window.documentSentinel")
         await page.get_by_role("link", name="Sign in", exact=True).click()
         await page.get_by_label("Username").fill("admin")

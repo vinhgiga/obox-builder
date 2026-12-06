@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="htmx-config" content='{"historyCacheSize":0,"historyRestoreAsHxRequest":false,"allowEval":false,"allowScriptTags":false}'>
   <title>{{ title }} · Obox</title>
-  <link rel="stylesheet" href="/_obox/assets/vendor/tabler/tabler.min.css">
-  <link rel="stylesheet" href="/_obox/assets/vendor/tabler-icons/tabler-icons.min.css">
-  <link rel="stylesheet" href="/_obox/assets/obox.css">
+  <link rel="stylesheet" href="{{ ctx.url('/_obox/assets/vendor/tabler/tabler.min.css') }}">
+  <link rel="stylesheet" href="{{ ctx.url('/_obox/assets/vendor/tabler-icons/tabler-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ ctx.url('/_obox/assets/obox.css') }}">
   {% for url in styles %}<link rel="stylesheet" href="{{ url }}">{% endfor %}
-  <script type="importmap" id="obox-imports" nonce="{{ ctx.request.state.script_nonce }}">{{ {'imports': imports}|tojson }}</script>
-  <script src="/_obox/assets/vendor/tabler/tabler.min.js" defer></script>
-  <script src="/_obox/assets/htmx.min.js" defer></script>
-  <script src="/_obox/assets/grid.js" type="module"></script>
+  <script type="importmap" id="obox-imports" nonce="{{ ctx.request.state.obox_script_nonce }}">{{ {'imports': imports}|tojson }}</script>
+  <script src="{{ ctx.url('/_obox/assets/vendor/tabler/tabler.min.js') }}" defer></script>
+  <script src="{{ ctx.url('/_obox/assets/htmx.min.js') }}" defer></script>
+  <script src="{{ ctx.url('/_obox/assets/grid.js') }}" type="module"></script>
 </head>
 <body hx-boost="true" hx-target="#shell" hx-swap="outerHTML" hx-history="false">
   {% include "obox/page.html" %}

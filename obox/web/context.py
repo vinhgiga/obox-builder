@@ -3,7 +3,14 @@ from dataclasses import dataclass
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from obox.apps.registry import HOME_PATH
 from obox.core.principal import Principal
+
+HOME_ROUTE = "obox-home"
+
+
+def router_prefix(request: Request) -> str:
+    return request.url_for(HOME_ROUTE).path.removesuffix(HOME_PATH)
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,6 +19,10 @@ class Context:
     session: AsyncSession
     user: Principal | None
     csrf_token: str = ""
+    path_prefix: str = ""
+
+    def url(self, path: str) -> str:
+        return self.path_prefix + path
 
     @property
     def permissions(self) -> frozenset[str]:

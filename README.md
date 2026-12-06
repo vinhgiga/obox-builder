@@ -3,6 +3,20 @@
 Obox is a code-first, async-first framework for data applications. Declare
 SQLAlchemy models and opt in to REST routes, Jinja views and permissions.
 
+## Add Obox to FastAPI
+
+```python
+from fastapi import FastAPI
+from obox import Obox
+
+app = FastAPI()
+obox = Obox()
+app.include_router(obox.router)
+```
+
+FastAPI serves the OpenAPI schema and docs at the URLs configured by the host.
+Obox's HTML home is available at `/_obox`.
+
 ## Run the reference app
 
 From a checkout with Python 3.12+ and uv:
@@ -15,7 +29,7 @@ uv run obox createsuperuser
 uv run uvicorn main:app --reload
 ```
 
-Open `http://127.0.0.1:8000`, sign in, and select **Question**. Use
+Open `http://127.0.0.1:8000/_obox`, sign in, and select **Question**. Use
 **Administration** to create regular users and grant them permissions through
 roles. A reader viewing the Question grid needs `polls.question.list` and
 `polls.choice.list` because the grid displays the associated choices.
@@ -57,7 +71,7 @@ Declared schemas use their own aliases.
 REST clients obtain a session cookie and token from `GET /v0/auth/csrf`.
 Post credentials as JSON to `/v0/auth/login` with the cookie and the token in
 `X-CSRF-Token`. Fetch a fresh CSRF token after login and send it with mutations.
-Superusers can fetch the enabled REST schema at `/v0/openapi.json`.
+FastAPI includes the exposed REST routes in the host application's OpenAPI schema.
 
 ```json
 {

@@ -36,7 +36,7 @@ def links(
     renderer: Renderer, route: Route, ctx: Context, item_id: Any = "{item_id}"
 ) -> dict[str, str]:
     return {
-        candidate.action: candidate.path.replace("{item_id}", str(item_id))
+        candidate.action: ctx.url(candidate.path.replace("{item_id}", str(item_id)))
         for candidate in renderer.registry.routes
         if candidate.page is route.page
         and candidate.method == "GET"
@@ -227,7 +227,7 @@ async def grid_route(
     query = parse_query(raw)
     result, items, more = await records.query(query, grid=True)
     rows = result["data"]
-    query_path = route.path if route.method == "POST" else f"{route.path}:query"
+    query_path = ctx.url(route.path if route.method == "POST" else f"{route.path}:query")
     next_query = ""
     if more:
         next_state = {**raw, "skip": query.skip + query.take, "take": query.take}

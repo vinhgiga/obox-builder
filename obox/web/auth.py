@@ -5,6 +5,7 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import JSONResponse
 
+from obox.apps.registry import HOME_PATH
 from obox.auth import (
     authenticate,
     create_user,
@@ -20,7 +21,7 @@ from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, not_found
 from obox.core.principal import SUPERUSER_PERMISSION
 from obox.query.state import Json, is_object
-from obox.web.context import Context
+from obox.web.context import Context, router_prefix
 from obox.web.http import body, navigate
 from obox.web.render import Renderer
 
@@ -29,7 +30,7 @@ COOKIE = "obox_session"
 
 async def request_context(request: Request, session: AsyncSession) -> Context:
     principal, csrf = await read_session(session, request.cookies.get(COOKIE))
-    return Context(request, session, principal, csrf_token=csrf)
+    return Context(request, session, principal, csrf_token=csrf, path_prefix=router_prefix(request))
 
 
 async def new_session(
@@ -45,7 +46,7 @@ async def new_session(
         httponly=True,
         secure=settings.secure_cookies,
         samesite="lax",
-        path="/",
+        path=ctx.path_prefix or "/",
     )
     return csrf
 
@@ -83,9 +84,15 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
         data = dict(form)
     if action == "logout":
         await revoke_session(ctx.session, request.cookies.get(COOKIE))
-        response = Response(status_code=204) if api else navigate(request, "/_obox/auth/login")
+        response = (
+            Response(status_code=204) if api else navigate(request, ctx.url("/_obox/auth/login"))
+        )
         response.delete_cookie(
-            COOKIE, secure=settings.secure_cookies, httponly=True, samesite="lax"
+            COOKIE,
+            path=ctx.path_prefix or "/",
+            secure=settings.secure_cookies,
+            httponly=True,
+            samesite="lax",
         )
         return response
     username, password = data.get("username"), data.get("password")
@@ -97,7 +104,7 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
         if api:
             raise
         return await renderer.page(ctx, "obox/login.html", "Sign in", error=str(error), status=401)
-    response = Response(status_code=204) if api else navigate(request, "/")
+    response = Response(status_code=204) if api else navigate(request, ctx.url(HOME_PATH))
     await new_session(ctx, response, settings, user)
     return response
 
@@ -177,7 +184,7 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
                     )
         else:
             raise RequestError(422, "INVALID_INPUT", "Unknown administration action")
-        return navigate(ctx.request, "/_obox/admin")
+        return navigate(ctx.request, ctx.url("/_obox/admin"))
 
     users = (await session.scalars(select(User).order_by(User.username))).all()
     roles = (await session.scalars(select(Role).order_by(Role.name))).all()

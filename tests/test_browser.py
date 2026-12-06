@@ -51,7 +51,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         page = await browser.new_page()
         page.set_default_timeout(6000)
         await page.add_init_script("window.documentSentinel = crypto.randomUUID();")
-        await page.goto(url)
+        await page.goto(url + "/_obox")
         sentinel = await page.evaluate("window.documentSentinel")
         await page.get_by_role("link", name="Sign in", exact=True).click()
         await page.get_by_label("Username").fill("admin")

@@ -21,6 +21,7 @@ from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
 from obox.views import Action, FormView, GridView, ModelView, Slot
 
+HOME_PATH = "/_obox"
 ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete"})
 PUBLIC = ACTIONS - {"update", "delete"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
@@ -149,7 +150,7 @@ class Registry:
 
     def add_framework_routes(self) -> None:
         for method, path, surface, action, permission, public in (
-            ("GET", "/", "html", "home", "", True),
+            ("GET", HOME_PATH, "html", "home", "", True),
             ("GET", "/_obox/assets/{asset:path}", "html", "asset", "", True),
             ("GET", "/_obox/static/{app}/{asset:path}", "html", "static", "", True),
             ("GET", "/_obox/auth/login", "html", "login", "", True),
@@ -158,7 +159,6 @@ class Registry:
             ("GET", "/v0/auth/csrf", "api", "csrf", "", True),
             ("POST", "/v0/auth/login", "api", "login", "", True),
             ("POST", "/v0/auth/logout", "api", "logout", "", True),
-            ("GET", "/v0/openapi.json", "api", "openapi", SUPERUSER_PERMISSION, False),
         ):
             self.add_route(Route(method, path, surface, action, permission, public))
         if self.settings.admin_enabled:

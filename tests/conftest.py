@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import uvicorn
+from fastapi import FastAPI
 from obox import Obox
 from obox.auth import create_user
 from obox.conf import Settings
@@ -16,8 +17,16 @@ from obox.migrations import Migrations
 from tests.test_foundation import PASSWORD
 
 
+def mount_obox(obox: Obox) -> FastAPI:
+    app = FastAPI()
+    app.include_router(obox.router)
+    return app
+
+
 @asynccontextmanager
-async def serve(app: Obox) -> AsyncIterator[str]:
+async def serve(app: FastAPI | Obox) -> AsyncIterator[str]:
+    if isinstance(app, Obox):
+        app = mount_obox(app)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -77,3 +86,8 @@ async def framework(tmp_path: Path, request):
                 await connection.run_sync(Base.metadata.drop_all)
             await Migrations(app.registry, app.engine).downgrade("auth", "base")
         await app.engine.dispose()
+
+
+@pytest.fixture
+def framework_app(framework: Obox) -> FastAPI:
+    return mount_obox(framework)

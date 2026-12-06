@@ -95,7 +95,7 @@ The developer writes as little code as possible. Nothing is exposed unless the d
 
 ```
 <project>/
-  main.py            # app = Obox()
+  main.py            # FastAPI app with obox.router included
   settings.py        # Settings class (pydantic-settings); lists installed apps; read through obox.conf
   pyproject.toml  .editorconfig  .gitignore  .gitattributes  README.md  justfile  .env.example
   <app>/             # created by `obox startapp`
@@ -255,14 +255,15 @@ Notes:
 - HTML and REST share session cookies and flat role grants. Mutating requests require a session-bound CSRF token. REST clients bootstrap a token with `GET /v0/auth/csrf` and submit it via `X-CSRF-Token`.
 - `public_views` and `public_apis` explicitly enable anonymous actions on their respective surfaces. Only list, read, query and create are eligible. Public actions require explicit read and applicable input schemas.
 - All named permissions use three identifier segments in the form `app.resource.action`.
-- Enable `admin_enabled` to expose the admin at `/_obox/admin`. The admin and OpenAPI use the reserved `admin.auth.superuser` permission. Superuser status grants this permission. The admin manages regular users, roles, route permission grants and memberships.
+- Enable `admin_enabled` to expose the admin at `/_obox/admin`. Its reserved `admin.auth.superuser` permission is granted by superuser status. The admin manages regular users, roles, route permission grants and memberships.
+- Include `obox.router` in a FastAPI app. The host configures its docs and OpenAPI URLs. Obox contributes its exposed API routes to that schema and serves its HTML home at `/_obox`.
 
 ## 8. Architecture
 
 ```
 HTTP request
    │
-Middleware: request-id → session → CSRF → security headers
+Obox route handling: request-id → session → CSRF → security headers
    │
 Router generated per ModelView (one API router, one HTML router)
    │   dependencies: authenticate → Context → require(permission)

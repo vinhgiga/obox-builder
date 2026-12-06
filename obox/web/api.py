@@ -111,82 +111,61 @@ async def run_api(route: Route, ctx: Context, records: Records) -> Response:
     )
 
 
-def api_contract(route: Route, definitions: dict[str, Any]) -> dict[str, Any]:
+class Listed[T](BaseModel):
+    data: list[T]
+    meta: dict[str, int]
+
+
+def api_contract(route: Route) -> tuple[Any, dict[str, Any]]:
     if route.page is None or route.surface != "api":
-        return {}
-    page = route.page
-    read_schema = page.resource.schemas["read"]
+        return None, {}
+
+    resource = route.page.resource
+    read_schema = resource.schemas["read"]
     model: type[BaseModel] | None = None
-    status = "201" if route.action == "create" else "204" if route.action == "delete" else "200"
+    response_model: Any = None if route.action == "delete" else read_schema
     extra: dict[str, Any] = {}
-
-    def reference(schema: type[BaseModel], mode: Any) -> dict[str, str]:
-        key = f"{page.app.label}_{page.name}_{schema.__name__}_{mode}"
-        raw = schema.model_json_schema(mode=mode, ref_template="#/components/schemas/{model}")
-        for name, definition in raw.pop("$defs", {}).items():
-            definitions.setdefault(name, definition)
-        definitions[key] = raw
-        return {"$ref": f"#/components/schemas/{key}"}
-
-    output: Any = {}
+    if "{item_id}" in route.path:
+        extra["parameters"] = [
+            {
+                "name": "item_id",
+                "in": "path",
+                "required": True,
+                "schema": TypeAdapter(resource.pk.python_type).json_schema(),
+            }
+        ]
     if route.custom:
         model, _, return_type = action_schema(route)
-        if (
-            return_type is not None
-            and isinstance(return_type, type)
-            and issubclass(return_type, BaseModel)
-        ):
-            output = reference(return_type, "serialization")
+        response_model = (
+            return_type
+            if isinstance(return_type, type) and issubclass(return_type, BaseModel)
+            else None
+        )
     elif route.action == "query":
         model = QueryState
-        output = {
-            "type": "object",
-            "required": ["data", "meta"],
-            "properties": {
-                "data": {"type": "array", "items": {"type": "object"}},
-                "meta": {"type": "object"},
-            },
+        response_model = Listed[dict[str, Any]]
+        extra["responses"] = {
+            code: {"description": description}
+            for code, description in (
+                ("400", "Invalid query"),
+                ("401", "Unauthorized"),
+                ("403", "Forbidden"),
+                ("422", "Query too complex"),
+                ("500", "Internal error"),
+            )
         }
     elif route.action == "list":
-        output = {
-            "type": "object",
-            "required": ["data", "meta"],
-            "properties": {
-                "data": {"type": "array", "items": reference(read_schema, "serialization")},
-                "meta": {"type": "object"},
-            },
-        }
-    elif route.action != "delete":
-        output = reference(read_schema, "serialization")
-        if route.action in {"create", "update"}:
-            model = route.page.resource.schemas[route.action]
-    if status != "204":
-        extra["responses"] = {
-            status: {
-                "description": "Success",
-                "content": {
-                    "application/json": {"schema": output},
-                },
-            }
-        }
+        response_model = Listed.__class_getitem__(read_schema)
+    elif route.action in {"create", "update"}:
+        model = resource.schemas[route.action]
+
     if model is not None and model.model_fields and route.method != "GET":
+        schema = model.model_json_schema()
+        if "$defs" in schema:
+            # Give nested request references a schema resource independent of the router prefix.
+            schema["$id"] = f"urn:obox:{resource.key}:{route.action}:request"
         extra["requestBody"] = {
             "required": True,
-            "content": {
-                "application/json": {"schema": reference(model, "validation")},
-            },
+            "content": {"application/json": {"schema": schema}},
         }
-    if route.action == "query":
-        extra.setdefault("responses", {}).update(
-            {
-                str(code): {"description": description}
-                for code, description in [
-                    (400, "Invalid query"),
-                    (401, "Unauthorized"),
-                    (403, "Forbidden"),
-                    (422, "Query too complex"),
-                    (500, "Internal error"),
-                ]
-            }
-        )
-    return extra
+    return response_model, extra

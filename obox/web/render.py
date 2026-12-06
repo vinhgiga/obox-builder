@@ -64,8 +64,8 @@ class Renderer:
             content=content,
             ctx=ctx,
             csrf=csrf,
-            imports=self.imports,
-            styles=self.styles,
+            imports={name: ctx.url(url) for name, url in self.imports.items()},
+            styles=[ctx.url(url) for url in self.styles],
             links=self.links(ctx),
         )
         return HTMLResponse(
@@ -80,7 +80,7 @@ class Renderer:
     def links(self, ctx: Context) -> dict[str, str]:
         links: dict[str, str] = {}
         if self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION):
-            links["/_obox/admin"] = "Administration"
+            links[ctx.url("/_obox/admin")] = "Administration"
         for route in self.registry.routes:
             if (
                 route.page is not None
@@ -89,5 +89,7 @@ class Renderer:
                 and route.action == "list"
                 and (route.public or ctx.allows(route.permission))
             ):
-                links[route.path] = (route.grid or route.page.name).replace("_", " ").title()
+                links[ctx.url(route.path)] = (
+                    (route.grid or route.page.name).replace("_", " ").title()
+                )
         return links

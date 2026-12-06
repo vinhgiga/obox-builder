@@ -24,9 +24,9 @@ async def login(client: httpx.AsyncClient, username: str = "admin") -> dict[str,
     return {"X-CSRF-Token": token}
 
 
-async def test_generated_routes_and_schema(framework):
+async def test_generated_routes_and_schema(framework_app):
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=framework), base_url="http://test"
+        transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
     ) as client:
         assert (await client.get(f"{API}/article")).status_code == 401
         assert (await client.post(f"{API}/notice:query", json={})).status_code == 200
@@ -48,16 +48,20 @@ async def test_generated_routes_and_schema(framework):
         query = await client.post(f"{API}/notice:query", json={"where": {"displayTitle": "Hello"}})
         assert query.json()["data"] == [{"id": 1, "displayTitle": "Hello"}]
         assert (await client.get(f"{API}/notice/1")).json()["displayTitle"] == "Hello"
-        contract = (await client.get("/v0/openapi.json")).json()
+        contract = (await client.get("/openapi.json")).json()
         create = contract["paths"][f"{API}/notice"]["post"]["requestBody"]
-        ref = create["content"]["application/json"]["schema"]["$ref"].split("/")[-1]
-        assert set(contract["components"]["schemas"][ref]["properties"]) == {"displayTitle"}
+        assert set(create["content"]["application/json"]["schema"]["properties"]) == {
+            "displayTitle"
+        }
+        responses = contract["paths"][f"{API}/notice"]["post"]["responses"]
+        ref = responses["201"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
+        assert set(contract["components"]["schemas"][ref]["properties"]) == {"id", "displayTitle"}
         assert (
             await client.post(f"{API}/article/sync-data", headers=headers, json={"daysBack": 3})
         ).json() == {"days_back": 3, "is_user": 1}
         assert (await client.get("/_obox/admin")).status_code == 200
         anonymous = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=framework), base_url="http://test"
+            transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
         )
         async with anonymous:
             assert (await anonymous.get(f"{HTML}/notice/1")).status_code == 200
@@ -72,9 +76,9 @@ async def test_generated_routes_and_schema(framework):
             ).status_code == 201
 
 
-async def test_query_relations_scope_and_grid(framework):
+async def test_query_relations_scope_and_grid(framework, framework_app):
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=framework), base_url="http://test"
+        transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
     ) as client:
         headers = await login(client)
         author = await client.post(f"{API}/author", json={"displayName": "Alice"}, headers=headers)
@@ -193,13 +197,13 @@ async def test_query_relations_scope_and_grid(framework):
         assert (await client.delete(f"{API}/article/1", headers=headers)).status_code == 204
 
 
-async def test_admin_role_revocation(framework):
+async def test_admin_role_revocation(framework_app):
     async with (
         httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=framework), base_url="http://test"
+            transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
         ) as admin,
         httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=framework),
+            transport=httpx.ASGITransport(app=framework_app),
             base_url="http://test",
         ) as reader,
     ):
@@ -255,7 +259,7 @@ async def test_fixture_tables_are_isolated(framework):
     } <= tables
 
 
-async def test_superuser_permission_migration(framework):
+async def test_superuser_permission_migration(framework, framework_app):
     migrations = Migrations(framework.registry, framework.engine)
     legacy_revision = "obox_auth_0001"
     legacy_permission = "obox.superuser"
@@ -276,11 +280,11 @@ async def test_superuser_permission_migration(framework):
         assert await session.scalar(select(role_permissions.c.permission)) == SUPERUSER_PERMISSION
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=framework),
+        transport=httpx.ASGITransport(app=framework_app),
         base_url="http://test",
     ) as reader:
         await login(reader, "reader")
-        assert (await reader.get("/v0/openapi.json")).status_code == 403
+        assert (await reader.get("/openapi.json")).status_code == 200
         assert (await reader.get("/_obox/admin")).status_code == 403
 
     await migrations.downgrade("auth", legacy_revision)

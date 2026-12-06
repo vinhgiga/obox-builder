@@ -1,0 +1,125 @@
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import Depends, FastAPI, Request
+from obox import Obox, Schema
+from obox.conf import Settings
+
+from tests.conftest import serve
+from tests.test_foundation import PASSWORD
+
+
+async def test_include_router_preserves_host_configuration(framework, monkeypatch):
+    events: list[str] = []
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        events.append("host startup")
+        yield {"host_ready": True}
+        events.append("host shutdown")
+
+    async def startup():
+        events.append("obox startup")
+
+    async def shutdown():
+        events.append("obox shutdown")
+
+    async def dependency():
+        events.append("dependency")
+
+    config = framework.registry.apps[0].config
+    monkeypatch.setattr(config, "on_startup", startup)
+    monkeypatch.setattr(config, "on_shutdown", shutdown)
+    app = FastAPI(
+        title="Existing service",
+        version="2.3",
+        openapi_url="/schema.json",
+        docs_url="/reference",
+        redoc_url="/help",
+        lifespan=lifespan,
+        redirect_slashes=False,
+    )
+    app.include_router(framework.router, prefix="/backoffice", dependencies=[Depends(dependency)])
+
+    class HostStatus(Schema):
+        ready: bool
+
+    @app.get("/", response_model=HostStatus)
+    async def home(request: Request):
+        return {"ready": request.state.host_ready}
+
+    async with serve(app) as url, httpx.AsyncClient(base_url=url) as client:
+        assert events == ["host startup", "obox startup"]
+        root = await client.get("/")
+        assert root.json() == {"ready": True}
+        assert "X-Request-ID" not in root.headers
+        assert events == ["host startup", "obox startup"]
+        docs = await client.get("/reference")
+        assert docs.status_code == 200
+        assert "/schema.json" in docs.text
+        assert "Content-Security-Policy" not in docs.headers
+        assert (await client.get("/help")).status_code == 200
+        assert (await client.get("/docs")).status_code == 404
+        assert (await client.get("/backoffice/v0/openapi.json")).status_code == 404
+
+        schema = (await client.get("/schema.json")).json()
+        assert schema["info"] == {"title": "Existing service", "version": "2.3"}
+        assert "/" in schema["paths"]
+        api = "/backoffice/v0/fixture_app"
+        assert "get" in schema["paths"][f"{api}/notice"]
+        assert schema["paths"][f"{api}/notice/{{item_id}}"]["get"]["parameters"][0]["in"] == "path"
+        assert "/backoffice/_obox" not in schema["paths"]
+        request = schema["paths"][f"{api}/article/preview-sync"]["post"]["requestBody"]
+        payload_schema = request["content"]["application/json"]["schema"]
+        assert payload_schema["$id"].startswith("urn:obox:")
+        ref = payload_schema["properties"]["options"]["$ref"].rsplit("/", 1)[-1]
+        assert "daysBack" in payload_schema["$defs"][ref]["properties"]
+        assert events == ["host startup", "obox startup"]
+
+        home_page = await client.get("/backoffice/_obox")
+        assert home_page.status_code == 200
+        assert "/backoffice/_obox/assets/obox.css" in home_page.text
+        assert "X-Request-ID" in home_page.headers
+        assert events[-1] == "dependency"
+        assert (await client.get("/backoffice/_obox/assets/obox.css")).status_code == 200
+        anon = await client.get("/backoffice/fixture_app/article")
+        assert anon.headers["Location"] == "/backoffice/_obox/auth/login"
+
+        auth = "/backoffice/v0/auth"
+        csrf = (await client.get(f"{auth}/csrf")).json()["csrfToken"]
+        signed_in = await client.post(
+            f"{auth}/login",
+            headers={"X-CSRF-Token": csrf},
+            json={"username": "admin", "password": PASSWORD},
+        )
+        assert signed_in.status_code == 204
+        assert "Path=/backoffice" in signed_in.headers["Set-Cookie"]
+        csrf = (await client.get(f"{auth}/csrf")).json()["csrfToken"]
+        preview = await client.post(
+            f"{api}/article/preview-sync",
+            headers={"X-CSRF-Token": csrf},
+            json={"options": {"daysBack": 2}},
+        )
+        assert preview.json() == {"daysBack": 2}
+        grid = await client.get("/backoffice/fixture_app/article")
+        assert grid.status_code == 200
+        assert 'data-path="/backoffice/fixture_app/article:query"' in grid.text
+        assert "Cache-Control" not in (await client.get("/")).headers
+        signed_out = await client.post(f"{auth}/logout", headers={"X-CSRF-Token": csrf})
+        assert "Path=/backoffice" in signed_out.headers["Set-Cookie"]
+        assert (await client.get(f"{api}/article")).status_code == 401
+    assert events[-2:] == ["obox shutdown", "host shutdown"]
+
+
+async def test_include_router_respects_disabled_host_docs(tmp_path):
+    obox = Obox(
+        Settings(
+            apps=[], database_url=f"sqlite+aiosqlite:///{tmp_path / 'docs.sqlite3'}", _env_file=None
+        )
+    )
+    app = FastAPI(openapi_url=None)
+    app.include_router(obox.router)
+    async with serve(app) as url, httpx.AsyncClient(base_url=url) as client:
+        assert (await client.get("/docs")).status_code == 404
+        assert (await client.get("/openapi.json")).status_code == 404
+        assert (await client.get("/_obox")).status_code == 200

@@ -41,6 +41,14 @@ class ArticleGrid(GridView[Article]):
     )
 
 
+class SyncOptions(Schema):
+    days_back: int = Field(alias="daysBack")
+
+
+class SyncPreview(Schema):
+    options: SyncOptions
+
+
 class ArticleView(ModelView[Article]):
     resource = ArticleResource
     apis = ["list", "query", "read", "create", "update", "delete"]
@@ -49,6 +57,10 @@ class ArticleView(ModelView[Article]):
     @action.post(permission="sync")
     def sync_data(self, days_back: int, ctx: Context) -> dict[str, int]:
         return {"days_back": days_back, "is_user": int(ctx.user is not None)}
+
+    @action.post(permission="preview")
+    def preview_sync(self, payload: SyncPreview) -> SyncOptions:
+        return payload.options
 
 
 class TagView(ModelView[Tag]):

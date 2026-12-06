@@ -5,7 +5,10 @@ from pathlib import Path
 from obox.core.names import snake_case
 
 PROJECT = {
-    "main.py": "from obox import Obox\n\napp = Obox()\n",
+    "main.py": (
+        "from fastapi import FastAPI\nfrom obox import Obox\n\n"
+        "app = FastAPI()\nobox = Obox()\napp.include_router(obox.router)\n"
+    ),
     "settings.py": (
         "from obox.conf import Settings as OboxSettings\n\n\n"
         "class Settings(OboxSettings):\n"
@@ -20,7 +23,7 @@ PROJECT = {
     "README.md": (
         "# {name}\n\nAdd each installed app to `Settings.apps` in `settings.py`.\n"
         "Use `uv run obox makemigrations --message initial` and `uv run obox migrate` "
-        "to prepare the database. Run `just dev` to serve the project.\n\n"
+        "to prepare the database. Run `just dev` and open `/_obox`.\n\n"
         "Set `admin_enabled = True` to enable role management at `/_obox/admin`. "
         "Run `uv run obox createsuperuser` after migrations. Enable secure cookies in production.\n"
     ),
@@ -37,7 +40,8 @@ PROJECT = {
     ".gitattributes": "* text=auto eol=lf\n",
     ".env.example": "OBOX_DATABASE_URL=sqlite+aiosqlite:///obox.sqlite3\n",
     "tests/test_project.py": (
-        "def test_project_imports():\n    from main import app\n\n    assert app.title == 'Obox'\n"
+        "def test_project_imports():\n    from main import app\n\n"
+        "    assert app.url_path_for('obox-home') == '/_obox'\n"
     ),
 }
 

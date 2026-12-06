@@ -8,7 +8,7 @@ from sqlalchemy import select
 from starlette.datastructures import FormData
 from starlette.responses import Response
 
-from obox.apps.registry import Route
+from obox.apps.registry import HOME_PATH, Route
 from obox.auth import csrf_check
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden
@@ -159,7 +159,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         key = getattr(item, resource.pk.name) if item is not None else ""
         target = actions.get("read", "").replace("{item_id}", str(key))
         if route.action == "delete" or not target:
-            target = actions.get("list", "/")
+            target = actions.get("list", ctx.url(HOME_PATH))
         return navigate(ctx.request, target)
 
     rows = await form_fields(route, records, names, item)
