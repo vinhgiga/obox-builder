@@ -8,7 +8,7 @@
         {% if inline.children %}
           <div>
             <p>{{ inline.title }} will also be deleted.</p>
-            <ul class="mb-0">{% for row in rows %}<li>{{ row.text }}</li>{% endfor %}</ul>
+            <ul class="mb-0">{% for row in rows %}<li>{{ row.values.values() | join(', ') }}</li>{% endfor %}</ul>
           </div>
         {% endif %}
       {% endfor %}

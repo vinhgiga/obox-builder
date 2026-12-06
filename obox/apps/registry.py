@@ -15,7 +15,7 @@ from obox.core.errors import forbidden
 from obox.core.names import snake_case
 from obox.core.principal import SUPERUSER_PERMISSION, valid_permission
 from obox.db import Base
-from obox.db.types import FieldName, field_name, model_argument
+from obox.db.types import field_name, model_argument
 from obox.resource import ModelResource
 from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
@@ -107,6 +107,13 @@ class Registry:
         self.check_imports()
         for page in self.pages:
             self.add_page_routes(page)
+            operations = {route.action for route in self.routes if route.page is page}
+            for operation in operations & {"create", "update", "delete"}:
+                for name, schema in page.resource.inlines(operation).items():
+                    relation = page.resource.relations[name].relation
+                    if relation is not None:
+                        target = self.relation(relation.mapper.class_).resource
+                        page.resource.inline_fields(name, schema, target)
         self.add_framework_routes()
 
     @staticmethod
@@ -317,47 +324,13 @@ class Registry:
         ]
         if not routes or not (
             ctx.allows(permission)
-            or any(route.public and route.surface == surface for route in routes)
+            or (
+                action in {"list", "read"}
+                and any(route.public and route.surface == surface for route in routes)
+            )
         ):
             raise forbidden()
         return page.resource
-
-    def inline_target(self, parent: Resource, name: str, label: FieldName) -> tuple[Resource, str]:
-        field = parent.relations.get(name)
-        relation = field.relation if field else None
-        if (
-            relation is None
-            or relation.direction.name != "ONETOMANY"
-            or relation.viewonly
-            or name in parent.hidden
-            or not relation.back_populates
-        ):
-            raise ValueError(f"{parent.key}: {name!r} must be a writable one-to-many relation")
-        target = self.relation(relation.mapper.class_).resource
-        owner = next(
-            (
-                key
-                for key, value in target.foreign_relations.items()
-                if value == relation.back_populates
-            ),
-            "",
-        )
-        label_name = field_name(label)
-        if (
-            not owner
-            or owner in target.hidden
-            or label_name not in target.aliases
-            or label_name not in target.columns
-            or target.columns[label_name].python_type is not str
-            or label_name in {target.pk.name, owner}
-            or label_name not in target.schemas["create"].model_fields
-            or owner not in target.schemas["create"].model_fields
-            or label_name not in target.schemas["update"].model_fields
-        ):
-            raise ValueError(
-                f"{parent.key}: {name!r} requires a writable text field and parent key"
-            )
-        return target, owner
 
     def add_page_routes(self, page: ModelPage) -> None:
         view, resource = page.view, page.resource
@@ -377,6 +350,8 @@ class Registry:
                 or (action == "create" and resource.explicit["create"] is None)
             ):
                 raise ValueError(f"{resource.key}: public {action} requires explicit schemas")
+            if public and action == "create" and resource.inlines("create"):
+                raise ValueError(f"{resource.key}: inline creation requires an authenticated route")
             permission = extra.pop("permission", "list" if action == "query" else action)
             self.add_route(
                 Route(
@@ -437,10 +412,6 @@ class Registry:
                 )
                 if invalid:
                     raise ValueError(f"{resource.key}: invalid form fields {sorted(invalid)}")
-                if form.inlines and (public or hasattr(form, "handle")):
-                    raise ValueError(f"{resource.key}: inlines require a guarded default form")
-                for relation, label in form.inlines.items():
-                    self.inline_target(resource, relation, label)
             path = (
                 html
                 + {

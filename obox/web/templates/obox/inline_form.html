@@ -1,9 +1,29 @@
-{% macro choice_row(inline, key, text, remove=false) %}
-  {% set model_name = inline.records.resource.model.__name__ %}
+{% macro choice_row(inline, key, values, remove=false) %}
+  {% set model_name = inline.target.model.__name__ %}
   <div class="inline-row" data-inline-row>
     <input type="hidden" name="{{ inline.prefix }}.id" value="{{ key }}">
-    <input class="form-control" name="{{ inline.prefix }}.text" value="{{ text }}"
-           aria-label="{{ model_name }} text" {% if key and not inline.allows("update") %}readonly{% endif %}>
+    {% for field in inline.fields %}
+      {% set label = model_name ~ ' ' ~ field.replace('_', ' ') %}
+      {% set kind = inline.input_kind(field) %}
+      {% set value = values.get(field, '') %}
+      {% if kind == "boolean" %}
+        <select class="form-select" aria-label="{{ label }}" name="{{ inline.prefix }}.{{ field }}">
+          {% if not key or inline.allows("update") %}
+            <option value="" {% if value == '' or value is none %}selected{% endif %}>—</option>
+            <option value="true" {% if value is sameas true or value == 'true' %}selected{% endif %}>Yes</option>
+            <option value="false" {% if value is sameas false or value == 'false' %}selected{% endif %}>No</option>
+          {% else %}
+            {% set selected = value|lower if value is not none else '' %}
+            <option value="{{ selected }}">{{ {'true': 'Yes', 'false': 'No'}.get(selected, '—') }}</option>
+          {% endif %}
+        </select>
+      {% else %}
+        <input class="form-control" type="{{ kind }}" name="{{ inline.prefix }}.{{ field }}"
+               value="{{ value if value is not none else '' }}" aria-label="{{ label }}"
+               {% if kind == "number" %}step="any"{% endif %}
+               {% if key and not inline.allows("update") %}readonly{% endif %}>
+      {% endif %}
+    {% endfor %}
     {% if key and inline.allows("delete") %}
       <label class="form-check mb-0">
         <input class="form-check-input" type="checkbox" name="{{ inline.prefix }}.delete" value="{{ key }}" {% if remove %}checked{% endif %}>
@@ -22,13 +42,13 @@
     <fieldset class="inline-choices" data-inline>
       <legend>{{ inline.title }}</legend>
       <div class="d-grid gap-2" data-inline-rows>
-        {% for row in rows %}{{ choice_row(inline, row.key, row.text, row.remove) }}{% endfor %}
+        {% for row in rows %}{{ choice_row(inline, row.key, row.values, row.remove) }}{% endfor %}
       </div>
       {% if inline.allows("create") %}
         <button class="btn btn-outline-primary mt-3" type="button" data-inline-add>
-          <i class="ti ti-plus" aria-hidden="true"></i> Add {{ inline.records.resource.model.__name__|lower }}
+          <i class="ti ti-plus" aria-hidden="true"></i> Add {{ inline.target.model.__name__|lower }}
         </button>
-        <template>{{ choice_row(inline, '', '') }}</template>
+        <template>{{ choice_row(inline, '', {}) }}</template>
       {% endif %}
     </fieldset>
   {% endif %}

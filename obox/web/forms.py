@@ -15,7 +15,7 @@ from obox.core.errors import RequestError, forbidden
 from obox.db import Base
 from obox.db.types import FieldName, field_name
 from obox.query.state import Json, is_array
-from obox.resource.service import Records
+from obox.resource.service import InlineChanges, Records
 from obox.schema.registry import field_type_for, widgets
 from obox.web.context import Context
 
@@ -51,15 +51,14 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     )
     if not fields:
         names = [name for name in names if resource.foreign_relations.get(name) not in names]
-    declarations = route.form.inlines if route.form else {}
-    names = [name for name in names if name not in declarations]
+    operation = route.action
+    inline_names = resource.inlines(operation)
+    names = [name for name in names if name not in inline_names]
     form_data: FormData | None = None
     if ctx.request.method == "POST":
         form_data = await ctx.request.form()
         csrf_check(ctx.csrf_token, str(form_data.get("_csrf", "")))
-    inlines = await load_inlines(
-        renderer.registry, records, declarations, item, form_data, deleting=route.action == "delete"
-    )
+    inlines = await load_inlines(records, operation, item, renderer.registry.permissions, form_data)
     if form_data is not None:
         handler = getattr(route.form(), "handle", None) if route.form else None
         if handler is not None:
@@ -116,17 +115,17 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                         data[name] = value
             try:
                 if inlines:
+                    changes: dict[str, InlineChanges] = {}
+                    if operation != "delete":
+                        for inline in inlines:
+                            data[inline.name], changes[inline.name] = inline.input(form_data)
                     async with ctx.session.begin_nested():
-                        if route.action == "delete" and item is not None:
-                            for inline in inlines:
-                                await inline.save(item, resource.pk.name, form_data, "delete")
-                        saved = await records.persist(route.action, data, item, by_name=True)
-                        if route.action != "delete":
-                            for inline in inlines:
-                                await inline.save(saved, resource.pk.name, form_data, route.action)
+                        saved = await records.persist(
+                            operation, data, item, by_name=True, inline_changes=changes
+                        )
                     item = saved
                 else:
-                    item = await records.persist(route.action, data, item, by_name=True)
+                    item = await records.persist(operation, data, item, by_name=True)
             except RequestError as error:
                 if error.status != 422:
                     raise
@@ -138,10 +137,10 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     except RequestError:
                         if item is not None:
                             inlines = await load_inlines(
-                                renderer.registry,
                                 records,
-                                declarations,
+                                operation,
                                 await records.get(ctx.request.path_params["item_id"]),
+                                renderer.registry.permissions,
                             )
                         submitted = [(section, section.rows()) for section in inlines]
                         break

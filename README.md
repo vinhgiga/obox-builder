@@ -39,6 +39,13 @@ Inline edits change the choice text and preserve its vote count. A Question's
 delete form lists the choices it will remove. The inline editor checks the
 corresponding Choice permissions for each change.
 
+`QuestionSchema` declares `choices: list[ChoiceSchema]` using the SQLAlchemy
+relationship name. Obox uses the child schema to generate inline fields for the
+default forms and the generated write schemas. In REST, a `choices` array
+replaces the current set of choices in scope. An entry with an `id` edits an
+existing choice, and an entry without an `id` creates one. A PATCH that omits
+`choices` leaves the collection unchanged.
+
 The HTML UI serves Tabler UI 1.8.1 and the Tabler Icons 3.55.0 glyphs used by
 Obox's built-in templates. Apps that use additional icons can supply a
 stylesheet through `AppConfig.styles`.

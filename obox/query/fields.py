@@ -41,11 +41,13 @@ class Fields:
                 return name
         return ""
 
-    def target(self, resource: Resource, name: str, path: str) -> Resource:
+    def target(
+        self, resource: Resource, name: str, path: str, *, action: str | None = None
+    ) -> Resource:
         field = resource.relations.get(name)
         if field is None or field.relation is None or name in resource.hidden:
             raise disallowed(name, path)
-        action = "list" if field.relation.uselist else "read"
+        action = action or ("list" if field.relation.uselist else "read")
         return self.resolve_relation(field.relation.mapper.class_, action)
 
     async def expression(self, resource: Resource, key: str, op: str, path: str) -> Any:

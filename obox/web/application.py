@@ -22,9 +22,8 @@ from obox.web.api import api_contract, run_api
 from obox.web.auth import administration, auth_route, new_session, request_context
 from obox.web.context import HOME_ROUTE, Context, router_prefix
 from obox.web.forms import form_route
-from obox.web.grid import grid_route, links
+from obox.web.grid import display_value, grid_route, links
 from obox.web.http import navigate
-from obox.web.inlines import load_inlines
 from obox.web.render import Renderer
 
 logger = logging.getLogger(__name__)
@@ -177,26 +176,20 @@ class Obox:
             return await grid_route(route, ctx, self.renderer, records)
         if route.action == "read":
             item = await records.get(ctx.request.path_params["item_id"])
-            data = (await records.serialize(route.page.resource, [item]))[0]
-            declarations = {
-                name: label
-                for candidate in self.registry.routes
-                if candidate.page is route.page and candidate.form is not None
-                for name, label in candidate.form.inlines.items()
-            }
-            related = (
-                await load_inlines(self.registry, records, declarations, item)
-                if not route.public
-                else []
-            )
+            resource = route.page.resource
+            data = (await records.serialize(resource, [item]))[0]
+            inlines = [
+                (resource.config.labels.get(name, name.replace("_", " ").title()), rows)
+                for name in resource.inlines("read")
+                if (rows := data.pop(resource.public_name(name), []))
+            ]
             return await self.renderer.page(
                 ctx,
                 "obox/detail.html",
                 route.page.name.replace("_", " ").title(),
                 record=data,
-                inlines=[
-                    (section.title, section.rows()) for section in related if section.children
-                ],
+                inlines=inlines,
+                display_value=display_value,
                 actions=links(self.renderer, route, ctx, ctx.request.path_params["item_id"]),
             )
         if (

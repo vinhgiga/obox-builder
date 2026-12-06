@@ -110,7 +110,6 @@ class FormView[T: Base]:
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
     template: ClassVar[str] = "obox/form.html"
-    inlines: ClassVar[dict[str, FieldName]] = {}
 
 
 class ModelView[T: Base]:

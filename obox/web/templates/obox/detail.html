@@ -7,7 +7,7 @@
       <div class="border-top mt-3 pt-3">
         <h2 class="h3">{{ name }}</h2>
         <ul class="list-group list-group-flush">
-          {% for row in rows %}<li class="list-group-item px-0">{{ row.text }}</li>{% endfor %}
+          {% for row in rows %}<li class="list-group-item px-0">{{ display_value(row) }}</li>{% endfor %}
         </ul>
       </div>
     {% endfor %}

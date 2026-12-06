@@ -1,4 +1,5 @@
 from collections import defaultdict
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -14,6 +15,7 @@ from obox.query.compiler import Compiler
 from obox.query.fields import Fields
 from obox.query.operators import database_value, value_as
 from obox.query.state import Json, QueryState, disallowed, invalid, is_array, is_object
+from obox.schema import Schema
 
 from .meta import Resource
 
@@ -21,6 +23,12 @@ from .meta import Resource
 def project(data: Json, selection: dict[str, bool]) -> Json:
     include_only = any(selection.values())
     return {key: value for key, value in data.items() if selection.get(key, not include_only)}
+
+
+@dataclass(frozen=True, slots=True)
+class InlineChanges:
+    keys: list[str]
+    remove: set[str]
 
 
 class Records:
@@ -293,17 +301,81 @@ class Records:
             )
         return [indexed[key] for key in ids] if rel.uselist else indexed[ids[0]]
 
-    async def persist(
-        self, op: str, raw: object = None, item: Base | None = None, *, by_name: bool | None = None
-    ) -> Base:
-        return await self._persist(op, raw, item, by_name=by_name)
+    async def inline_members(
+        self, name: str, parent: Base | None
+    ) -> tuple[Resource, dict[str, Base]]:
+        resource = self.resource
+        target = self.fields.target(resource, name, name)
+        if parent is None:
+            return target, {}
+        key = getattr(parent, resource.pk.name)
+        rows = (await self.related(resource, name, [parent])).get(key, [])
+        return target, {str(getattr(row, target.pk.name)): row for row in rows}
 
-    async def _persist(
-        self, op: str, raw: object = None, item: Base | None = None, *, by_name: bool | None = None
+    async def save_inline(
+        self,
+        name: str,
+        parent: Base,
+        rows: list[Schema],
+        changes: InlineChanges | None,
+    ) -> None:
+        resource = self.resource
+        target, existing = await self.inline_members(name, parent)
+        child = Records(self.fields, target)
+        keys = (
+            changes.keys
+            if changes is not None
+            else [
+                str(key) if (key := getattr(row, target.pk.name, None)) is not None else ""
+                for row in rows
+            ]
+        )
+        selected = {key for key in keys if key}
+        removed = set(existing) - selected if changes is None else changes.remove
+        if (
+            len(keys) != len(rows)
+            or len(selected) != sum(bool(key) for key in keys)
+            or (selected | removed) - existing.keys()
+            or removed & selected
+        ):
+            raise RequestError(422, "INVALID_INPUT", f"Invalid rows in {name}", name)
+        owner = resource.inline_owner(name, target)
+        for key, row in zip(keys, rows, strict=True):
+            current = existing.get(key)
+            data = {
+                field: getattr(row, field)
+                for field in row.model_fields_set
+                if field != target.pk.name
+            }
+            if current is None:
+                self.fields.target(resource, name, name, action="create")
+                data[owner] = getattr(parent, resource.pk.name)
+                await child.persist("create", data, by_name=True)
+            elif any(getattr(current, field) != value for field, value in data.items()):
+                self.fields.target(resource, name, name, action="update")
+                await child.persist("update", data, current, by_name=True)
+        if removed:
+            self.fields.target(resource, name, name, action="delete")
+            for key, current in existing.items():
+                if key in removed:
+                    await child.persist("delete", item=current)
+
+    async def persist(
+        self,
+        op: str,
+        raw: object = None,
+        item: Base | None = None,
+        *,
+        by_name: bool | None = None,
+        inline_changes: dict[str, InlineChanges] | None = None,
     ) -> Base:
         resource = self.resource
+        inline_schemas = resource.inlines(op)
+        nested: dict[str, list[Schema]] = {}
         if op == "delete":
             assert item is not None
+            for name in inline_schemas:
+                await self.save_inline(name, item, [], None)
             await self.ctx.session.delete(item)
         else:
             schema = resource.schemas[op]
@@ -332,6 +404,10 @@ class Records:
                 if name == resource.pk.name or name in resource.hidden:
                     continue
                 value = getattr(validated, name)
+                if name in inline_schemas:
+                    if name in supplied:
+                        nested[name] = value
+                    continue
                 if name in resource.foreign_relations and value is not None:
                     await self.resolve(resource.foreign_relations[name], value)
                 if name in resource.relations:
@@ -349,6 +425,8 @@ class Records:
         except IntegrityError as error:
             raise RequestError(409, "CONFLICT", "Record violates a database constraint") from error
         assert item is not None
+        for name, rows in nested.items():
+            await self.save_inline(name, item, rows, (inline_changes or {}).get(name))
         if op != "delete":
             deferred = inspect(item).unloaded & resource.columns.keys()
             if deferred:

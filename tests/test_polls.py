@@ -147,6 +147,62 @@ async def test_question_inline_crud(polls):
         assert [row["text"] for row in (await client.get(CHOICE)).json()["data"]] == ["Other"]
 
 
+async def test_question_inline_schema_api(polls):
+    api = f"/v0{QUESTION}"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=mount_obox(polls)), base_url="http://test"
+    ) as client:
+        headers = await login(client)
+        created = await client.post(
+            api,
+            headers=headers,
+            json={
+                "text": "Favorite color?",
+                "pubDate": "2026-12-06T09:00:00",
+                "choices": [{"text": " Blue "}, {"text": "Green"}],
+            },
+        )
+        assert created.status_code == 201, created.text
+        question = created.json()
+        url = f"{api}/{question['id']}"
+        blue, green = question["choices"]
+        assert blue == {"id": blue["id"], "text": "Blue"}
+
+        changed = await client.patch(url, headers=headers, json={"text": "Pick a color"})
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["choices"] == [blue, green]
+
+        invalid = await client.patch(
+            url, headers=headers, json={"text": "Invalid", "choices": [{"text": "  "}]}
+        )
+        assert invalid.status_code == 422, invalid.text
+        assert (await client.get(url)).json() == changed.json()
+
+        foreign = await client.patch(
+            url,
+            headers=headers,
+            json={"text": "Invalid", "choices": [{"id": -1, "text": "Unknown choice"}]},
+        )
+        assert foreign.status_code == 422, foreign.text
+        assert (await client.get(url)).json() == changed.json()
+
+        replaced = await client.patch(
+            url,
+            headers=headers,
+            json={"choices": [{**blue, "text": "Navy"}, {"text": "Orange"}]},
+        )
+        assert replaced.status_code == 200, replaced.text
+        navy, orange = replaced.json()["choices"]
+        assert navy == {**blue, "text": "Navy"}
+        assert orange["text"] == "Orange"
+        assert (await client.get(f"{CHOICE}/{green['id']}")).status_code == 404
+
+        contract = (await client.get("/openapi.json")).json()
+        create = contract["paths"][api]["post"]["requestBody"]
+        schema = create["content"]["application/json"]["schema"]
+        assert schema["properties"]["choices"]["items"]["$ref"] == "#/$defs/ChoiceSchema"
+
+
 @pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER=1")
 async def test_question_inline_browser(polls):
     from playwright.async_api import async_playwright, expect

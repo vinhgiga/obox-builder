@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 from sys import modules
@@ -5,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any, ClassVar, cast, get_args, get_origin, get_type_hints
 
 from pydantic import ConfigDict, create_model
+from pydantic import Field as SchemaField
 from pydantic.alias_generators import to_camel
 from sqlalchemy import Column, inspect
 from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
@@ -35,6 +38,14 @@ def column_type(column: Column[Any]) -> Any:
         return column.type.python_type
     except NotImplementedError:
         return Any
+
+
+def nested_schema(annotation: Any) -> type[Schema] | None:
+    if get_origin(annotation) is list:
+        (child,) = get_args(annotation)
+        if isinstance(child, type) and issubclass(child, Schema):
+            return child
+    return None
 
 
 class Resource:
@@ -144,6 +155,55 @@ class Resource:
                 else set(default) & self.aliases.keys()
             )
 
+    def inline_schema(self, name: str, schema: type[Schema]) -> type[Schema] | None:
+        relation = self.relations[name].relation
+        field = schema.model_fields.get(name)
+        if (
+            relation is None
+            or relation.direction.name != "ONETOMANY"
+            or relation.viewonly
+            or field is None
+        ):
+            return None
+        return nested_schema(field.annotation)
+
+    def inlines(self, operation: str) -> dict[str, type[Schema]]:
+        operations = ("create", "update") if operation == "delete" else (operation,)
+        return {
+            name: child
+            for op in operations
+            for name in self.schemas[op].model_fields
+            if name in self.relation_names
+            and (child := self.inline_schema(name, self.schemas[op])) is not None
+        }
+
+    def inline_owner(self, name: str, target: Resource) -> str:
+        relation = self.relations[name].relation
+        owner = next(
+            (
+                key
+                for key, value in target.foreign_relations.items()
+                if relation is not None and value == relation.back_populates
+            ),
+            "",
+        )
+        if not owner or owner not in target.schemas["create"].model_fields:
+            raise ValueError(f"{self.key}: inline {name!r} needs a writable parent key")
+        return owner
+
+    def inline_fields(self, name: str, schema: type[Schema], target: Resource) -> list[str]:
+        owner = self.inline_owner(name, target)
+        fields = [field for field in schema.model_fields if field != target.pk.name]
+        available = (
+            target.columns.keys()
+            & target.aliases.keys()
+            & target.schemas["create"].model_fields.keys()
+            & target.schemas["update"].model_fields.keys()
+        )
+        if not fields or set(fields) - available or owner in fields:
+            raise ValueError(f"{self.key}: inline {name!r} must declare writable child columns")
+        return fields
+
     def build_schema(self, op: str, explicit: type[Schema] | None) -> type[Schema]:
         name = f"{self.model.__name__}{op.title()}"
         if explicit:
@@ -190,6 +250,10 @@ class Resource:
             for attr in self.relation_names:
                 rel = self.relations[attr].relation
                 if rel is None or rel.viewonly:
+                    continue
+                read = self.explicit["read"]
+                if read is not None and (child := self.inline_schema(attr, read)) is not None:
+                    fields[attr] = (list[child], SchemaField(default_factory=list))
                     continue
                 primary_key = rel.mapper.primary_key[0]
                 kind = column_type(primary_key) if isinstance(primary_key, Column) else Any

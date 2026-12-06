@@ -174,5 +174,5 @@ document.addEventListener("click", (event) => {
   }
   const row = section.querySelector("template").content.firstElementChild.cloneNode(true);
   section.querySelector("[data-inline-rows]").append(row);
-  row.querySelector("input.form-control").focus();
+  row.querySelector(".form-control, .form-select").focus();
 });
