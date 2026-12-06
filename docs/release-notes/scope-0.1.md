@@ -80,6 +80,7 @@ The developer writes as little code as possible. Nothing is exposed unless the d
     resource/
     query/
     views/
+    apps/
     auth/
     web/
     migrations/

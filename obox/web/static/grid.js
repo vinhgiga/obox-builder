@@ -162,3 +162,17 @@ for (const grid of document.querySelectorAll("[data-grid]")) {
   configure(grid);
   syncColumns(grid);
 }
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-inline-add], [data-inline-remove]");
+  if (!button) return;
+  const section = button.closest("[data-inline]");
+  if (button.hasAttribute("data-inline-remove")) {
+    button.closest("[data-inline-row]").remove();
+    section.querySelector("[data-inline-add]").focus();
+    return;
+  }
+  const row = section.querySelector("template").content.firstElementChild.cloneNode(true);
+  section.querySelector("[data-inline-rows]").append(row);
+  row.querySelector("input.form-control").focus();
+});

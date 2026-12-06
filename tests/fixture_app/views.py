@@ -1,5 +1,4 @@
-from obox import GridView, ModelResource, ModelView, Schema, action, computed
-from obox.core.context import Context
+from obox import Context, GridView, ModelResource, ModelView, Schema, action, computed
 from pydantic import Field
 from sqlalchemy import func, select
 

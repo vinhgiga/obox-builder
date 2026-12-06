@@ -20,6 +20,15 @@ Open `http://127.0.0.1:8000`, sign in, and select **Question**. Use
 roles. A reader viewing the Question grid needs `polls.question.list` and
 `polls.choice.list` because the grid displays the associated choices.
 
+New and Edit Question let you add, edit, and remove choices in the same save.
+Inline edits change the choice text and preserve its vote count. A Question's
+delete form lists the choices it will remove. The inline editor checks the
+corresponding Choice permissions for each change.
+
+The HTML UI serves Tabler UI 1.8.1 and the Tabler Icons 3.55.0 glyphs used by
+Obox's built-in templates. Apps that use additional icons can supply a
+stylesheet through `AppConfig.styles`.
+
 ## Start a project
 
 Install the Obox wheel in your uv environment and run:
@@ -62,6 +71,10 @@ Superusers can fetch the enabled REST schema at `/v0/openapi.json`.
 See the [0.1 scope](docs/release-notes/scope-0.1.md) for the DSL and limits.
 
 ## Development
+
+After changing a `ti-*` class in a built-in template, run `just build-font` to
+regenerate the vendored icon CSS and WOFF2 font. The command uses pnpm and uv
+to fetch the pinned Tabler Icons and FontTools versions.
 
 Run `just lint`, `just typecheck` and `just test`. Set
 `OBOX_TEST_DATABASE_URL` to an **empty database dedicated to tests** to run

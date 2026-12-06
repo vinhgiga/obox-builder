@@ -49,7 +49,7 @@ class Records:
     ) -> dict[Any, list[Base]]:
         if not parents:
             return {}
-        target = self.fields.target(resource, name, f"include.{name}").resource
+        target = self.fields.target(resource, name, f"include.{name}")
         spec = resource.relations[name]
         rel = spec.relation
         assert rel is not None
@@ -81,7 +81,7 @@ class Records:
                 continue
             value = data[alias]
             if value is not None and name in resource.relations:
-                target = self.fields.target(resource, name, f"include.{alias}").resource
+                target = self.fields.target(resource, name, f"include.{alias}")
                 value = (
                     [self.namespace(target, child) for child in value]
                     if is_array(value)
@@ -136,7 +136,7 @@ class Records:
                     raise invalid("Expected boolean field flags", f"include.{name}.select")
             else:
                 raise invalid("Expected true or a nested projection", f"include.{name}")
-            target = self.fields.target(resource, name, f"include.{name}").resource
+            target = self.fields.target(resource, name, f"include.{name}")
             relation = resource.relations[name].relation
             assert relation is not None
             grouped = await self.related(resource, name, items)
@@ -271,7 +271,7 @@ class Records:
             return None
         if rel.uselist and not is_array(value):
             raise RequestError(422, "INVALID_INPUT", "Expected a list of IDs", name)
-        target = self.fields.target(self.resource, name, name).resource
+        target = self.fields.target(self.resource, name, name)
         if target.pk.name not in target.aliases:
             raise forbidden()
         values = value if rel.uselist else [value]

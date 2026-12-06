@@ -139,7 +139,7 @@ class Compiler:
     ) -> Any:
         spec = resource.relations[name]
         assert spec.relation is not None
-        target = self.fields.target(resource, name, path).resource
+        target = self.fields.target(resource, name, path)
         operations = {"some", "every", "none"} if spec.relation.uselist else {"is", "isNot"}
         if not is_object(raw) or not raw or raw.keys() - operations:
             raise invalid(f"Expected relation operator from {sorted(operations)}", path)

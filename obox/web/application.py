@@ -2,6 +2,7 @@ import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -11,50 +12,30 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 
-from obox.auth import context, csrf_check, new_session
-from obox.auth.web import administration, auth_route
+from obox.apps.registry import SUPERUSER, InstalledApp, Registry, Route
+from obox.auth import csrf_check
 from obox.conf import Settings, settings
-from obox.core.context import Context
 from obox.core.errors import RequestError, forbidden, not_found, unauthorized
-from obox.core.registry import InstalledApp, Registry, Route
 from obox.db.engine import make_engine
 from obox.query.fields import Fields
 from obox.resource.service import Records
 from obox.web.api import api_contract, run_api
+from obox.web.auth import administration, auth_route, new_session, request_context
+from obox.web.context import Context
 from obox.web.forms import form_route
 from obox.web.grid import grid_route, links
 from obox.web.http import navigate
+from obox.web.inlines import load_inlines
 from obox.web.render import Renderer
 
 logger = logging.getLogger(__name__)
-STATIC = Path(__file__).resolve().parent.parent / "web" / "static"
-SUPERUSER = "obox.superuser"
-
-
-def framework_routes(registry: Registry) -> None:
-    for method, path, surface, action, permission, public in (
-        ("GET", "/", "html", "home", "", True),
-        ("GET", "/_obox/assets/{asset:path}", "html", "asset", "", True),
-        ("GET", "/_obox/static/{app}/{asset:path}", "html", "static", "", True),
-        ("GET", "/_obox/auth/login", "html", "login", "", True),
-        ("POST", "/_obox/auth/login", "html", "login", "", True),
-        ("POST", "/_obox/auth/logout", "html", "logout", "", True),
-        ("GET", "/v0/auth/csrf", "api", "csrf", "", True),
-        ("POST", "/v0/auth/login", "api", "login", "", True),
-        ("POST", "/v0/auth/logout", "api", "logout", "", True),
-        ("GET", "/v0/openapi.json", "api", "openapi", SUPERUSER, False),
-    ):
-        registry.add_route(Route(method, path, surface, action, permission, public))
-    if registry.settings.admin_enabled:
-        for method in ("GET", "POST"):
-            registry.add_route(Route(method, "/_obox/admin", "html", "admin", SUPERUSER))
+STATIC = Path(__file__).resolve().parent / "static"
 
 
 class Obox(FastAPI):
     def __init__(self, config: Settings | None = None, *, settings_module: str | None = None):
         self.config = config if config is not None else settings.get(settings_module)
         self.registry = Registry(self.config)
-        framework_routes(self.registry)
         self.renderer = Renderer(self.registry)
         self.engine = make_engine(self.config.database_url)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False, autoflush=False)
@@ -116,7 +97,7 @@ class Obox(FastAPI):
             response.headers["Referrer-Policy"] = "same-origin"
             response.headers["Content-Security-Policy"] = (
                 f"default-src 'self'; script-src 'self' 'nonce-{request.state.script_nonce}'; "
-                "style-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
             )
             if request.cookies or request.url.path.startswith("/v0/"):
@@ -138,7 +119,7 @@ class Obox(FastAPI):
                     return Response(status_code=error.status)
             async with self.sessions() as session:
                 try:
-                    ctx = await context(request, session)
+                    ctx = await request_context(request, session)
                     if not route.public:
                         if ctx.user is None:
                             raise unauthorized()
@@ -209,23 +190,36 @@ class Obox(FastAPI):
             if route.action == "openapi":
                 return JSONResponse(self.openapi())
             return await self.renderer.page(ctx, "obox/home.html", "Obox")
-        records = Records(
-            Fields(self.registry, ctx, route.surface, public=route.public), route.page.resource
-        )
+        resolve_relation = partial(self.registry.resolve_relation, ctx=ctx, surface=route.surface)
+        records = Records(Fields(ctx, resolve_relation, public=route.public), route.page.resource)
         if route.surface == "api":
             if route.method not in {"GET", "HEAD"} and route.action != "query":
-                csrf_check(ctx, ctx.request.headers.get("X-CSRF-Token", ""))
+                csrf_check(ctx.csrf_token, ctx.request.headers.get("X-CSRF-Token", ""))
             return await run_api(route, ctx, records)
         if route.action == "list":
             return await grid_route(route, ctx, self.renderer, records)
         if route.action == "read":
             item = await records.get(ctx.request.path_params["item_id"])
             data = (await records.serialize(route.page.resource, [item]))[0]
+            declarations = {
+                name: label
+                for candidate in self.registry.routes
+                if candidate.page is route.page and candidate.form is not None
+                for name, label in candidate.form.inlines.items()
+            }
+            related = (
+                await load_inlines(self.registry, records, declarations, item)
+                if not route.public
+                else []
+            )
             return await self.renderer.page(
                 ctx,
                 "obox/detail.html",
                 route.page.name.replace("_", " ").title(),
                 record=data,
+                inlines=[
+                    (section.title, section.rows()) for section in related if section.children
+                ],
                 actions=links(self.renderer, route, ctx, ctx.request.path_params["item_id"]),
             )
         if (

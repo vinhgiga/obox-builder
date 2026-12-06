@@ -8,16 +8,17 @@ from typing import Any
 from fastapi.encoders import jsonable_encoder
 from starlette.responses import HTMLResponse
 
-from obox.core.context import Context, invoke
+from obox.apps.registry import Route
+from obox.core.context import invoke
 from obox.core.errors import RequestError
-from obox.core.registry import Route
-from obox.core.types import field_name
+from obox.db.types import field_name
 from obox.query.fields import Fields
 from obox.query.operators import ORDERED_TYPES
 from obox.query.state import Json, is_array, is_object, parse_query
 from obox.resource.meta import Resource
 from obox.resource.service import Records
 from obox.schema.registry import field_type_for
+from obox.web.context import Context
 
 from .http import body
 from .render import Renderer
@@ -65,14 +66,14 @@ def field_options(fields: Fields, resource: Resource, operation: str) -> list[Js
         try:
             for segment in segments[:-1]:
                 aliases.append(target.public_name(segment))
-                target = fields.target(target, segment, name).resource
+                target = fields.target(target, segment, name)
             field = segments[-1]
             label = target.public_name(field)
             if field in target.relations:
                 if operation != "filter":
                     continue
                 relation = target.relations[field].relation
-                related = fields.target(target, field, name).resource
+                related = fields.target(target, field, name)
                 options.extend(
                     {
                         **field_option(related, child, related.public_name(child)),

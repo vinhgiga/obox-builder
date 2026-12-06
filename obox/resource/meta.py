@@ -9,10 +9,11 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy import Column, inspect
 from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
 
-from obox.core.context import Context, invoke
-from obox.core.types import field_name
+from obox.core.context import invoke
 from obox.db import Base
+from obox.db.types import field_name
 from obox.resource import ModelResource
+from obox.resource.context import ResourceContext
 from obox.schema import Schema
 from obox.schema.registry import field_type_for
 
@@ -207,6 +208,6 @@ class Resource:
     def public_name(self, field: str) -> str:
         return self.aliases.get(field, to_camel(field) if not self.explicit["read"] else field)
 
-    async def scope(self, ctx: Context) -> tuple[Any, ...]:
+    async def scope(self, ctx: ResourceContext) -> tuple[Any, ...]:
         value = await invoke(self.config(ctx, self.model).scope)
         return tuple(cast(Sequence[Any], value)) if isinstance(value, (tuple, list)) else (value,)

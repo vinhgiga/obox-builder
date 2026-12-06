@@ -11,8 +11,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, MetaData, inspect, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from obox.apps.registry import Registry
 from obox.auth.models import AuthBase, role_permissions
-from obox.core.registry import Registry
 from obox.db import Base
 
 ROOT = Path(__file__).parent

@@ -9,11 +9,10 @@ from alembic.util import CommandError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from obox.apps.registry import Registry
 from obox.auth import create_user
 from obox.conf import settings
-from obox.core.application import framework_routes
 from obox.core.errors import RequestError
-from obox.core.registry import Registry
 from obox.db.engine import make_engine
 from obox.migrations import Migrations
 
@@ -31,9 +30,7 @@ def configure(
 
 
 def registry_for(ctx: typer.Context) -> Registry:
-    registry = Registry(settings.get(ctx.obj))
-    framework_routes(registry)
-    return registry
+    return Registry(settings.get(ctx.obj))
 
 
 def run_operation(operation: Callable[[], object]) -> None:

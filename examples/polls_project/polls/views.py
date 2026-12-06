@@ -1,4 +1,4 @@
-from obox import GridView, ModelResource, ModelView
+from obox import FormView, GridView, ModelResource, ModelView
 
 from .models import Choice, Question
 
@@ -14,9 +14,21 @@ class QuestionGrid(GridView[Question]):
     summaries = {"id": "count"}
 
 
+class QuestionCreate(FormView[Question]):
+    inlines = {"choices": "text"}
+
+
+class QuestionUpdate(QuestionCreate):
+    action = "update"
+
+
+class QuestionDelete(QuestionCreate):
+    action = "delete"
+
+
 class QuestionView(ModelView[Question]):
     resource = QuestionResource
-    views = [QuestionGrid, "read", "create", "update", "delete"]
+    views = [QuestionGrid, "read", QuestionCreate, QuestionUpdate, QuestionDelete]
     apis = ["list", "query", "read", "create", "update", "delete"]
 
 

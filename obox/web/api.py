@@ -8,11 +8,12 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create
 from pydantic.alias_generators import to_camel
 from starlette.responses import JSONResponse
 
-from obox.core.context import Context, invoke
+from obox.apps.registry import Route
+from obox.core.context import invoke
 from obox.core.errors import RequestError
-from obox.core.registry import Route
 from obox.query.state import QueryState, parse_query
 from obox.resource.service import Records
+from obox.web.context import Context
 
 from .http import body
 

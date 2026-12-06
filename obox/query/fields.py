@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -5,9 +6,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.util import ClauseAdapter
 
-from obox.core.context import Context
-from obox.core.errors import forbidden
-from obox.core.registry import ModelPage, Registry
+from obox.db import Base
+from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
 
 from .state import disallowed, invalid
@@ -21,10 +21,15 @@ class Hop:
 
 
 class Fields:
-    def __init__(self, registry: Registry, ctx: Context, surface: str, *, public: bool = False):
-        self.registry = registry
+    def __init__(
+        self,
+        ctx: ResourceContext,
+        resolve_relation: Callable[[type[Base], str], Resource],
+        *,
+        public: bool = False,
+    ):
         self.ctx = ctx
-        self.surface = surface
+        self.resolve_relation = resolve_relation
         self.public = public
 
     def name(self, resource: Resource, key: str) -> str:
@@ -36,24 +41,12 @@ class Fields:
                 return name
         return ""
 
-    def target(self, resource: Resource, name: str, path: str) -> ModelPage:
+    def target(self, resource: Resource, name: str, path: str) -> Resource:
         field = resource.relations.get(name)
         if field is None or field.relation is None or name in resource.hidden:
             raise disallowed(name, path)
-        page = self.registry.relation(field.relation.mapper.class_)
         action = "list" if field.relation.uselist else "read"
-        permission = f"{page.resource.key}.{action}"
-        routes = [
-            route
-            for route in self.registry.routes
-            if route.page is page and route.permission == permission
-        ]
-        if not routes or not (
-            self.ctx.allows(permission)
-            or any(route.public and route.surface == self.surface for route in routes)
-        ):
-            raise forbidden()
-        return page
+        return self.resolve_relation(field.relation.mapper.class_, action)
 
     async def expression(self, resource: Resource, key: str, op: str, path: str) -> Any:
         keys = key.split(".")
@@ -71,7 +64,7 @@ class Fields:
                 or name in metadata.hidden
             ):
                 raise disallowed(key, path)
-            target = self.target(metadata, name, path).resource
+            target = self.target(metadata, name, path)
             hops.append(Hop(metadata, name, target))
             metadata = target
         column = self.name(metadata, keys[-1])

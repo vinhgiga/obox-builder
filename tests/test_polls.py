@@ -1,0 +1,195 @@
+import os
+from pathlib import Path
+
+import httpx
+import pytest
+from obox import Obox
+from obox.auth import create_user
+from obox.auth.models import Role, role_permissions, user_roles
+from obox.conf import Settings
+from obox.migrations import Migrations
+from sqlalchemy import insert
+
+from tests.conftest import serve
+from tests.test_foundation import PASSWORD, login
+
+PROJECT = Path(__file__).resolve().parents[1] / "examples/polls_project"
+QUESTION = "/polls/question"
+CHOICE = "/v0/polls/choice"
+
+
+@pytest.fixture
+async def polls(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(PROJECT))
+    app = Obox(
+        Settings(
+            apps=["polls"],
+            secure_cookies=False,
+            database_url=f"sqlite+aiosqlite:///{tmp_path}/polls.sqlite3",
+            _env_file=None,
+        )
+    )
+    await Migrations(app.registry, app.engine).upgrade(None, "head")
+    async with app.sessions.begin() as session:
+        await create_user(session, "admin", PASSWORD, superuser=True)
+        editor = await create_user(session, "editor", PASSWORD)
+        role = Role(name="Editor")
+        session.add(role)
+        await session.flush()
+        await session.execute(insert(user_roles).values(user_id=editor.id, role_id=role.id))
+        await session.execute(
+            insert(role_permissions),
+            [
+                {"role_id": role.id, "permission": f"polls.{permission}"}
+                for permission in ("question.read", "question.update", "choice.list")
+            ],
+        )
+    try:
+        yield app
+    finally:
+        await app.engine.dispose()
+
+
+async def test_question_inline_crud(polls):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=polls), base_url="http://test"
+    ) as client:
+        headers = await login(client)
+        form = {
+            "_csrf": headers["X-CSRF-Token"],
+            "text": "Favorite season?",
+            "pub_date": "2026-12-06T09:00",
+        }
+        created = await client.post(
+            f"{QUESTION}/_new",
+            data={
+                **form,
+                "inline.choices.id": ["", ""],
+                "inline.choices.text": ["Winter", "Summer"],
+            },
+        )
+        assert created.status_code == 303, created.text
+        assert created.headers["Location"] == f"{QUESTION}/1"
+        assert (
+            await client.patch(f"{CHOICE}/1", headers=headers, json={"votes": 9})
+        ).status_code == 200
+        assert "Winter" in (await client.get(f"{QUESTION}/1")).text
+
+        changed = await client.post(
+            f"{QUESTION}/1/_edit",
+            data={
+                **form,
+                "inline.choices.id": ["1", "2", ""],
+                "inline.choices.text": ["Spring", "Summer", "Autumn"],
+                "inline.choices.delete": "2",
+            },
+        )
+        assert changed.status_code == 303, changed.text
+        choices = (await client.get(CHOICE)).json()["data"]
+        assert {(row["text"], row["votes"]) for row in choices} == {("Spring", 9), ("Autumn", 0)}
+        unrelated = await client.post(
+            f"{QUESTION}/_new",
+            data={
+                **form,
+                "text": "Another question",
+                "inline.choices.id": "",
+                "inline.choices.text": "Other",
+            },
+        )
+        assert unrelated.status_code == 303
+        by_text = {row["text"]: row["id"] for row in (await client.get(CHOICE)).json()["data"]}
+
+        invalid = await client.post(
+            f"{QUESTION}/1/_edit",
+            data={
+                **form,
+                "text": "Rejected",
+                "inline.choices.id": ["1", str(by_text["Autumn"])],
+                "inline.choices.text": ["Would change", "   "],
+            },
+        )
+        assert invalid.status_code == 422, invalid.text
+        assert "Would change" in invalid.text
+        assert (await client.get(f"/v0{QUESTION}/1")).json()["text"] == "Favorite season?"
+        assert (await client.get(f"{CHOICE}/1")).json()["text"] == "Spring"
+        foreign = await client.post(
+            f"{QUESTION}/1/_edit",
+            data={
+                **form,
+                "inline.choices.id": str(by_text["Other"]),
+                "inline.choices.text": "Tampered",
+            },
+        )
+        assert foreign.status_code == 422, foreign.text
+        assert (await client.get(f"{CHOICE}/{by_text['Other']}")).json()["text"] == "Other"
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=polls), base_url="http://test"
+        ) as editor:
+            token = (await login(editor, "editor"))["X-CSRF-Token"]
+            denied = await editor.post(
+                f"{QUESTION}/1/_edit",
+                data={
+                    **form,
+                    "_csrf": token,
+                    "text": "Forbidden change",
+                    "inline.choices.id": "1",
+                    "inline.choices.text": "No access",
+                },
+            )
+            assert denied.status_code == 403, denied.text
+            assert (await client.get(f"/v0{QUESTION}/1")).json()["text"] == "Favorite season?"
+
+        removed = await client.post(f"{QUESTION}/1/_delete", data={"_csrf": form["_csrf"]})
+        assert removed.status_code == 303, removed.text
+        assert (await client.get(f"/v0{QUESTION}/1")).status_code == 404
+        assert [row["text"] for row in (await client.get(CHOICE)).json()["data"]] == ["Other"]
+
+
+@pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER=1")
+async def test_question_inline_browser(polls):
+    from playwright.async_api import async_playwright, expect
+
+    async with serve(polls) as url, async_playwright() as playwright:
+        browser = await playwright.chromium.launch(channel=os.getenv("OBOX_CHROMIUM_CHANNEL"))
+        page = await browser.new_page()
+        page.set_default_timeout(6000)
+        await page.add_init_script("window.documentSentinel = crypto.randomUUID();")
+        await page.goto(url)
+        sentinel = await page.evaluate("window.documentSentinel")
+        await page.get_by_role("link", name="Sign in", exact=True).click()
+        await page.get_by_label("Username").fill("admin")
+        await page.get_by_label("Password").fill(PASSWORD)
+        await page.get_by_role("button", name="Sign in").click()
+        assert await page.evaluate("window.documentSentinel") == sentinel, "login"
+        await page.get_by_role("link", name="Question", exact=True).click()
+        assert await page.evaluate("window.documentSentinel") == sentinel, "open grid"
+        await page.get_by_role("link", name="New record").click()
+        await page.get_by_label("Text", exact=True).fill("Choose a color")
+        await page.get_by_label("Pub Date").fill("2026-12-06T09:00")
+        choices = page.get_by_role("textbox", name="Choice text")
+        await choices.first.fill("Blue")
+        assert await page.evaluate("window.documentSentinel") == sentinel, "open form"
+        add = page.get_by_role("button", name="Add choice")
+        await add.click()
+        await choices.last.fill("Green")
+        async with page.expect_response(lambda response: response.url.endswith("/_edit")) as edit:
+            assert await add.locator(".ti-plus").evaluate("""async icon => {
+                const glyph = getComputedStyle(icon, '::before').content.slice(1, -1);
+                return glyph.length === 1 &&
+                    (await document.fonts.load('16px tabler-icons', glyph)).length > 0;
+            }""")
+            await page.get_by_role("button", name="Save", exact=True).click()
+            await expect(page.get_by_text("Blue", exact=True)).to_be_visible()
+            assert await page.evaluate("window.documentSentinel") == sentinel, "save new record"
+            await page.get_by_role("link", name="Edit", exact=True).click()
+        assert (await edit.value).ok
+        await expect(choices).to_have_count(2)
+        assert await page.evaluate("window.documentSentinel") == sentinel, "open edit form"
+        await choices.first.fill("Orange")
+        await page.get_by_role("checkbox", name="Remove", exact=True).last.check()
+        await page.get_by_role("button", name="Save", exact=True).click()
+        await expect(page.get_by_text("Orange", exact=True)).to_be_visible()
+        await expect(page.get_by_text("Green", exact=True)).to_have_count(0)
+        assert await page.evaluate("window.documentSentinel") == sentinel
+        await browser.close()

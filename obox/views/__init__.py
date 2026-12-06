@@ -4,10 +4,10 @@ from typing import Any, ClassVar, Literal
 
 from markupsafe import Markup
 
-from obox.core.context import Context
-from obox.core.types import FieldName
 from obox.db import Base
+from obox.db.types import FieldName
 from obox.resource import ModelResource
+from obox.resource.context import ResourceContext
 
 Html = Markup
 
@@ -110,6 +110,7 @@ class FormView[T: Base]:
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
     template: ClassVar[str] = "obox/form.html"
+    inlines: ClassVar[dict[str, FieldName]] = {}
 
 
 class ModelView[T: Base]:
@@ -122,7 +123,7 @@ class ModelView[T: Base]:
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
 
-    def __init__(self, ctx: Context):
+    def __init__(self, ctx: ResourceContext):
         self.ctx = ctx
         self.session = ctx.session
 

@@ -28,6 +28,7 @@ jobs:
       - run: uv sync --locked --python 3.12 --group browser
       - run: uv run --group browser playwright install --with-deps chromium
       - run: uv run ruff check .
+      - run: uv run python tools/check_imports.py
       - run: uv run pyright
       - run: uv run --group browser pytest -s
       - run: uv build

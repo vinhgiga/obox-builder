@@ -1,16 +1,52 @@
 from typing import Any
 
-from fastapi import Response
+from fastapi import Request, Response
 from sqlalchemy import delete, insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import JSONResponse
 
-from obox.auth import COOKIE, authenticate, create_user, csrf_check, new_session, passwords, revoke
+from obox.auth import (
+    authenticate,
+    create_user,
+    csrf_check,
+    issue_session,
+    passwords,
+    read_session,
+    revoke_session,
+)
 from obox.auth.models import LoginSession, Role, User, role_permissions, user_roles
-from obox.core.context import Context, invoke
+from obox.conf import Settings
+from obox.core.context import invoke
 from obox.core.errors import RequestError, not_found
 from obox.query.state import Json, is_object
+from obox.web.context import Context
 from obox.web.http import body, navigate
 from obox.web.render import Renderer
+
+COOKIE = "obox_session"
+
+
+async def request_context(request: Request, session: AsyncSession) -> Context:
+    identity, permissions, csrf = await read_session(session, request.cookies.get(COOKIE))
+    return Context(request, session, identity, permissions, csrf)
+
+
+async def new_session(
+    ctx: Context, response: Response, settings: Settings, user: User | None = None
+) -> str:
+    await revoke_session(ctx.session, ctx.request.cookies.get(COOKIE))
+    ttl = settings.session_seconds if user is not None else min(900, settings.session_seconds)
+    token, csrf = issue_session(ctx.session, ttl, user)
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=ttl,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="lax",
+        path="/",
+    )
+    return csrf
 
 
 async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str) -> Response:
@@ -35,17 +71,17 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
         output.headers["Cache-Control"] = "no-store"
         return output
     if api:
-        csrf_check(ctx, request.headers.get("X-CSRF-Token", ""))
+        csrf_check(ctx.csrf_token, request.headers.get("X-CSRF-Token", ""))
         raw: object = await body(request) if action == "login" else {}
         if not is_object(raw):
             raise RequestError(422, "INVALID_INPUT", "Expected an object")
         data: Json = raw
     else:
         form = await request.form()
-        csrf_check(ctx, str(form.get("_csrf", "")))
+        csrf_check(ctx.csrf_token, str(form.get("_csrf", "")))
         data = dict(form)
     if action == "logout":
-        await revoke(ctx)
+        await revoke_session(ctx.session, request.cookies.get(COOKIE))
         response = Response(status_code=204) if api else navigate(request, "/_obox/auth/login")
         response.delete_cookie(
             COOKIE, secure=settings.secure_cookies, httponly=True, samesite="lax"
@@ -55,7 +91,7 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
     if not isinstance(username, str) or not isinstance(password, str):
         raise RequestError(422, "INVALID_INPUT", "Username and password are required")
     try:
-        user = await authenticate(ctx, username, password)
+        user = await authenticate(ctx.session, username, password)
     except RequestError as error:
         if api:
             raise
@@ -70,7 +106,7 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
     registry = renderer.registry
     if ctx.request.method == "POST":
         form = await ctx.request.form()
-        csrf_check(ctx, str(form.get("_csrf", "")))
+        csrf_check(ctx.csrf_token, str(form.get("_csrf", "")))
         action = form.get("action")
         name = str(form.get("name", "")).strip()
 

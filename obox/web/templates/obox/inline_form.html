@@ -1,0 +1,35 @@
+{% macro choice_row(inline, key, text, remove=false) %}
+  {% set model_name = inline.records.resource.model.__name__ %}
+  <div class="inline-row" data-inline-row>
+    <input type="hidden" name="{{ inline.prefix }}.id" value="{{ key }}">
+    <input class="form-control" name="{{ inline.prefix }}.text" value="{{ text }}"
+           aria-label="{{ model_name }} text" {% if key and not inline.allows("update") %}readonly{% endif %}>
+    {% if key and inline.allows("delete") %}
+      <label class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="{{ inline.prefix }}.delete" value="{{ key }}" {% if remove %}checked{% endif %}>
+        <span class="form-check-label">Remove</span>
+      </label>
+    {% elif not key %}
+      <button class="btn btn-outline-secondary btn-icon" type="button" data-inline-remove aria-label="Remove unsaved {{ model_name|lower }}">
+        <i class="ti ti-x" aria-hidden="true"></i>
+      </button>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{% for inline, rows in inlines %}
+  {% if rows or inline.allows("create") %}
+    <fieldset class="inline-choices" data-inline>
+      <legend>{{ inline.title }}</legend>
+      <div class="d-grid gap-2" data-inline-rows>
+        {% for row in rows %}{{ choice_row(inline, row.key, row.text, row.remove) }}{% endfor %}
+      </div>
+      {% if inline.allows("create") %}
+        <button class="btn btn-outline-primary mt-3" type="button" data-inline-add>
+          <i class="ti ti-plus" aria-hidden="true"></i> Add {{ inline.records.resource.model.__name__|lower }}
+        </button>
+        <template>{{ choice_row(inline, '', '') }}</template>
+      {% endif %}
+    </fieldset>
+  {% endif %}
+{% endfor %}

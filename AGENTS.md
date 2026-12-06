@@ -50,3 +50,21 @@ Bad:
 class ProductGrid(GridView[Product]):
     fields = ("name",)
 ```
+
+### Import layers
+
+An Obox module may import its own layer and the layers above its row in this
+table.
+
+| Layer | Modules |
+|---|---|
+| 1. Core | `obox.core` and the Python standard library |
+| 2. SQLAlchemy and Pydantic | `obox.db`, `obox.schema` |
+| 3. Model resources | `obox.resource`, `obox.query` |
+| 4. Model views | `obox.views` |
+| 5. Apps | `obox.apps`, `obox.conf`, `obox.auth`, `obox.migrations`, `obox.cli` |
+| 6. FastAPI | `obox.web`, `obox.testing` |
+
+Use concrete module paths for imports inside the framework. The top-level
+`obox` exports are for application code. Run `just lint` to check this order
+and imports under `TYPE_CHECKING`.

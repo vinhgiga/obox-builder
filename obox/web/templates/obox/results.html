@@ -7,14 +7,14 @@
             {% for name, value in node.metrics %}<span>{{ name }} {{ value if value is not none else '—' }}</span>{% endfor %}
           </summary>
           {% if node.children %}{{ branch(node.children.values()) }}{% elif node.query %}
-            <div data-group-rows="{{ node.query }}"><button type="button" data-load-group>Load records</button></div>
+            <div data-group-rows="{{ node.query }}"><button class="btn btn-sm btn-outline-secondary" type="button" data-load-group>Load records</button></div>
           {% endif %}
         </details>
       {% endfor %}
     {% endmacro %}
     {{ branch(group_nodes) }}
     {% if next_query %}
-      <button type="button" hx-post="{{ query_path }}" hx-target="#grid-results" hx-swap="innerHTML"
+      <button class="btn btn-sm btn-outline-secondary" type="button" hx-post="{{ query_path }}" hx-target="#grid-results" hx-swap="innerHTML"
               hx-vals='{{ {"q": next_query}|tojson }}'>Next groups</button>
     {% endif %}
   {% else %}

@@ -9,16 +9,18 @@ from typing import Any, cast
 
 from sqlalchemy.orm import configure_mappers
 
+from obox.apps.config import AppConfig
 from obox.conf import Settings
-from obox.core.config import AppConfig
 from obox.core.errors import forbidden
 from obox.core.names import snake_case
-from obox.core.types import field_name, model_argument
 from obox.db import Base
+from obox.db.types import FieldName, field_name, model_argument
 from obox.resource import ModelResource
+from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
 from obox.views import Action, FormView, GridView, ModelView, Slot
 
+SUPERUSER = "obox.superuser"
 ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete"})
 PUBLIC = ACTIONS - {"update", "delete"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
@@ -104,6 +106,7 @@ class Registry:
         self.check_imports()
         for page in self.pages:
             self.add_page_routes(page)
+        self.add_framework_routes()
 
     @staticmethod
     def load_apps(names: list[str]) -> list[InstalledApp]:
@@ -143,6 +146,24 @@ class Registry:
     @property
     def permissions(self) -> frozenset[str]:
         return frozenset(route.permission for route in self.routes if route.permission)
+
+    def add_framework_routes(self) -> None:
+        for method, path, surface, action, permission, public in (
+            ("GET", "/", "html", "home", "", True),
+            ("GET", "/_obox/assets/{asset:path}", "html", "asset", "", True),
+            ("GET", "/_obox/static/{app}/{asset:path}", "html", "static", "", True),
+            ("GET", "/_obox/auth/login", "html", "login", "", True),
+            ("POST", "/_obox/auth/login", "html", "login", "", True),
+            ("POST", "/_obox/auth/logout", "html", "logout", "", True),
+            ("GET", "/v0/auth/csrf", "api", "csrf", "", True),
+            ("POST", "/v0/auth/login", "api", "login", "", True),
+            ("POST", "/v0/auth/logout", "api", "logout", "", True),
+            ("GET", "/v0/openapi.json", "api", "openapi", SUPERUSER, False),
+        ):
+            self.add_route(Route(method, path, surface, action, permission, public))
+        if self.settings.admin_enabled:
+            for method in ("GET", "POST"):
+                self.add_route(Route(method, "/_obox/admin", "html", "admin", SUPERUSER))
 
     def add_route(self, route: Route) -> None:
         shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))
@@ -280,6 +301,58 @@ class Registry:
                     }:
                         raise ValueError(f"{resource.key}: invalid grid summary {name!r}")
 
+    def resolve_relation(
+        self, model: type[Base], action: str, *, ctx: ResourceContext, surface: str
+    ) -> Resource:
+        page = self.relation(model)
+        permission = f"{page.resource.key}.{action}"
+        routes = [
+            route for route in self.routes if route.page is page and route.permission == permission
+        ]
+        if not routes or not (
+            ctx.allows(permission)
+            or any(route.public and route.surface == surface for route in routes)
+        ):
+            raise forbidden()
+        return page.resource
+
+    def inline_target(self, parent: Resource, name: str, label: FieldName) -> tuple[Resource, str]:
+        field = parent.relations.get(name)
+        relation = field.relation if field else None
+        if (
+            relation is None
+            or relation.direction.name != "ONETOMANY"
+            or relation.viewonly
+            or name in parent.hidden
+            or not relation.back_populates
+        ):
+            raise ValueError(f"{parent.key}: {name!r} must be a writable one-to-many relation")
+        target = self.relation(relation.mapper.class_).resource
+        owner = next(
+            (
+                key
+                for key, value in target.foreign_relations.items()
+                if value == relation.back_populates
+            ),
+            "",
+        )
+        label_name = field_name(label)
+        if (
+            not owner
+            or owner in target.hidden
+            or label_name not in target.aliases
+            or label_name not in target.columns
+            or target.columns[label_name].python_type is not str
+            or label_name in {target.pk.name, owner}
+            or label_name not in target.schemas["create"].model_fields
+            or owner not in target.schemas["create"].model_fields
+            or label_name not in target.schemas["update"].model_fields
+        ):
+            raise ValueError(
+                f"{parent.key}: {name!r} requires a writable text field and parent key"
+            )
+        return target, owner
+
     def add_page_routes(self, page: ModelPage) -> None:
         view, resource = page.view, page.resource
         html = f"/{page.app.label}/{page.name}"
@@ -358,6 +431,10 @@ class Registry:
                 )
                 if invalid:
                     raise ValueError(f"{resource.key}: invalid form fields {sorted(invalid)}")
+                if form.inlines and (public or hasattr(form, "handle")):
+                    raise ValueError(f"{resource.key}: inlines require a guarded default form")
+                for relation, label in form.inlines.items():
+                    self.inline_target(resource, relation, label)
             path = (
                 html
                 + {

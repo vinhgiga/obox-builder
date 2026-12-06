@@ -5,20 +5,23 @@ from decimal import Decimal
 from typing import get_origin
 
 from sqlalchemy import select
+from starlette.datastructures import FormData
 from starlette.responses import Response
 
+from obox.apps.registry import Route
 from obox.auth import csrf_check
-from obox.core.context import Context, invoke
+from obox.core.context import invoke
 from obox.core.errors import RequestError, forbidden
-from obox.core.registry import Route
-from obox.core.types import FieldName, field_name
 from obox.db import Base
+from obox.db.types import FieldName, field_name
 from obox.query.state import Json, is_array
 from obox.resource.service import Records
 from obox.schema.registry import field_type_for, widgets
+from obox.web.context import Context
 
 from .grid import links
 from .http import navigate
+from .inlines import Inline, InlineRow, load_inlines
 from .render import Renderer
 
 
@@ -48,9 +51,16 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     )
     if not fields:
         names = [name for name in names if resource.foreign_relations.get(name) not in names]
+    declarations = route.form.inlines if route.form else {}
+    names = [name for name in names if name not in declarations]
+    form_data: FormData | None = None
     if ctx.request.method == "POST":
         form_data = await ctx.request.form()
-        csrf_check(ctx, str(form_data.get("_csrf", "")))
+        csrf_check(ctx.csrf_token, str(form_data.get("_csrf", "")))
+    inlines = await load_inlines(
+        renderer.registry, records, declarations, item, form_data, deleting=route.action == "delete"
+    )
+    if form_data is not None:
         handler = getattr(route.form(), "handle", None) if route.form else None
         if handler is not None:
             result = await invoke(handler, ctx, form_data, item)
@@ -105,16 +115,42 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     else:
                         data[name] = value
             try:
-                item = await records.persist(route.action, data, item, by_name=True)
+                if inlines:
+                    async with ctx.session.begin_nested():
+                        if route.action == "delete" and item is not None:
+                            for inline in inlines:
+                                await inline.save(item, resource.pk.name, form_data, "delete")
+                        saved = await records.persist(route.action, data, item, by_name=True)
+                        if route.action != "delete":
+                            for inline in inlines:
+                                await inline.save(saved, resource.pk.name, form_data, route.action)
+                    item = saved
+                else:
+                    item = await records.persist(route.action, data, item, by_name=True)
             except RequestError as error:
                 if error.status != 422:
                     raise
-                rows = await form_fields(route, records, names, item, data=data)
+                rows = await form_fields(route, records, names, None, data=data)
+                submitted: list[tuple[Inline, list[InlineRow]]] = []
+                for inline in inlines:
+                    try:
+                        submitted.append((inline, inline.rows(form_data)))
+                    except RequestError:
+                        if item is not None:
+                            inlines = await load_inlines(
+                                renderer.registry,
+                                records,
+                                declarations,
+                                await records.get(ctx.request.path_params["item_id"]),
+                            )
+                        submitted = [(section, section.rows()) for section in inlines]
+                        break
                 return await renderer.page(
                     ctx,
                     template,
                     title,
                     fields=rows,
+                    inlines=submitted,
                     operation=route.action,
                     error=str(error),
                     actions=actions,
@@ -128,7 +164,13 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
 
     rows = await form_fields(route, records, names, item)
     return await renderer.page(
-        ctx, template, title, fields=rows, operation=route.action, actions=actions
+        ctx,
+        template,
+        title,
+        fields=rows,
+        inlines=[(inline, inline.rows()) for inline in inlines],
+        operation=route.action,
+        actions=actions,
     )
 
 
@@ -149,7 +191,7 @@ async def form_fields(
         if relation is not None and relation.relation is not None:
             kind = "select"
             multiple = bool(relation.relation.uselist)
-            target = records.fields.target(resource, relation_name, f"form.{name}").resource
+            target = records.fields.target(resource, relation_name, f"form.{name}")
             choices = (
                 await records.ctx.session.scalars(
                     select(target.model)

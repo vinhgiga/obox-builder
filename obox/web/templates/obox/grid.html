@@ -1,59 +1,59 @@
 <div data-grid data-query="{{ initial }}" data-path="{{ query_path }}">
   <form data-grid-form class="toolbar" hx-boost="false">
     {% if search %}
-      <label>Search<input name="search" type="search"></label>
+      <label>Search<input class="form-control" name="search" type="search"></label>
       {% for field in search %}<input type="hidden" name="search-fields" value="{{ field.name }}">{% endfor %}
     {% endif %}
     <details class="menu">
-      <summary>Columns</summary>
+      <summary class="btn btn-outline-secondary">Columns</summary>
       <div class="menu-body">{% for column in columns %}
-        <label><input type="checkbox" data-column-toggle="{{ column.name }}" checked> {{ column.label }}</label>
+        <label><input class="form-check-input" type="checkbox" data-column-toggle="{{ column.name }}" checked> {{ column.label }}</label>
       {% endfor %}</div>
     </details>
     {% if filters %}
       <details class="menu">
-        <summary>Filter</summary>
+        <summary class="btn btn-outline-secondary">Filter</summary>
         <fieldset class="menu-body" data-filter-group data-depth="0">
           <legend>Conditions</legend>
-          <label>Match <select data-logic><option value="AND">All</option><option value="OR">Any</option><option value="NOT">None</option></select></label>
+          <label>Match <select class="form-select form-select-sm" data-logic><option value="AND">All</option><option value="OR">Any</option><option value="NOT">None</option></select></label>
           <div data-conditions></div>
-          <div class="actions"><button type="button" data-add="condition">Add condition</button><button type="button" data-add="group">Add group</button></div>
+          <div class="actions"><button class="btn btn-sm btn-outline-secondary" type="button" data-add="condition">Add condition</button><button class="btn btn-sm btn-outline-secondary" type="button" data-add="group">Add group</button></div>
         </fieldset>
       </details>
       <template data-condition-template>
         <div data-condition class="filter-rule">
-          <select aria-label="Field" data-field>{% for field in filters %}
+          <select class="form-select form-select-sm" aria-label="Field" data-field>{% for field in filters %}
             <option value="{{ field.name }}" data-kind="{{ field.kind }}" data-relation="{{ field.relation }}" data-many="{{ 1 if field.many else 0 }}">{{ field.label }}</option>{% endfor %}
           </select>
-          <select aria-label="Operator" data-operator>
+          <select class="form-select form-select-sm" aria-label="Operator" data-operator>
             <option value="equals">Equals</option><option value="not">Does not equal</option>
             <option value="contains">Contains</option><option value="startsWith">Starts with</option>
             <option value="endsWith">Ends with</option><option value="lt">Less than</option>
             <option value="gt">Greater than</option><option value="null">Is empty</option>
           </select>
-          <input aria-label="Value" data-value>
-          <button type="button" data-remove aria-label="Remove condition">×</button>
+          <input class="form-control form-control-sm" aria-label="Value" data-value>
+          <button class="btn btn-sm btn-outline-secondary" type="button" data-remove aria-label="Remove condition">×</button>
         </div>
       </template>
       <template data-group-template>
         <fieldset data-filter-group>
           <legend>Nested conditions</legend>
-          <label>Match <select data-logic><option value="AND">All</option><option value="OR">Any</option><option value="NOT">None</option></select></label>
+          <label>Match <select class="form-select form-select-sm" data-logic><option value="AND">All</option><option value="OR">Any</option><option value="NOT">None</option></select></label>
           <div data-conditions></div>
-          <div class="actions"><button type="button" data-add="condition">Add condition</button><button type="button" data-add="group">Add group</button><button type="button" data-remove>Remove group</button></div>
+          <div class="actions"><button class="btn btn-sm btn-outline-secondary" type="button" data-add="condition">Add condition</button><button class="btn btn-sm btn-outline-secondary" type="button" data-add="group">Add group</button><button class="btn btn-sm btn-outline-secondary" type="button" data-remove>Remove group</button></div>
         </fieldset>
       </template>
     {% endif %}
     {% if sorts %}
       <details class="menu">
-        <summary>Sort</summary>
+        <summary class="btn btn-outline-secondary">Sort</summary>
         <div class="menu-body">
           {% for index in range([sorts|length, 5]|min) %}
             <div class="filter-rule">
-              <select aria-label="Sort field {{ index + 1 }}" name="sort"><option value="">—</option>
+              <select class="form-select form-select-sm" aria-label="Sort field {{ index + 1 }}" name="sort"><option value="">—</option>
                 {% for field in sorts %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}
               </select>
-              <select aria-label="Sort direction {{ index + 1 }}" name="direction"><option value="asc">Ascending</option><option value="desc">Descending</option></select>
+              <select class="form-select form-select-sm" aria-label="Sort direction {{ index + 1 }}" name="direction"><option value="asc">Ascending</option><option value="desc">Descending</option></select>
             </div>
           {% endfor %}
         </div>
@@ -61,31 +61,31 @@
     {% endif %}
     {% if groups %}
       <details class="menu">
-        <summary>Group</summary>
+        <summary class="btn btn-outline-secondary">Group</summary>
         <div class="menu-body">
           {% for index in range(3) %}
-            <select aria-label="Group level {{ index + 1 }}" name="group"><option value="">—</option>
+            <select class="form-select form-select-sm" aria-label="Group level {{ index + 1 }}" name="group"><option value="">—</option>
               {% for field in groups %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}
             </select>
           {% endfor %}
         </div>
       </details>
       <details class="menu">
-        <summary>Summaries</summary>
+        <summary class="btn btn-outline-secondary">Summaries</summary>
         <div class="menu-body">
-          <label>Field <select name="metric-field"><option value="">—</option>
+          <label>Field <select class="form-select form-select-sm" name="metric-field"><option value="">—</option>
               {% for field in groups %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}
             </select></label>
-          <label>Operation <select name="metric">
+          <label>Operation <select class="form-select form-select-sm" name="metric">
             <option value="_count">Count</option><option value="_sum">Sum</option><option value="_avg">Average</option>
             <option value="_min">Minimum</option><option value="_max">Maximum</option>
           </select></label>
         </div>
       </details>
     {% endif %}
-    <button class="primary" type="submit">Apply</button>
-    {% if actions.create %}<a href="{{ actions.create }}">New record</a>{% endif %}
+    <button class="btn btn-primary" type="submit"><i class="ti ti-filter" aria-hidden="true"></i> Apply</button>
+    {% if actions.create %}<a class="btn btn-primary ms-auto" hx-boost="true" href="{{ actions.create }}"><i class="ti ti-plus" aria-hidden="true"></i> New record</a>{% endif %}
   </form>
-  <div data-grid-error role="alert" hidden></div>
+  <div class="alert alert-danger" data-grid-error role="alert" hidden></div>
   <div id="grid-results">{% include "obox/results.html" %}</div>
 </div>

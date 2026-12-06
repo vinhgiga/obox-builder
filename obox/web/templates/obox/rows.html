@@ -5,9 +5,9 @@
     {% endfor %}
     {% if actions.read or actions.get("update") or actions.delete %}
       <div role="cell" class="actions">
-        {% if actions.read %}<a href="{{ actions.read|replace('{item_id}', row._id|string|urlencode) }}">View</a>{% endif %}
-        {% if actions.get("update") %}<a href="{{ actions.get("update")|replace('{item_id}', row._id|string|urlencode) }}">Edit</a>{% endif %}
-        {% if actions.delete %}<a href="{{ actions.delete|replace('{item_id}', row._id|string|urlencode) }}">Delete</a>{% endif %}
+        {% if actions.read %}<a href="{{ actions.read|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-eye" aria-hidden="true"></i> View</a>{% endif %}
+        {% if actions.get("update") %}<a href="{{ actions.get("update")|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
+        {% if actions.delete %}<a href="{{ actions.delete|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-trash" aria-hidden="true"></i> Delete</a>{% endif %}
       </div>
     {% endif %}
   </div>
@@ -15,6 +15,6 @@
   {% if not next_query %}<div role="row" class="grid-row"><div role="cell">No matching records.</div></div>{% endif %}
 {% endfor %}
 {% if next_query %}
-  <button type="button" class="grid-next" hx-post="{{ query_path }}" hx-target="this" hx-swap="outerHTML"
+  <button type="button" class="grid-next btn btn-outline-secondary" hx-post="{{ query_path }}" hx-target="this" hx-swap="outerHTML"
           hx-trigger="click, intersect once root:#grid-scroll" hx-vals='{{ {"q": next_query, "partial": "rows"}|tojson }}'>Load more records</button>
 {% endif %}

@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from obox.core.application import Obox
+from obox.web.application import Obox
 
 
 def client(app: Obox) -> TestClient:

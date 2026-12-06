@@ -4,8 +4,8 @@ from typing import Any
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, select_autoescape
 from starlette.responses import HTMLResponse
 
-from obox.core.context import Context
-from obox.core.registry import Registry
+from obox.apps.registry import Registry
+from obox.web.context import Context
 
 
 class Renderer:

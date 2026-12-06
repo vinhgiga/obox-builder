@@ -1,12 +1,12 @@
 <div class="admin-layout">
-  <section>
+  <section class="card card-body">
     <h2>Users</h2>
     <form class="form" method="post">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="action" value="user-create">
-      <label>Username<input name="name" autocomplete="off" required></label>
-      <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-      <button class="primary">Create user</button>
+      <label>Username<input class="form-control" name="name" autocomplete="off" required></label>
+      <label>Password<input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="btn btn-primary">Create user</button>
     </form>
     {% for user in users %}
       <details class="admin-record">
@@ -15,37 +15,37 @@
           <form class="form" method="post">
             <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user" value="{{ user.id }}">
             <fieldset><legend>Roles</legend>
-              {% for role in roles %}<label><input type="checkbox" name="roles" value="{{ role.id }}" {% if (user.id, role.id) in memberships %}checked{% endif %}>{{ role.name }}</label>{% endfor %}
+              {% for role in roles %}<label><input class="form-check-input me-2" type="checkbox" name="roles" value="{{ role.id }}" {% if (user.id, role.id) in memberships %}checked{% endif %}>{{ role.name }}</label>{% endfor %}
             </fieldset>
-            <button name="action" value="user-role">Save roles</button>
-            <button name="action" value="user-active">{{ 'Disable user' if user.active else 'Enable user' }}</button>
+            <button class="btn btn-outline-secondary" name="action" value="user-role">Save roles</button>
+            <button class="btn btn-outline-secondary" name="action" value="user-active">{{ 'Disable user' if user.active else 'Enable user' }}</button>
           </form>
           <form class="form" method="post">
             <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user" value="{{ user.id }}">
-            <label>New password<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
-            <button name="action" value="user-password">Reset password</button>
+            <label>New password<input class="form-control" type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+            <button class="btn btn-outline-secondary" name="action" value="user-password">Reset password</button>
           </form>
         {% endif %}
       </details>
     {% endfor %}
   </section>
-  <section>
+  <section class="card card-body">
     <h2>Roles</h2>
     <form class="form" method="post">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <label>Role name<input name="name" required></label>
-      <button class="primary" name="action" value="role-create">Create role</button>
+      <label>Role name<input class="form-control" name="name" required></label>
+      <button class="btn btn-primary" name="action" value="role-create">Create role</button>
     </form>
     {% for role in roles %}
       <details class="admin-record">
         <summary>{{ role.name }}</summary>
         <form class="form" method="post">
           <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="role" value="{{ role.id }}">
-          <label>Role name<input name="name" value="{{ role.name }}" required></label>
+          <label>Role name<input class="form-control" name="name" value="{{ role.name }}" required></label>
           <fieldset><legend>Permissions</legend>
-            {% for permission in permissions %}<label><input type="checkbox" name="permissions" value="{{ permission }}" {% if (role.id, permission) in grants %}checked{% endif %}>{{ permission }}</label>{% endfor %}
+            {% for permission in permissions %}<label><input class="form-check-input me-2" type="checkbox" name="permissions" value="{{ permission }}" {% if (role.id, permission) in grants %}checked{% endif %}>{{ permission }}</label>{% endfor %}
           </fieldset>
-          <div class="actions"><button name="action" value="role-save">Save role</button><button name="action" value="role-delete">Delete role</button></div>
+          <div class="actions"><button class="btn btn-outline-secondary" name="action" value="role-save">Save role</button><button class="btn btn-outline-secondary" name="action" value="role-delete">Delete role</button></div>
         </form>
       </details>
     {% endfor %}
