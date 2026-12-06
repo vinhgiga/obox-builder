@@ -1,5 +1,9 @@
+{% if group_window and previous_query %}
+  <button type="button" class="grid-tool grid-next" hx-post="{{ query_path }}" hx-target="closest [data-group-rows]" hx-swap="innerHTML"
+          hx-vals='{{ {"q": previous_query, "partial": "group-window", "group_path": group_path}|tojson }}'>Previous records</button>
+{% endif %}
 {% for row in rows %}
-  <div role="row" class="grid-row">
+  <div role="row" class="grid-row" data-grid-row="{{ row._id }}">
     {% for column in columns %}
       <div role="cell" data-column="{{ column.name }}" class="pin-{{ column.pin }}">{% if column.template %}{% with value=row[column.name] %}{% include column.template %}{% endwith %}{% else %}{{ display_value(row[column.name]) if row[column.name] is defined and row[column.name] is not none else '' }}{% endif %}</div>
     {% endfor %}
@@ -15,6 +19,6 @@
   {% if not next_query %}<div role="row" class="grid-row"><div role="cell">No matching records.</div></div>{% endif %}
 {% endfor %}
 {% if next_query %}
-  <button type="button" class="grid-next btn btn-outline-secondary" hx-post="{{ query_path }}" hx-target="this" hx-swap="outerHTML"
-          hx-trigger="click, intersect once root:#grid-scroll" hx-vals='{{ {"q": next_query, "partial": "rows"}|tojson }}'>Load more records</button>
+  <button type="button" class="grid-tool grid-next" data-next-rows hx-post="{{ query_path }}" hx-target="this" hx-swap="outerHTML"
+          hx-trigger="click, intersect once root:#grid-scroll" hx-vals='{{ ({"q": next_query, "partial": "rows", "group_path": group_path} if group_path else {"q": next_query, "partial": "rows"})|tojson }}'>Load more records</button>
 {% endif %}

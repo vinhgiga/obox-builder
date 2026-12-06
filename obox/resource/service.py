@@ -11,9 +11,9 @@ from sqlalchemy.sql.util import ClauseAdapter
 
 from obox.core.errors import RequestError, forbidden, not_found
 from obox.db import Base
-from obox.query.compiler import Compiler
+from obox.query.compiler import Compiler, kind_of
 from obox.query.fields import Fields
-from obox.query.operators import database_value, value_as
+from obox.query.operators import database_value, predicate, value_as
 from obox.query.state import Json, QueryState, disallowed, invalid, is_array, is_object
 from obox.schema import Schema
 
@@ -233,14 +233,20 @@ class Records:
         return result
 
     async def query(
-        self, state: QueryState, *, grid: bool = False
+        self, state: QueryState, *, grid: bool = False, group_path: Json | None = None
     ) -> tuple[Json, list[Base], bool]:
         resource = self.resource
         dialect = self.ctx.session.get_bind().dialect.name
         if grid and state.by is not None and len(state.by) > 3:
             raise invalid("The grid supports up to three grouping dimensions", "by")
-        compiler = Compiler(self.fields, resource, dialect, depth=3 if grid else 5)
+        compiler = Compiler(self.fields, resource, dialect, depth=4 if grid else 5)
         criteria = await compiler.conditions_for(state)
+        for name, value in (group_path or {}).items():
+            path = f"group_path.{name}"
+            expr = await self.fields.expression(resource, name, "group", path)
+            kind = kind_of(expr)
+            value = value_as(value, kind, path)
+            criteria.append(predicate(expr, kind, {"equals": value}, path, dialect))
         meta = {"skip": state.skip, "take": state.take}
         if state.by is not None:
             stmt, keys = await compiler.group(state, criteria, extra_row=grid)

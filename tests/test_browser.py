@@ -33,14 +33,16 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await connection.run_sync(Base.metadata.create_all)
     async with app.sessions.begin() as session:
         await create_user(session, "admin", PASSWORD, superuser=True)
-        await session.execute(insert(Author), [{"display_name": "Author"}])
+        await session.execute(
+            insert(Author), [{"display_name": "Author"}, {"display_name": "Other"}]
+        )
         await session.execute(
             insert(Article),
             [
                 {
                     "title": f"Article {index:03}",
                     "score": index,
-                    "author_id": 1,
+                    "author_id": 2 if index == 149 else 1,
                     "created_at": datetime.fromisoformat("2026-01-01"),
                 }
                 for index in range(150)
@@ -59,16 +61,143 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await page.get_by_role("button", name="Sign in", exact=True).click()
         await page.get_by_role("link", name="Article", exact=True).click()
         await expect(page.get_by_role("row")).to_have_count(101)
+        find = page.locator('summary[aria-label="Search"]')
+        search = page.get_by_role("searchbox", name="Find in grid")
+        find_count = page.locator("[data-find-count]")
+        active_match = page.locator(".grid-find-current")
+
+        await find.click()
+        await expect(search).to_be_focused()
+        await search.fill("article 002")
+        await expect(find_count).to_have_text("1 of 1")
+        await expect(active_match).to_have_text("Article 002")
+        await expect(page.get_by_role("row")).to_have_count(51)
+        await search.press("Escape")
+        await expect(active_match).to_have_count(0)
+        await page.get_by_role("button", name="Previous records").click()
+        await expect(page.get_by_role("row")).to_have_count(101)
         await page.locator("#grid-scroll").evaluate(
             "(element) => element.scrollTop = element.scrollHeight"
         )
         await expect(page.get_by_role("row")).to_have_count(151)
-        await page.get_by_text("Columns", exact=True).click()
+        await find.click()
+        await search.fill("article 14")
+        await expect(find_count).to_have_text("1 of 10")
+        await expect(page.locator(".grid-find-hit")).to_have_count(10)
+        await page.get_by_role("button", name="Next match").click()
+        await expect(find_count).to_have_text("2 of 10")
+        await expect(active_match).to_have_text("Article 148")
+        await page.get_by_role("button", name="Previous match").click()
+        await expect(active_match).to_have_text("Article 149")
+        await search.press("Shift+Enter")
+        await expect(find_count).to_have_text("10 of 10")
+        await expect(active_match).to_have_text("Article 140")
+        await expect(page.get_by_role("row")).to_have_count(151)
+        await page.get_by_role("button", name="Close find bar").click()
+
+        await page.get_by_text("Hide fields", exact=True).click()
+        field_search = page.get_by_role("searchbox", name="Find a field")
+        await expect(field_search).to_be_focused()
+        await field_search.fill("sco")
+        await expect(page.get_by_role("checkbox", name="Title")).to_be_hidden()
         await page.get_by_role("checkbox", name="Score").uncheck()
         await expect(page.get_by_role("columnheader", name="Score")).to_be_hidden()
-        await page.get_by_role("searchbox", name="Search").fill("Article 123")
-        await page.get_by_role("button", name="Apply").click()
+        await field_search.clear()
+        await page.get_by_role("button", name="Show all", exact=True).click()
+        await page.get_by_role("button", name="Reorder Score").drag_to(
+            page.locator(".grid-field").filter(has_text="Title"), target_position={"x": 20, "y": 3}
+        )
+        await expect(page.get_by_role("columnheader").first).to_have_text("Score")
+        await field_search.press("Escape")
+
+        await page.locator('summary[aria-label="Filter"]').click()
+        root = page.locator("[data-filter-group]").first
+        await root.get_by_role("button", name="Add condition", exact=True).first.click()
+        await expect(root.get_by_label("Filter field").first).to_have_value("score")
+        await root.get_by_label("Filter field").first.select_option(label="Created At")
+        await expect(root.locator("[data-value]").first).to_have_attribute("type", "datetime-local")
+        await expect(root.get_by_label("Operator").first.locator("option:checked")).to_have_text(
+            "Is on"
+        )
+        await root.get_by_label("Filter field").first.select_option(label="Score")
+        await root.get_by_label("Operator").first.select_option("gte")
+        await root.get_by_role("spinbutton", name="Value").first.fill("120")
+
+        await root.get_by_role("button", name="Add condition group", exact=True).first.click()
+        nested = page.locator(".grid-filter-group")
+        await nested.get_by_label("Match this group").select_option("OR")
+        await nested.get_by_label("Filter field").first.select_option(label="Score")
+        await nested.get_by_label("Operator").first.select_option("lt")
+        await nested.get_by_role("spinbutton", name="Value").first.fill("122")
+        await nested.get_by_role("button", name="Add condition", exact=True).click()
+        await nested.get_by_label("Filter field").nth(1).select_option(label="Score")
+        await nested.get_by_role("spinbutton", name="Value").nth(1).fill("123")
+        await expect(nested.locator("[data-filter-join]").last).to_have_text("or")
+        await expect(page.get_by_role("row")).to_have_count(4)
+        join = page.get_by_role("combobox", name="Join conditions")
+        await join.select_option("OR")
+        await expect(page.get_by_role("row")).to_have_count(101)
+        await join.select_option("AND")
+        await expect(page.get_by_role("row")).to_have_count(4)
+        await root.get_by_role("button", name="Reorder condition", exact=True).first.press(
+            "ArrowDown"
+        )
+        await expect(root.locator(":scope > [data-conditions] > :first-child")).to_have_attribute(
+            "data-condition-group", ""
+        )
+        await expect(join).to_have_value("AND")
+
+        await page.get_by_text("Sort", exact=True).click()
+        await page.get_by_role("button", name="Add sort field").click()
+        await expect(page.get_by_label("Sort field", exact=True)).to_have_count(0)
+        await page.get_by_role("button", name="Id", exact=True).click()
+        await page.get_by_label("Sort direction").first.select_option("desc")
+        await page.get_by_role("button", name="Add sort field").click()
+        await page.get_by_role("button", name="Score", exact=True).click()
+        await expect(page.get_by_role("row").nth(1)).to_contain_text("Article 123")
+        await (
+            page.get_by_role("button", name="Reorder sort")
+            .nth(1)
+            .drag_to(
+                page.locator("[data-order-rules=sort] [data-order-rule]").first,
+                target_position={"x": 30, "y": 3},
+            )
+        )
+        await expect(page.get_by_role("row").nth(1)).to_contain_text("Article 120")
+
+        group_menu = page.locator("[data-menu=group]")
+        await group_menu.locator("summary").click()
+        await page.get_by_role("button", name="Add group field").click()
+        await expect(page.get_by_label("Group field", exact=True)).to_have_count(0)
+        await page.get_by_role("searchbox", name="Find a group field").fill("author")
+        await page.get_by_role("button", name="Author · Display Name", exact=True).click()
+        await page.get_by_role("button", name="Add subgroup").click()
+        await expect(page.get_by_role("button", name="Author · Display Name")).to_be_hidden()
+        await page.get_by_role("button", name="Score", exact=True).click()
+        await expect(group_menu.locator("[data-menu-label]")).to_have_text("Grouped by 2 fields")
+        await (
+            page.get_by_role("button", name="Reorder group")
+            .nth(1)
+            .drag_to(
+                page.locator("[data-order-rules=group] [data-order-rule]").first,
+                target_position={"x": 30, "y": 3},
+            )
+        )
+        await expect(page.locator(".data-grid > .grid-group").first).to_contain_text("Score")
+        await expect(page.locator(".data-grid > .grid-group")).to_have_count(3)
+        await page.get_by_role("button", name="Expand all").click()
+        await expect(page.get_by_role("row")).to_have_count(4)
+        await page.get_by_role("button", name="Collapse all").click()
+        await expect(page.get_by_role("row")).to_have_count(1)
+
+        await find.click()
+        await search.fill("Article 123")
+        await expect(find_count).to_have_text("1 of 1")
+        await expect(active_match).to_have_text("Article 123")
+        await expect(page.locator(".data-grid > .grid-group")).to_have_count(3)
         await expect(page.get_by_role("row")).to_have_count(2)
+        await expect(page.get_by_role("columnheader").first).to_have_text("Score")
+        await search.press("Escape")
         await page.get_by_role("link", name="View", exact=True).click()
         await expect(page.get_by_role("definition").filter(has_text="Article 123")).to_be_visible()
         await page.get_by_role("link", name="Edit", exact=True).click()

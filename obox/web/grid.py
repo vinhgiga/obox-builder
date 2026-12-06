@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from fastapi.encoders import jsonable_encoder
@@ -12,9 +13,10 @@ from obox.apps.registry import Route
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
 from obox.db.types import field_name
+from obox.query.compiler import kind_of
 from obox.query.fields import Fields
 from obox.query.operators import ORDERED_TYPES
-from obox.query.state import Json, is_array, is_object, parse_query
+from obox.query.state import Json, invalid, is_array, is_object, parse_query
 from obox.resource.meta import Resource
 from obox.resource.service import Records
 from obox.schema.registry import field_type_for
@@ -26,10 +28,13 @@ from .render import Renderer
 
 @dataclass(slots=True)
 class Group:
+    label: str
     value: Any
     children: dict[str, Group] = field(default_factory=lambda: dict[str, Group]())
     metrics: list[tuple[str, Any]] = field(default_factory=list[tuple[str, Any]])
     query: str = ""
+    path: str = ""
+    count: int | None = None
 
 
 def links(
@@ -45,15 +50,27 @@ def links(
     }
 
 
+def field_label(resource: Resource, name: str) -> str:
+    return resource.config.labels.get(name, name.replace("_", " ").title())
+
+
 def field_option(resource: Resource, name: str, key: str) -> Json:
     column = resource.columns.get(name)
-    kind = column.python_type if column else None
+    kind = (
+        column.python_type
+        if column
+        else (kind_of(resource.computed[name]) if name in resource.computed else None)
+    )
     return {
         "name": key,
-        "label": resource.config.labels.get(name, name.replace("_", " ").title()),
-        "kind": "boolean"
-        if kind is bool
-        else ("number" if kind in ORDERED_TYPES and kind not in (date, datetime) else "text"),
+        "label": field_label(resource, name),
+        "kind": {
+            None: "other",
+            bool: "boolean",
+            str: "text",
+            date: "date",
+            datetime: "datetime",
+        }.get(kind, "number" if kind in ORDERED_TYPES else "other"),
     }
 
 
@@ -63,31 +80,32 @@ def field_options(fields: Fields, resource: Resource, operation: str) -> list[Js
         segments = name.split(".")
         target = resource
         aliases: list[str] = []
+        labels: list[str] = []
         try:
             for segment in segments[:-1]:
                 aliases.append(target.public_name(segment))
+                labels.append(field_label(target, segment))
                 target = fields.target(target, segment, name)
             field = segments[-1]
-            label = target.public_name(field)
+            alias = target.public_name(field)
             if field in target.relations:
-                if operation != "filter":
+                if operation != "filter" or aliases:
                     continue
                 relation = target.relations[field].relation
                 related = fields.target(target, field, name)
                 options.extend(
                     {
                         **field_option(related, child, related.public_name(child)),
-                        "label": f"{label} · {child.replace('_', ' ').title()}",
-                        "relation": ".".join([*aliases, label]),
+                        "label": f"{field_label(target, field)} · {field_label(related, child)}",
+                        "relation": alias,
                         "many": bool(relation and relation.uselist),
                     }
                     for child in sorted(related.allowed["filter"])
                     if child in related.columns
                 )
             elif not fields.public or field in target.aliases:
-                option = field_option(target, field, ".".join([*aliases, label]))
-                if aliases:
-                    option["label"] = " · ".join([*aliases, option["label"]])
+                option = field_option(target, field, ".".join([*aliases, alias]))
+                option["label"] = " · ".join([*labels, option["label"]])
                 options.append(option)
         except RequestError as error:
             if error.status != 403:
@@ -111,32 +129,31 @@ def dump(data: object) -> str:
 
 
 def group_tree(
-    rows: list[Json], dimensions: list[str], base: Json, *, leaf_rows: bool
+    rows: list[Json], dimensions: list[str], labels: dict[str, str], query: str
 ) -> list[Group]:
-    if not dimensions:
-        return []
     root: dict[str, Group] = {}
     for row in rows:
         scope = root
-        path: list[Json] = []
+        path: Json = {}
         node: Group | None = None
         for key in dimensions:
             value = row[key]
-            path.append({key: value})
-            node = scope.setdefault(dump(value), Group(value))
+            path[key] = str(value) if isinstance(value, Decimal) else value
+            node = scope.setdefault(dump(path[key]), Group(labels.get(key, key), value))
             scope = node.children
         if node is None:
             continue
+        node.count = row.get("_count", {}).get("_all")
         node.metrics = [
             (f"{name[1:]} · {key}", metric)
             for name, values in row.items()
             if name in ("_min", "_max", "_avg", "_sum", "_count")
             for key, metric in values.items()
+            if (name, key) != ("_count", "_all")
         ]
-        query = {key: value for key, value in base.items() if key in {"where", "search"}}
-        query["where"] = {"AND": [query.get("where", {}), *path]}
-        query["take"] = 100
-        node.query = dump(query) if leaf_rows else ""
+        if query:
+            node.query = query
+            node.path = dump(path)
     return list(root.values())
 
 
@@ -164,7 +181,7 @@ async def grid_route(
                 "label": (
                     declared[name].label
                     if name in declared and declared[name].label
-                    else resource.config.labels.get(name, name.replace("_", " ").title())
+                    else field_label(resource, name)
                 ),
                 "pin": "left" if name in left else "right" if name in right else "",
                 "template": spec.cell if spec is not None else "",
@@ -172,25 +189,25 @@ async def grid_route(
         )
     partial = ""
     overrides: Json = {}
+    group_path: Json = {}
+    row_sort = [
+        {
+            resource.public_name(field_name(name).removeprefix("-")): "desc"
+            if field_name(name).startswith("-")
+            else "asc"
+        }
+        for name in grid.sort
+    ]
     if ctx.request.method == "GET":
-        raw: Json = {"take": 100}
+        raw: Json = {"take": 100, "orderBy": row_sort}
         if grid.group:
-            raw = {"by": [resource.public_name(field_name(name)) for name in grid.group]}
-        if grid.sort and "by" not in raw:
-            raw["orderBy"] = [
-                {
-                    resource.public_name(field_name(name).removeprefix("-")): "desc"
-                    if field_name(name).startswith("-")
-                    else "asc"
-                }
-                for name in grid.sort
-            ]
+            dimensions = [resource.public_name(field_name(name)) for name in grid.group]
+            raw = {"by": dimensions, "orderBy": [{name: "asc"} for name in dimensions]}
     elif "application/json" in ctx.request.headers.get("content-type", ""):
         raw = await body(ctx.request, query=True)
     else:
         form = await ctx.request.form()
-        from obox.query.state import invalid
-
+        partial = str(form.get("partial", ""))
         try:
             value = str(form.get("q", "{}"))
             if len(value.encode()) > 100_000:
@@ -209,9 +226,21 @@ async def grid_route(
             }:
                 raise invalid("Invalid summary controls", "$")
             overrides = metrics
+            if "row_sort" in form:
+                sort_value = str(form["row_sort"])
+                if len(sort_value) > 10_000:
+                    raise invalid("Invalid row sort", "row_sort")
+                row_sort = parse_query({"orderBy": json.loads(sort_value)}).order_by
+            if "group_path" in form:
+                path_value = str(form["group_path"])
+                if partial not in {"rows", "group-window"} or len(path_value.encode()) > 100_000:
+                    raise invalid("Invalid group path", "group_path")
+                path: object = json.loads(path_value)
+                if not is_object(path) or not 1 <= len(path) <= 3:
+                    raise invalid("Invalid group path", "group_path")
+                group_path = path
         except (ValueError, RecursionError) as error:
             raise invalid("Malformed JSON body", "$") from error
-        partial = str(form.get("partial", ""))
 
     query = parse_query(raw)
     summary: Json = {}
@@ -221,13 +250,23 @@ async def grid_route(
     summary.update(overrides)
     if raw.get("by"):
         raw = {**summary, **raw}
+        counts: object = raw.get("_count", {})
+        if is_object(counts):
+            raw["_count"] = {"_all": True, **counts}
     elif query.by is None:
         rels = {resource.public_name(name): True for name in selected if name in resource.relations}
         raw = {**raw, **({"include": {**rels, **(query.include or {})}} if rels else {})}
     query = parse_query(raw)
-    result, items, more = await records.query(query, grid=True)
+    if query.by is not None and group_path:
+        raise invalid("Group paths require a record query", "group_path")
+    result, items, more = await records.query(query, grid=True, group_path=group_path)
     rows = result["data"]
     query_path = ctx.url(route.path if route.method == "POST" else f"{route.path}:query")
+    previous_query = (
+        dump({**raw, "skip": max(0, query.skip - query.take), "take": query.take})
+        if query.skip and (partial != "rows")
+        else ""
+    )
     next_query = ""
     if more:
         next_state = {**raw, "skip": query.skip + query.take, "take": query.take}
@@ -248,7 +287,8 @@ async def grid_route(
                     )
             row["_id"] = getattr(item, resource.pk.name)
     totals: Json = {}
-    if summary and partial != "rows":
+    rows_only = partial in {"rows", "group-window"}
+    if summary and not rows_only:
         total_state = parse_query(
             {
                 "by": [],
@@ -258,9 +298,20 @@ async def grid_route(
         )
         total_result, _, _ = await records.query(total_state, grid=True)
         totals = total_result["data"][0] if total_result["data"] else {}
+    groups = (
+        field_options(records.fields, resource, "group")
+        if query.by or route.method == "GET"
+        else []
+    )
+    group_query = {
+        **{key: raw[key] for key in ("where", "search") if key in raw},
+        "orderBy": row_sort,
+        "take": 100,
+    }
     args: dict[str, Any] = {
         "rows": rows,
         "columns": cols,
+        "previous_query": previous_query,
         "next_query": next_query,
         "query_path": query_path,
         "actions": html_links,
@@ -270,15 +321,20 @@ async def grid_route(
         "group_nodes": group_tree(
             rows,
             [key if isinstance(key, str) else key["field"] for key in query.by],
-            raw,
-            leaf_rows=all(isinstance(key, str) for key in query.by),
+            {option["name"]: option["label"] for option in groups},
+            dump(group_query) if all(isinstance(key, str) for key in query.by) else "",
         )
         if query.by
         else [],
         "grouped": query.by is not None,
+        "group_path": dump(group_path) if group_path else "",
+        "group_window": partial == "group-window",
+        "row_sort": dump(row_sort),
+        "summary_controls": dump(overrides),
+        "view_query": dump(raw),
     }
     if route.method == "POST":
-        template = "obox/rows.html" if partial == "rows" else "obox/results.html"
+        template = "obox/rows.html" if rows_only else "obox/results.html"
         return HTMLResponse(await renderer.fragment(template, **args))
     return await renderer.page(
         ctx,
@@ -288,6 +344,6 @@ async def grid_route(
         filters=field_options(records.fields, resource, "filter"),
         search=field_options(records.fields, resource, "search"),
         sorts=field_options(records.fields, resource, "sort"),
-        groups=field_options(records.fields, resource, "group"),
+        groups=groups,
         initial=dump(raw),
     )
