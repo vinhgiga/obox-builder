@@ -10,7 +10,7 @@ from starlette.responses import Response
 
 from obox.apps.registry import Route
 from obox.auth import csrf_check
-from obox.core.context import invoke
+from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden
 from obox.db import Base
 from obox.db.types import FieldName, field_name

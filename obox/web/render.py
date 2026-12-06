@@ -5,6 +5,7 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, s
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry
+from obox.core.principal import SUPERUSER_PERMISSION
 from obox.web.context import Context
 
 
@@ -78,7 +79,7 @@ class Renderer:
 
     def links(self, ctx: Context) -> dict[str, str]:
         links: dict[str, str] = {}
-        if ctx.user is not None and ctx.user.superuser and self.registry.settings.admin_enabled:
+        if self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION):
             links["/_obox/admin"] = "Administration"
         for route in self.registry.routes:
             if (

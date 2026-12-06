@@ -1,5 +1,8 @@
 import httpx
-from sqlalchemy import inspect, text
+from obox.auth.models import Role, role_permissions, user_roles
+from obox.core.principal import SUPERUSER_PERMISSION
+from obox.migrations import Migrations
+from sqlalchemy import insert, inspect, select, text
 
 from tests.fixture_app.models import Article, Author, Notice, Tag, article_tags
 
@@ -205,6 +208,16 @@ async def test_admin_role_revocation(framework):
         assert (await reader.get(f"{API}/article")).status_code == 403
         assert (await reader.get("/_obox/admin")).status_code == 403
         csrf = admin_headers["X-CSRF-Token"]
+        rejected = await admin.post(
+            "/_obox/admin",
+            data={
+                "_csrf": csrf,
+                "action": "role-create",
+                "name": "Reserved",
+                "permissions": SUPERUSER_PERMISSION,
+            },
+        )
+        assert rejected.status_code == 422
         created = await admin.post(
             "/_obox/admin",
             data={
@@ -240,3 +253,37 @@ async def test_fixture_tables_are_isolated(framework):
         "obox_user",
         "obox_auth_version",
     } <= tables
+
+
+async def test_superuser_permission_migration(framework):
+    migrations = Migrations(framework.registry, framework.engine)
+    legacy_revision = "obox_auth_0001"
+    legacy_permission = "obox.superuser"
+    await migrations.downgrade("auth", legacy_revision)
+    async with framework.sessions.begin() as session:
+        role = Role(name="Legacy")
+        session.add(role)
+        await session.flush()
+        await session.execute(insert(user_roles).values(user_id=2, role_id=role.id))
+        await session.execute(
+            insert(role_permissions).values(
+                role_id=role.id,
+                permission=legacy_permission,
+            )
+        )
+    await migrations.upgrade("auth", "head")
+    async with framework.sessions() as session:
+        assert await session.scalar(select(role_permissions.c.permission)) == SUPERUSER_PERMISSION
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=framework),
+        base_url="http://test",
+    ) as reader:
+        await login(reader, "reader")
+        assert (await reader.get("/v0/openapi.json")).status_code == 403
+        assert (await reader.get("/_obox/admin")).status_code == 403
+
+    await migrations.downgrade("auth", legacy_revision)
+    async with framework.sessions() as session:
+        assert await session.scalar(select(role_permissions.c.permission)) == legacy_permission
+    await migrations.upgrade("auth", "head")

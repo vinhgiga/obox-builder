@@ -7,8 +7,9 @@ from pwdlib import PasswordHash
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from obox.core.context import UserIdentity, invoke
+from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
+from obox.core.principal import Principal
 
 from .models import LoginSession, Role, User, role_permissions, user_roles
 
@@ -19,17 +20,15 @@ def token_hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-async def read_session(
-    session: AsyncSession, token: str | None
-) -> tuple[UserIdentity | None, frozenset[str], str]:
+async def read_session(session: AsyncSession, token: str | None) -> tuple[Principal | None, str]:
     if not token or len(token) > 128:
-        return None, frozenset(), ""
+        return None, ""
     login = await session.get(LoginSession, token_hash(token))
     if login is None or login.expires <= time.time():
-        return None, frozenset(), ""
+        return None, ""
     user = await session.get(User, login.user_id) if login.user_id is not None else None
     if user is None or not user.active:
-        return None, frozenset(), login.csrf_token
+        return None, login.csrf_token
     grants: frozenset[str] = frozenset()
     if not user.superuser:
         grants = frozenset(
@@ -44,8 +43,7 @@ async def read_session(
                 )
             ).all()
         )
-    identity = UserIdentity(user.id, user.username, user.superuser)
-    return identity, grants, login.csrf_token
+    return Principal(user.id, user.username, user.superuser, grants), login.csrf_token
 
 
 def issue_session(session: AsyncSession, ttl: int, user: User | None) -> tuple[str, str]:

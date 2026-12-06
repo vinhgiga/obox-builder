@@ -9,7 +9,7 @@ from fastapi.encoders import jsonable_encoder
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Route
-from obox.core.context import invoke
+from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
 from obox.db.types import field_name
 from obox.query.fields import Fields

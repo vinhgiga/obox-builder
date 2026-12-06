@@ -16,8 +16,9 @@ from obox.auth import (
 )
 from obox.auth.models import LoginSession, Role, User, role_permissions, user_roles
 from obox.conf import Settings
-from obox.core.context import invoke
+from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, not_found
+from obox.core.principal import SUPERUSER_PERMISSION
 from obox.query.state import Json, is_object
 from obox.web.context import Context
 from obox.web.http import body, navigate
@@ -27,8 +28,8 @@ COOKIE = "obox_session"
 
 
 async def request_context(request: Request, session: AsyncSession) -> Context:
-    identity, permissions, csrf = await read_session(session, request.cookies.get(COOKIE))
-    return Context(request, session, identity, permissions, csrf)
+    principal, csrf = await read_session(session, request.cookies.get(COOKIE))
+    return Context(request, session, principal, csrf_token=csrf)
 
 
 async def new_session(
@@ -103,7 +104,7 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
 
 async def administration(ctx: Context, renderer: Renderer) -> Response:
     session = ctx.session
-    registry = renderer.registry
+    permissions = renderer.registry.permissions - {SUPERUSER_PERMISSION}
     if ctx.request.method == "POST":
         form = await ctx.request.form()
         csrf_check(ctx.csrf_token, str(form.get("_csrf", "")))
@@ -160,7 +161,7 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
                         422, "INVALID_INPUT", "Enter a role name of 1-150 characters"
                     )
                 grants = {str(value) for value in form.getlist("permissions")}
-                if grants - registry.permissions:
+                if grants - permissions:
                     raise RequestError(422, "INVALID_INPUT", "Unknown permission")
                 role = Role(name=name) if action == "role-create" else await lookup(Role, "role")
                 role.name = name
@@ -188,7 +189,7 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
         "Administration",
         users=users,
         roles=roles,
-        permissions=sorted(registry.permissions),
+        permissions=sorted(permissions),
         grants=grants,
         memberships=memberships,
     )

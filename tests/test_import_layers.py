@@ -53,7 +53,7 @@ def test_core_imports_in_isolation() -> None:
 import sys
 
 before = set(sys.modules)
-import obox.core.context
+import obox.core.principal
 
 imports = set(sys.modules) - before
 unexpected = {

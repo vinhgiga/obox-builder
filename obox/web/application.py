@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 
-from obox.apps.registry import SUPERUSER, InstalledApp, Registry, Route
+from obox.apps.registry import InstalledApp, Registry, Route
 from obox.auth import csrf_check
 from obox.conf import Settings, settings
 from obox.core.errors import RequestError, forbidden, not_found, unauthorized
@@ -123,10 +123,7 @@ class Obox(FastAPI):
                     if not route.public:
                         if ctx.user is None:
                             raise unauthorized()
-                        if not (
-                            ctx.user.superuser
-                            or (route.permission != SUPERUSER and ctx.allows(route.permission))
-                        ):
+                        if not ctx.allows(route.permission):
                             raise forbidden()
                     response = await self.dispatch(route, ctx)
                     await session.commit()

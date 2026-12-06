@@ -254,7 +254,8 @@ Notes:
 - `views` and `apis` declare distinct routes. REST uses GET for list and read, POST for create and query, PATCH for update, and DELETE for delete. HTML grids use their own fragment route.
 - HTML and REST share session cookies and flat role grants. Mutating requests require a session-bound CSRF token. REST clients bootstrap a token with `GET /v0/auth/csrf` and submit it via `X-CSRF-Token`.
 - `public_views` and `public_apis` explicitly enable anonymous actions on their respective surfaces. Only list, read, query and create are eligible. Public actions require explicit read and applicable input schemas.
-- Enable `admin_enabled` to expose the superuser-only admin at `/_obox/admin`. It manages regular users, roles, route permission grants and memberships.
+- All named permissions use three identifier segments in the form `app.resource.action`.
+- Enable `admin_enabled` to expose the admin at `/_obox/admin`. The admin and OpenAPI use the reserved `admin.auth.superuser` permission. Superuser status grants this permission. The admin manages regular users, roles, route permission grants and memberships.
 
 ## 8. Architecture
 

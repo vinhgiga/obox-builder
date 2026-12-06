@@ -2,7 +2,7 @@ from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from obox.core.context import UserIdentity
+from obox.core.principal import Principal
 
 
 class ResourceContext(Protocol):
@@ -10,7 +10,7 @@ class ResourceContext(Protocol):
     def session(self) -> AsyncSession: ...
 
     @property
-    def user(self) -> UserIdentity | None: ...
+    def user(self) -> Principal | None: ...
 
     @property
     def permissions(self) -> frozenset[str]: ...

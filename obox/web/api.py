@@ -9,7 +9,7 @@ from pydantic.alias_generators import to_camel
 from starlette.responses import JSONResponse
 
 from obox.apps.registry import Route
-from obox.core.context import invoke
+from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
 from obox.query.state import QueryState, parse_query
 from obox.resource.service import Records

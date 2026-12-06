@@ -9,7 +9,7 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy import Column, inspect
 from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
 
-from obox.core.context import invoke
+from obox.core.callbacks import invoke
 from obox.db import Base
 from obox.db.types import field_name
 from obox.resource import ModelResource

@@ -13,6 +13,7 @@ from obox.apps.config import AppConfig
 from obox.conf import Settings
 from obox.core.errors import forbidden
 from obox.core.names import snake_case
+from obox.core.principal import SUPERUSER_PERMISSION, valid_permission
 from obox.db import Base
 from obox.db.types import FieldName, field_name, model_argument
 from obox.resource import ModelResource
@@ -20,7 +21,6 @@ from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
 from obox.views import Action, FormView, GridView, ModelView, Slot
 
-SUPERUSER = "obox.superuser"
 ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete"})
 PUBLIC = ACTIONS - {"update", "delete"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
@@ -158,12 +158,12 @@ class Registry:
             ("GET", "/v0/auth/csrf", "api", "csrf", "", True),
             ("POST", "/v0/auth/login", "api", "login", "", True),
             ("POST", "/v0/auth/logout", "api", "logout", "", True),
-            ("GET", "/v0/openapi.json", "api", "openapi", SUPERUSER, False),
+            ("GET", "/v0/openapi.json", "api", "openapi", SUPERUSER_PERMISSION, False),
         ):
             self.add_route(Route(method, path, surface, action, permission, public))
         if self.settings.admin_enabled:
             for method in ("GET", "POST"):
-                self.add_route(Route(method, "/_obox/admin", "html", "admin", SUPERUSER))
+                self.add_route(Route(method, "/_obox/admin", "html", "admin", SUPERUSER_PERMISSION))
 
     def add_route(self, route: Route) -> None:
         shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))
@@ -171,6 +171,12 @@ class Registry:
             raise ValueError(f"Duplicate route {route.method} {route.path}")
         if not route.permission and not route.public:
             raise ValueError(f"Route {route.path} requires a permission or explicit public access")
+        if route.permission and not valid_permission(route.permission):
+            raise ValueError(
+                f"Invalid permission {route.permission!r}: expected app.resource.action"
+            )
+        if route.page is not None and route.permission == SUPERUSER_PERMISSION:
+            raise ValueError(f"Permission {route.permission!r} is reserved for the framework")
         self._route_shapes.add(shape)
         self.routes.append(route)
 

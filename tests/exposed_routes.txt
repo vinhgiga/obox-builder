@@ -1,6 +1,6 @@
 GET    / html home public
-GET    /_obox/admin html admin obox.superuser
-POST   /_obox/admin html admin obox.superuser
+GET    /_obox/admin html admin admin.auth.superuser
+POST   /_obox/admin html admin admin.auth.superuser
 GET    /_obox/assets/{asset:path} html asset public
 GET    /_obox/auth/login html login public
 POST   /_obox/auth/login html login public
@@ -27,7 +27,7 @@ POST   /polls/question:query html list polls.question.list
 GET    /v0/auth/csrf api csrf public
 POST   /v0/auth/login api login public
 POST   /v0/auth/logout api logout public
-GET    /v0/openapi.json api openapi obox.superuser
+GET    /v0/openapi.json api openapi admin.auth.superuser
 GET    /v0/polls/choice api list polls.choice.list
 POST   /v0/polls/choice api create polls.choice.create
 DELETE /v0/polls/choice/{item_id} api delete polls.choice.delete
