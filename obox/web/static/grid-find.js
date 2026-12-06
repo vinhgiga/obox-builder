@@ -83,7 +83,9 @@ async function scanView(grid, page, signal) {
     const groups = [...fragment.querySelectorAll("[data-group-rows]")];
     for (let start = 0; start < groups.length; start += 4) {
       const results = await Promise.all(groups.slice(start, start + 4).map((group) => scanRows(
-        grid, { q: group.dataset.groupRows, group_path: group.dataset.groupPath }, signal, values,
+        grid, {
+          q: group.dataset.groupRows, group_path: group.dataset.groupPath, row_offset: group.dataset.rowOffset,
+        }, signal, values,
       )));
       for (const result of results) rows.push(...result);
     }

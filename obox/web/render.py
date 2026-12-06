@@ -4,7 +4,7 @@ from typing import Any
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, select_autoescape
 from starlette.responses import HTMLResponse
 
-from obox.apps.registry import Registry
+from obox.apps.registry import Registry, Route
 from obox.core.principal import SUPERUSER_PERMISSION
 from obox.web.context import Context
 
@@ -50,10 +50,39 @@ class Renderer:
         return await self.environment.get_template(template).render_async(**values)
 
     async def page(
-        self, ctx: Context, template: str, title: str, *, status: int = 200, **values: Any
+        self,
+        ctx: Context,
+        template: str,
+        title: str,
+        *,
+        route: Route | None = None,
+        status: int = 200,
+        **values: Any,
     ) -> HTMLResponse:
         request = ctx.request
         csrf = values.pop("csrf", ctx.csrf_token)
+        grids = self.grids(ctx)
+        page = route.page if route else None
+        app = page.app if page else (grids[0].page.app if grids and grids[0].page else None)
+        is_grid = bool(route and route.action == "list" and status == 200)
+        if is_grid and route is not None:
+            values["view_name"] = view_label(route)
+            values["views"] = {
+                ctx.url(item.path): view_label(item) for item in grids if item.page is page
+            }
+        resources: dict[tuple[str, str], Route] = {}
+        for item in grids:
+            assert item.page is not None
+            key = (item.page.app.label, item.page.name)
+            if key not in resources or not item.grid:
+                resources[key] = item
+        app_links: dict[str, str] = {}
+        tabs: list[tuple[str, str, bool]] = []
+        for (app_label, resource), item in resources.items():
+            url = ctx.url(item.path)
+            app_links.setdefault(label(app_label), url)
+            if app and app_label == app.label:
+                tabs.append((url, label(resource), page is item.page))
         content = await self.fragment(template, ctx=ctx, csrf=csrf, **values)
         is_fragment = request.headers.get("HX-Request") == "true" and (
             request.headers.get("HX-History-Restore-Request") != "true"
@@ -67,6 +96,11 @@ class Renderer:
             imports={name: ctx.url(url) for name, url in self.imports.items()},
             styles=[ctx.url(url) for url in self.styles],
             links=self.links(ctx),
+            app_name=label(app.label) if app else "",
+            app_links=app_links,
+            resource_tabs=tabs,
+            is_grid=is_grid,
+            admin=self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION),
         )
         return HTMLResponse(
             html,
@@ -81,15 +115,26 @@ class Renderer:
         links: dict[str, str] = {}
         if self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION):
             links[ctx.url("/_obox/admin")] = "Administration"
-        for route in self.registry.routes:
-            if (
-                route.page is not None
-                and route.method == "GET"
-                and route.surface == "html"
-                and route.action == "list"
-                and (route.public or ctx.allows(route.permission))
-            ):
-                links[ctx.url(route.path)] = (
-                    (route.grid or route.page.name).replace("_", " ").title()
-                )
+        for route in self.grids(ctx):
+            assert route.page is not None
+            links[ctx.url(route.path)] = label(route.grid or route.page.name)
         return links
+
+    def grids(self, ctx: Context) -> list[Route]:
+        return [
+            route
+            for route in self.registry.routes
+            if route.page is not None
+            and route.method == "GET"
+            and route.surface == "html"
+            and route.action == "list"
+            and (route.public or ctx.allows(route.permission))
+        ]
+
+
+def label(name: str) -> str:
+    return name.replace("_", " ").replace("-", " ").title()
+
+
+def view_label(route: Route) -> str:
+    return label(route.grid) if route.grid else "Grid view"

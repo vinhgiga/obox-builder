@@ -1,9 +1,10 @@
 import os
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
-from obox import Obox
+from obox import GridView, Obox
 from obox.auth import create_user
 from obox.conf import Settings
 from obox.db import Base
@@ -12,6 +13,7 @@ from sqlalchemy import insert
 
 from tests.conftest import serve
 from tests.fixture_app.models import Article, Author
+from tests.fixture_app.views import ArticleView
 from tests.test_foundation import PASSWORD
 
 pytestmark = pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER=1")
@@ -20,14 +22,19 @@ pytestmark = pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_
 async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
     from playwright.async_api import async_playwright, expect
 
-    app = Obox(
-        Settings(
-            apps=["tests.fixture_app"],
-            database_url=f"sqlite+aiosqlite:///{tmp_path}/browser.sqlite3",
-            secure_cookies=False,
-            _env_file=None,
+    class RecentArticles(GridView[Article]):
+        name = "recent-articles"
+        fields = ["title"]
+
+    with patch.object(ArticleView, "views", [*ArticleView.views, RecentArticles]):
+        app = Obox(
+            Settings(
+                apps=["tests.fixture_app"],
+                database_url=f"sqlite+aiosqlite:///{tmp_path}/browser.sqlite3",
+                secure_cookies=False,
+                _env_file=None,
+            )
         )
-    )
     await Migrations(app.registry, app.engine).upgrade("auth", "head")
     async with app.engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
@@ -63,6 +70,50 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await page.get_by_role("button", name="Sign in", exact=True).click()
         await page.get_by_role("link", name="Article", exact=True).click()
         await expect(page.get_by_role("row")).to_have_count(101)
+        tabs = page.get_by_role("navigation", name="Resources")
+        views = page.get_by_role("navigation", name="Views")
+        footer = page.get_by_role("group", name="Grid summary")
+        record_count = footer.locator("[data-record-count]")
+        first_field = page.locator(".grid-head [data-column]").first
+        row_numbers = page.get_by_role("rowheader")
+        await expect(page.locator(".app-name")).to_have_text("Fixture App")
+        account = page.locator(".app-account summary")
+        await expect(account).to_contain_text("admin")
+        sign_out = page.get_by_role("button", name="Sign out")
+        await account.locator(".app-avatar").click()
+        await expect(sign_out).to_be_visible()
+        await page.get_by_role("heading", name="Grid view").click()
+        await expect(sign_out).to_be_hidden()
+        await account.click()
+        await expect(sign_out).to_be_visible()
+        await sign_out.press("Escape")
+        await expect(sign_out).to_be_hidden()
+        await expect(account).to_be_focused()
+        await expect(tabs.get_by_role("link")).to_have_count(2)
+        await page.get_by_role("searchbox", name="Find a view").fill("recent")
+        await expect(views.get_by_role("link", name="Grid view")).to_be_hidden()
+        await views.get_by_role("link", name="Recent Articles").click()
+        await expect(page.get_by_role("heading", name="Recent Articles")).to_be_visible()
+        await expect(tabs.get_by_role("link", name="Article")).to_have_attribute(
+            "aria-current", "page"
+        )
+        await expect(record_count).to_have_text("150 records")
+        toggle = page.get_by_role("button", name="Toggle views")
+        await toggle.click()
+        await expect(views).to_be_hidden()
+        await tabs.get_by_role("link", name="Article").click()
+        await expect(page.get_by_role("heading", name="Grid view")).to_be_visible()
+        await expect(toggle).to_have_attribute("aria-expanded", "false")
+        await toggle.click()
+        await expect(views).to_be_visible()
+        await expect(record_count).to_have_text("150 records")
+        await expect(footer.locator('[data-column="score"]')).to_have_text("Sum 11175")
+        await expect(row_numbers.first).to_have_text("1")
+        await expect(row_numbers.last).to_have_text("100")
+        await expect(page.locator('[data-grid-row] [data-column="score"]').first).to_have_css(
+            "text-align", "end"
+        )
+        await expect(footer).to_be_in_viewport()
         find = page.locator('summary[aria-label="Search"]')
         search = page.get_by_role("searchbox", name="Find in grid")
         find_count = page.locator("[data-find-count]")
@@ -74,6 +125,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await search.fill("article 002")
         await expect(find_count).to_have_text("1/1")
         await expect(active_match).to_have_text("Article 002")
+        await expect(active_match.locator("..").get_by_role("rowheader")).to_have_text("148")
         await expect(page.get_by_role("row")).to_have_count(51)
         await search.fill("việt")
         await expect(active_match).to_contain_text("Article 003")
@@ -91,6 +143,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
             "(element) => element.scrollTop = element.scrollHeight"
         )
         await expect(page.get_by_role("row")).to_have_count(151)
+        await expect(row_numbers.last).to_have_text("150")
         await page.get_by_role("cell", name="Article 149", exact=True).evaluate(
             """cell => {
                 const span = document.createElement("span");
@@ -124,12 +177,24 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await expect(page.get_by_role("checkbox", name="Title")).to_be_hidden()
         await page.get_by_role("checkbox", name="Score").uncheck()
         await expect(page.get_by_role("columnheader", name="Score")).to_be_hidden()
+        await expect(footer.locator('[data-column="score"]')).to_be_hidden()
         await field_search.clear()
         await page.get_by_role("button", name="Show all", exact=True).click()
         await page.get_by_role("button", name="Reorder Score").drag_to(
             page.locator(".grid-field").filter(has_text="Title"), target_position={"x": 20, "y": 3}
         )
-        await expect(page.get_by_role("columnheader").first).to_have_text("Score")
+        await expect(first_field).to_have_text("Score")
+        await expect(footer.locator("[data-column]").first).to_have_text("Sum 11175")
+        assert await page.locator("#grid-scroll").evaluate(
+            """grid => {
+                grid.scrollLeft = 35;
+                const header = grid.querySelector('.grid-head [data-column="score"]');
+                const summary = grid.querySelector('.grid-footer [data-column="score"]');
+                return grid.scrollLeft > 0 && header.getBoundingClientRect().x ===
+                    summary.getBoundingClientRect().x;
+            }"""
+        )
+        await page.locator("#grid-scroll").evaluate("(grid) => grid.scrollLeft = 0")
         await field_search.press("Escape")
 
         await page.locator('summary[aria-label="Filter"]').click()
@@ -209,6 +274,9 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await expect(page.locator(".data-grid > .grid-group")).to_have_count(3)
         await page.get_by_role("button", name="Expand all").click()
         await expect(page.get_by_role("row")).to_have_count(4)
+        await expect(row_numbers).to_have_text(["1", "2", "3"])
+        await expect(record_count).to_have_text("3 records")
+        await expect(footer.locator('[data-column="score"]')).to_have_text("Sum 364")
         await page.get_by_role("button", name="Collapse all").click()
         await expect(page.get_by_role("row")).to_have_count(1)
 
@@ -218,7 +286,8 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await expect(active_match).to_have_text("Article 123")
         await expect(page.locator(".data-grid > .grid-group")).to_have_count(3)
         await expect(page.get_by_role("row")).to_have_count(2)
-        await expect(page.get_by_role("columnheader").first).to_have_text("Score")
+        await expect(first_field).to_have_text("Score")
+        await expect(row_numbers).to_have_text(["3"])
         await search.press("Escape")
         await page.get_by_role("link", name="View", exact=True).click()
         await expect(page.get_by_role("definition").filter(has_text="Article 123")).to_be_visible()

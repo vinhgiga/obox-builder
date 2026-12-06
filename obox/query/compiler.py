@@ -411,11 +411,12 @@ class Compiler:
         sorts.extend(
             Sort(expr, "asc") for name, expr in dimensions.items() if name not in sorted_dims
         )
-        stmt = (
-            stmt.order_by(*(rule.sql() for rule in sorts))
-            .offset(query.skip)
-            .limit(query.take + int(extra_row))
-        )
+        ordering = [rule.sql() for rule in sorts]
+        if extra_row and dimensions:
+            # Count records in earlier groups before applying the group page offset.
+            offset = func.sum(func.count()).over(order_by=ordering, rows=(None, -1))
+            stmt = stmt.add_columns(func.coalesce(offset, 0))
+        stmt = stmt.order_by(*ordering).offset(query.skip).limit(query.take + int(extra_row))
         return stmt, list(outputs)
 
     async def listing(

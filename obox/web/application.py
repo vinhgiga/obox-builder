@@ -141,7 +141,12 @@ class Obox:
             return navigate(request, f"{router_prefix(request)}/_obox/auth/login")
         if ctx is not None:
             return await self.renderer.page(
-                ctx, "obox/error.html", "Request failed", error=str(error), status=error.status
+                ctx,
+                "obox/error.html",
+                "Request failed",
+                route=route,
+                error=str(error),
+                status=error.status,
             )
         html = await self.renderer.fragment("obox/error.html", error=str(error))
         return HTMLResponse(html, status_code=error.status)
@@ -187,6 +192,7 @@ class Obox:
                 ctx,
                 "obox/detail.html",
                 route.page.name.replace("_", " ").title(),
+                route=route,
                 record=data,
                 inlines=inlines,
                 display_value=display_value,

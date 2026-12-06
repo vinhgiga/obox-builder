@@ -247,14 +247,18 @@ class Records:
             kind = kind_of(expr)
             value = value_as(value, kind, path)
             criteria.append(predicate(expr, kind, {"equals": value}, path, dialect))
-        meta = {"skip": state.skip, "take": state.take}
+        meta: Json = {"skip": state.skip, "take": state.take}
         if state.by is not None:
             stmt, keys = await compiler.group(state, criteria, extra_row=grid)
             data: list[Json] = []
             rows = (await self.ctx.session.execute(stmt)).all()
-            for row in rows[: state.take]:
+            page_rows = rows[: state.take]
+            has_offsets = grid and bool(state.by)
+            if has_offsets:
+                meta["row_offsets"] = [int(row[-1]) for row in page_rows]
+            for row in page_rows:
                 group: Json = {}
-                for key, value in zip(keys, row, strict=True):
+                for key, value in zip(keys, row[:-1] if has_offsets else row, strict=True):
                     if key.startswith("_") and "." in key:
                         operator, attr = key.split(".", 1)
                         group.setdefault(operator, {})[attr] = value

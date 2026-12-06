@@ -13,7 +13,7 @@ from obox.apps.registry import Route
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
 from obox.db.types import field_name
-from obox.query.compiler import kind_of
+from obox.query.compiler import NUMERIC, kind_of
 from obox.query.fields import Fields
 from obox.query.operators import ORDERED_TYPES
 from obox.query.state import Json, invalid, is_array, is_object, parse_query
@@ -35,6 +35,7 @@ class Group:
     query: str = ""
     path: str = ""
     count: int | None = None
+    row_offset: int = 0
 
 
 def links(
@@ -54,13 +55,17 @@ def field_label(resource: Resource, name: str) -> str:
     return resource.config.labels.get(name, name.replace("_", " ").title())
 
 
-def field_option(resource: Resource, name: str, key: str) -> Json:
+def field_kind(resource: Resource, name: str) -> Any:
     column = resource.columns.get(name)
-    kind = (
+    return (
         column.python_type
         if column
         else (kind_of(resource.computed[name]) if name in resource.computed else None)
     )
+
+
+def field_option(resource: Resource, name: str, key: str) -> Json:
+    kind = field_kind(resource, name)
     return {
         "name": key,
         "label": field_label(resource, name),
@@ -129,10 +134,14 @@ def dump(data: object) -> str:
 
 
 def group_tree(
-    rows: list[Json], dimensions: list[str], labels: dict[str, str], query: str
+    rows: list[Json],
+    offsets: list[int],
+    dimensions: list[str],
+    labels: dict[str, str],
+    query: str,
 ) -> list[Group]:
     root: dict[str, Group] = {}
-    for row in rows:
+    for row, row_offset in zip(rows, offsets, strict=True):
         scope = root
         path: Json = {}
         node: Group | None = None
@@ -144,6 +153,7 @@ def group_tree(
         if node is None:
             continue
         node.count = row.get("_count", {}).get("_all")
+        node.row_offset = row_offset
         node.metrics = [
             (f"{name[1:]} · {key}", metric)
             for name, values in row.items()
@@ -185,11 +195,13 @@ async def grid_route(
                 ),
                 "pin": "left" if name in left else "right" if name in right else "",
                 "template": spec.cell if spec is not None else "",
+                "numeric": field_kind(resource, name) in NUMERIC,
             }
         )
     partial = ""
     overrides: Json = {}
     group_path: Json = {}
+    row_offset = 0
     row_sort = [
         {
             resource.public_name(field_name(name).removeprefix("-")): "desc"
@@ -217,13 +229,10 @@ async def grid_route(
             if len(override_value) > 2000:
                 raise invalid("Invalid summary controls", "$")
             metrics: object = json.loads(override_value)
-            if not is_object(metrics) or metrics.keys() - {
-                "_max",
-                "_min",
-                "_avg",
-                "_sum",
-                "_count",
-            }:
+            if not is_object(metrics) or any(
+                name not in {"_max", "_min", "_avg", "_sum", "_count"} or not is_object(targets)
+                for name, targets in metrics.items()
+            ):
                 raise invalid("Invalid summary controls", "$")
             overrides = metrics
             if "row_sort" in form:
@@ -239,6 +248,10 @@ async def grid_route(
                 if not is_object(path) or not 1 <= len(path) <= 3:
                     raise invalid("Invalid group path", "group_path")
                 group_path = path
+                offset = str(form.get("row_offset", "0"))
+                if not offset.isascii() or not offset.isdecimal() or len(offset) > 19:
+                    raise invalid("Invalid row offset", "row_offset")
+                row_offset = int(offset)
         except (ValueError, RecursionError) as error:
             raise invalid("Malformed JSON body", "$") from error
 
@@ -287,17 +300,23 @@ async def grid_route(
                     )
             row["_id"] = getattr(item, resource.pk.name)
     totals: Json = {}
+    record_count = 0
     rows_only = partial in {"rows", "group-window"}
-    if summary and not rows_only:
+    if not rows_only:
         total_state = parse_query(
             {
                 "by": [],
                 **summary,
+                "_count": {**summary.get("_count", {}), "_all": True},
                 **{key: raw[key] for key in ("where", "search") if key in raw},
             }
         )
         total_result, _, _ = await records.query(total_state, grid=True)
-        totals = total_result["data"][0] if total_result["data"] else {}
+        if total_result["data"]:
+            totals = total_result["data"][0]
+            record_count = totals["_count"].pop("_all")
+            if not totals["_count"]:
+                del totals["_count"]
     groups = (
         field_options(records.fields, resource, "group")
         if query.by or route.method == "GET"
@@ -317,9 +336,13 @@ async def grid_route(
         "actions": html_links,
         "display_value": display_value,
         "totals": totals,
+        "record_count": record_count,
+        "row_offset": row_offset,
+        "row_start": row_offset + query.skip,
         "ctx": ctx,
         "group_nodes": group_tree(
             rows,
+            result["meta"]["row_offsets"],
             [key if isinstance(key, str) else key["field"] for key in query.by],
             {option["name"]: option["label"] for option in groups},
             dump(group_query) if all(isinstance(key, str) for key in query.by) else "",
@@ -340,6 +363,7 @@ async def grid_route(
         ctx,
         grid.template,
         (route.grid or page.name).replace("_", " ").title(),
+        route=route,
         **{key: value for key, value in args.items() if key != "ctx"},
         filters=field_options(records.fields, resource, "filter"),
         search=field_options(records.fields, resource, "search"),

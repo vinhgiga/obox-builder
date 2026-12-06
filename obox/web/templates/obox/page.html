@@ -1,27 +1,47 @@
 <title>{{ title }} · Obox</title>
-<div id="shell" class="page">
-  <header class="navbar d-print-none">
-    <div class="container-xl gap-3 flex-wrap">
-      <a class="navbar-brand" href="{{ ctx.url('/_obox') }}"><i class="ti ti-box text-primary" aria-hidden="true"></i> Obox</a>
-      <nav class="nav flex-wrap me-auto" aria-label="Main navigation">
-        {% for url, label in links.items() %}
-          <a class="nav-link{% if ctx.request.url.path == url %} active{% endif %}"{% if ctx.request.url.path == url %} aria-current="page"{% endif %} href="{{ url }}">{{ label }}</a>
-        {% endfor %}
-      </nav>
+<div id="shell" class="page{% if is_grid %} app-grid-page{% endif %}">
+  <header class="app-header d-print-none">
+    <a class="app-brand" href="{{ ctx.url('/_obox') }}"><i class="ti ti-box" aria-hidden="true"></i> Obox</a>
+    {% if app_links|length > 1 %}
+      <details class="app-menu app-switch">
+        <summary>{{ app_name }}</summary>
+        <nav class="app-menu-panel" aria-label="Applications">
+          {% for name, url in app_links.items() %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
+        </nav>
+      </details>
+    {% elif app_name %}<span class="app-name">{{ app_name }}</span>{% endif %}
+    <div class="app-account">
       {% if ctx.user %}
-        <form method="post" action="{{ ctx.url('/_obox/auth/logout') }}">
-          <input type="hidden" name="_csrf" value="{{ csrf }}">
-          <button class="btn btn-outline-secondary" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> Sign out<span class="visually-hidden"> {{ ctx.user.username }}</span></button>
-        </form>
+        <details class="app-menu">
+          <summary><span class="app-avatar" aria-hidden="true">{{ ctx.user.username[:2]|upper }}</span>{{ ctx.user.username }}</summary>
+          <div class="app-menu-panel">
+            {% if admin %}<a href="{{ ctx.url('/_obox/admin') }}">Administration</a>{% endif %}
+            <form method="post" action="{{ ctx.url('/_obox/auth/logout') }}">
+              <input type="hidden" name="_csrf" value="{{ csrf }}">
+              <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
+            </form>
+          </div>
+        </details>
       {% else %}
-        <a class="btn btn-outline-primary" href="{{ ctx.url('/_obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> Sign in</a>
+        <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/_obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> Sign in</a>
       {% endif %}
     </div>
   </header>
-  <main id="main" class="page-wrapper">
-    <div class="page-header">
-      <div class="container-xl"><h1 class="page-title">{{ title }}</h1></div>
-    </div>
-    <div class="page-body"><div class="container-xl">{{ content|safe }}</div></div>
+  {% if resource_tabs %}
+    <nav class="app-tabs" aria-label="Resources">
+      {% for url, label, selected in resource_tabs %}
+        <a href="{{ url }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+  {% endif %}
+  <main id="main" class="page-wrapper{% if is_grid %} app-grid-main{% endif %}">
+    {% if is_grid %}
+      {{ content|safe }}
+    {% else %}
+      <div class="page-header">
+        <div class="container-xl"><h1 class="page-title">{{ title }}</h1></div>
+      </div>
+      <div class="page-body"><div class="container-xl">{{ content|safe }}</div></div>
+    {% endif %}
   </main>
 </div>

@@ -64,10 +64,14 @@
   {% endcall %}
 {% endmacro %}
 
-<div data-grid data-query="{{ initial }}" data-sort="{{ row_sort }}" data-path="{{ query_path }}">
+<div class="grid-workspace" data-grid data-query="{{ initial }}" data-sort="{{ row_sort }}" data-path="{{ query_path }}">
   <form data-grid-form class="grid-toolbar" hx-boost="false" hx-sync="this:replace" aria-label="Grid controls">
-    {% if actions.create %}<a class="btn btn-sm btn-primary grid-create" hx-boost="true" href="{{ actions.create }}">{{ grid_icon('plus') }} New record</a>{% endif %}
+    <div class="grid-view-title">
+      <button type="button" class="grid-tool grid-icon-button" data-views-toggle aria-label="Toggle views" aria-expanded="true" aria-controls="grid-views"><span class="grid-views-icon" aria-hidden="true"></span></button>
+      <h1>{{ view_name }}</h1>
+    </div>
     <div class="grid-tools">
+      {% if actions.create %}<a class="grid-tool grid-create" hx-boost="true" href="{{ actions.create }}">{{ grid_icon('plus') }} New record</a>{% endif %}
       {% call menu('fields', 'Hide fields', '', grid_icon('eye')) %}
         <input class="form-control form-control-sm" type="search" placeholder="Find a field…" aria-label="Find a field" data-field-search>
         <div class="grid-field-list">
@@ -149,12 +153,13 @@
       {% if sorts %}
         {{ order_menu('sort', sorts, 'Sort', 'Sort by', '<span aria-hidden="true">↕</span>'|safe) }}
       {% endif %}
-      {% if groups %}
+      {% set summary_fields = groups|selectattr('name', 'in', columns|map(attribute='name')|list)|list %}
+      {% if summary_fields %}
         {% call menu('summary', 'Summaries', 'Summarize a field', '<span aria-hidden="true">∑</span>'|safe) %}
           <label>Field
             <select class="form-select form-select-sm" data-metric-field>
               <option value="">Choose a field</option>
-              {% for field in groups %}<option value="{{ field.name }}" data-kind="{{ field.kind }}">{{ field.label }}</option>{% endfor %}
+              {% for field in summary_fields %}<option value="{{ field.name }}" data-kind="{{ field.kind }}">{{ field.label }}</option>{% endfor %}
             </select>
           </label>
           <label>Operation
@@ -178,6 +183,19 @@
       {% endif %}
     </div>
   </form>
-  <div class="alert alert-danger" data-grid-error role="alert" hidden></div>
-  <div id="grid-results">{% include "obox/results.html" %}</div>
+  <div class="grid-workspace-body">
+    <aside id="grid-views" class="grid-views">
+      <input class="form-control form-control-sm" type="search" data-view-search aria-label="Find a view" placeholder="Find a view…">
+      <nav aria-label="Views">
+        {% for url, name in views.items() %}
+          <a href="{{ url }}"{% if ctx.request.url.path == url %} aria-current="page"{% endif %}><span aria-hidden="true" class="grid-view-icon"></span>{{ name }}</a>
+        {% endfor %}
+      </nav>
+      <div class="grid-panel-empty" data-no-views hidden>No views found</div>
+    </aside>
+    <section class="grid-data" aria-label="{{ view_name }}">
+      <div class="alert alert-danger" data-grid-error role="alert" hidden></div>
+      <div id="grid-results">{% include "obox/results.html" %}</div>
+    </section>
+  </div>
 </div>

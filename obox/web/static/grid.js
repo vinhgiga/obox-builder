@@ -30,6 +30,7 @@ const pending = new WeakMap();
 const finders = new WeakMap();
 const findTimers = new WeakMap();
 const groupLoads = new WeakMap();
+let viewsOpen = true;
 const textOperators = ["contains", "startsWith", "endsWith"];
 const orderedOperators = ["lt", "lte", "gt", "gte"];
 const directionLabels = {
@@ -55,7 +56,7 @@ function syncColumns(grid) {
   const grouped = new Set(view ? JSON.parse(JSON.parse(view.dataset.view).q).by ?? [] : []);
   for (const row of grid.querySelectorAll(".grid-row")) {
     const cells = new Map([...row.children].map((cell) => [cell.dataset.column, cell]));
-    let next = row.firstElementChild;
+    let next = row.querySelector(":scope > .grid-index")?.nextElementSibling ?? row.firstElementChild;
     for (const name of order) {
       const cell = cells.get(name);
       if (!cell) continue;
@@ -173,6 +174,13 @@ function filterColumns(input) {
   menu.querySelector("[data-no-fields]").hidden = Boolean(matches);
 }
 
+function syncViews(grid) {
+  const toggle = grid.querySelector("[data-views-toggle]");
+  if (!toggle) return;
+  toggle.setAttribute("aria-expanded", String(viewsOpen));
+  grid.querySelector("#grid-views").hidden = !viewsOpen;
+}
+
 function addItem(grid, kind, list) {
   const item = grid.querySelector("[data-" + kind + "-template]").content.firstElementChild.cloneNode(true);
   list.append(item);
@@ -269,6 +277,7 @@ function configure(grid) {
     readOrder(form, kind);
   }
   syncColumns(grid);
+  syncViews(grid);
   if (grid.querySelector("[data-search]")) finders.set(grid, new GridFind(grid, syncColumns));
 }
 
@@ -407,7 +416,10 @@ function loadGroup(button) {
       const target = source.closest("[data-group-rows]");
       queue.active++;
       htmx.ajax("POST", grid.dataset.path, { source, target, swap: "innerHTML",
-        values: { q: target.dataset.groupRows, group_path: target.dataset.groupPath, partial: "rows" },
+        values: {
+          q: target.dataset.groupRows, group_path: target.dataset.groupPath,
+          row_offset: target.dataset.rowOffset, partial: "rows",
+        },
       }).catch(() => {}).finally(() => {
         queue.active--;
         source.removeAttribute("data-loading-group");
@@ -454,14 +466,17 @@ document.addEventListener("toggle", (event) => {
 }, true);
 
 document.addEventListener("click", (event) => {
-  for (const menu of document.querySelectorAll("[data-menu]:not([data-menu=search])[open]")) {
+  for (const menu of document.querySelectorAll(".app-menu[open], [data-menu]:not([data-menu=search])[open]")) {
     if (!menu.contains(event.target)) menu.open = false;
   }
   const button = event.target.closest("button");
   const grid = button?.closest("[data-grid]");
   if (!grid) return;
   const kind = button.dataset.add;
-  if (button.hasAttribute("data-order-add")) {
+  if (button.hasAttribute("data-views-toggle")) {
+    viewsOpen = !viewsOpen;
+    syncViews(grid);
+  } else if (button.hasAttribute("data-order-add")) {
     togglePicker(button.closest("[data-menu]"), button.getAttribute("aria-expanded") === "false");
   } else if (button.hasAttribute("data-order-choice")) {
     const menu = button.closest("[data-menu]");
@@ -516,7 +531,7 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  const menu = event.target.closest("[data-menu][open]");
+  const menu = event.target.closest(".app-menu[open], [data-menu][open]");
   if (menu && event.key === "Escape") {
     event.preventDefault();
     if (menu.querySelector("[data-order-picker]:not([hidden])")) {
@@ -540,7 +555,13 @@ document.addEventListener("input", (event) => {
   if (event.isComposing) return;
   const input = event.target;
   const grid = input.closest("[data-grid]");
-  if (input.matches("[data-field-search]")) filterColumns(input);
+  if (input.matches("[data-view-search]")) {
+    const term = input.value.trim().toLowerCase();
+    for (const link of grid.querySelectorAll("#grid-views nav a")) {
+      link.hidden = !link.textContent.trim().toLowerCase().includes(term);
+    }
+    grid.querySelector("[data-no-views]").hidden = Boolean(grid.querySelector("#grid-views nav a:not([hidden])"));
+  } else if (input.matches("[data-field-search]")) filterColumns(input);
   else if (input.matches("[data-order-search]")) updatePicker(input.closest("[data-menu]"));
   else if (input.matches("[data-value]")) refresh(grid, 250);
   else if (input.matches("[data-search]")) {

@@ -11,7 +11,7 @@
       {% if node.children %}
         {{ branch(node.children.values()) }}
       {% elif node.query %}
-        <div role="rowgroup" data-group-rows="{{ node.query }}" data-group-path="{{ node.path }}">
+        <div role="rowgroup" data-group-rows="{{ node.query }}" data-group-path="{{ node.path }}" data-row-offset="{{ node.row_offset }}">
           <button class="grid-tool grid-next" type="button" data-load-group>Load records</button>
         </div>
       {% endif %}
@@ -20,30 +20,40 @@
 {% endmacro %}
 <div id="grid-scroll" class="grid-scroll" tabindex="0" aria-label="Records"
      data-view='{{ {"q": view_query, "row_sort": row_sort, "totals": summary_controls}|tojson }}'>
-  <div role="table" class="data-grid">
-    <div role="row" class="grid-head grid-row">
-      {% for column in columns %}<div role="columnheader" data-column="{{ column.name }}" class="pin-{{ column.pin }}">{{ column.label }}</div>{% endfor %}
-      {% if actions.read or actions.get("update") or actions.delete %}<div role="columnheader">Record</div>{% endif %}
-    </div>
-    {% if previous_query %}
-      <button class="grid-tool grid-next" type="button" hx-post="{{ query_path }}" hx-target="#grid-results" hx-swap="innerHTML"
-              hx-vals='{{ {"q": previous_query, "row_sort": row_sort, "totals": summary_controls}|tojson }}'>{{ 'Previous groups' if grouped else 'Previous records' }}</button>
-    {% endif %}
-    {% if grouped and group_nodes %}
-      {{ branch(group_nodes) }}
-      {% if next_query %}
-        <button class="grid-tool grid-next" type="button" data-next-groups hx-post="{{ query_path }}" hx-target="#grid-results" hx-swap="innerHTML"
-                hx-vals='{{ {"q": next_query, "row_sort": row_sort, "totals": summary_controls}|tojson }}'>Next groups</button>
+  <div class="grid-sheet">
+    <div role="table" class="data-grid">
+      <div role="row" class="grid-head grid-row">
+        <div role="columnheader" class="grid-index" aria-label="Row number">#</div>
+        {% for column in columns %}<div role="columnheader" data-column="{{ column.name }}" class="pin-{{ column.pin }}">{{ column.label }}</div>{% endfor %}
+        {% if actions.read or actions.get("update") or actions.delete %}<div role="columnheader">Record</div>{% endif %}
+      </div>
+      {% if previous_query %}
+        <button class="grid-tool grid-next" type="button" hx-post="{{ query_path }}" hx-target="#grid-results" hx-swap="innerHTML"
+                hx-vals='{{ {"q": previous_query, "row_sort": row_sort, "totals": summary_controls}|tojson }}'>{{ 'Previous groups' if grouped else 'Previous records' }}</button>
       {% endif %}
-    {% elif grouped %}
-      <div class="grid-empty">{% for row in rows %}<output>{{ row }}</output>{% else %}No matching groups.{% endfor %}</div>
-    {% else %}
-      <div role="rowgroup">{% include "obox/rows.html" %}</div>
-    {% endif %}
+      {% if grouped and group_nodes %}
+        {{ branch(group_nodes) }}
+        {% if next_query %}
+          <button class="grid-tool grid-next" type="button" data-next-groups hx-post="{{ query_path }}" hx-target="#grid-results" hx-swap="innerHTML"
+                  hx-vals='{{ {"q": next_query, "row_sort": row_sort, "totals": summary_controls}|tojson }}'>Next groups</button>
+        {% endif %}
+      {% elif grouped %}
+        <div class="grid-empty">{% for row in rows %}<output>{{ row }}</output>{% else %}No matching groups.{% endfor %}</div>
+      {% else %}
+        <div role="rowgroup">{% include "obox/rows.html" %}</div>
+      {% endif %}
+    </div>
+    <div class="grid-footer grid-row" role="group" aria-label="Grid summary">
+      {% set count_label = "{:,}".format(record_count) ~ (" record" if record_count == 1 else " records") %}
+      <div class="grid-index grid-count" data-record-count title="{{ count_label }}">{{ count_label }}</div>
+      {% for column in columns %}
+        <div data-column="{{ column.name }}" class="grid-metric pin-{{ column.pin }}">
+          {% for metric, metrics in totals.items() if column.name in metrics %}
+            <span>{{ metric[1:]|capitalize }} <strong>{{ metrics[column.name] if metrics[column.name] is not none else '—' }}</strong></span>
+          {% endfor %}
+        </div>
+      {% endfor %}
+      {% if actions.read or actions.get("update") or actions.delete %}<div></div>{% endif %}
+    </div>
   </div>
 </div>
-{% if totals %}
-  <dl class="totals grid-totals">{% for metric, metrics in totals.items() %}{% for field, value in metrics.items() %}
-    <dt>{{ metric[1:]|capitalize }} {{ field }}</dt><dd>{{ value if value is not none else '—' }}</dd>
-  {% endfor %}{% endfor %}</dl>
-{% endif %}
