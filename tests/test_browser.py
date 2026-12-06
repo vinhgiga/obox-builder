@@ -40,7 +40,9 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
             insert(Article),
             [
                 {
-                    "title": f"Article {index:03}",
+                    "title": "Article 003 · Vie\u0323\u0302tTel / VIỆT"
+                    if index == 3
+                    else f"Article {index:03}",
                     "score": index,
                     "author_id": 2 if index == 149 else 1,
                     "created_at": datetime.fromisoformat("2026-01-01"),
@@ -65,32 +67,52 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         search = page.get_by_role("searchbox", name="Find in grid")
         find_count = page.locator("[data-find-count]")
         active_match = page.locator(".grid-find-current")
+        ranges = '[...CSS.highlights.get("obox-grid-find-text")]'
 
         await find.click()
         await expect(search).to_be_focused()
         await search.fill("article 002")
-        await expect(find_count).to_have_text("1 of 1")
+        await expect(find_count).to_have_text("1/1")
         await expect(active_match).to_have_text("Article 002")
         await expect(page.get_by_role("row")).to_have_count(51)
+        await search.fill("việt")
+        await expect(active_match).to_contain_text("Article 003")
+        await expect(find_count).to_have_text("1/1")
+        assert await page.evaluate(f'{ranges}.map(range => range.toString().normalize("NFC"))') == [
+            "Việt",
+            "VIỆT",
+        ]
         await search.press("Escape")
         await expect(active_match).to_have_count(0)
+        assert await page.evaluate(f"{ranges}.length") == 0
         await page.get_by_role("button", name="Previous records").click()
         await expect(page.get_by_role("row")).to_have_count(101)
         await page.locator("#grid-scroll").evaluate(
             "(element) => element.scrollTop = element.scrollHeight"
         )
         await expect(page.get_by_role("row")).to_have_count(151)
+        await page.get_by_role("cell", name="Article 149", exact=True).evaluate(
+            """cell => {
+                const span = document.createElement("span");
+                span.textContent = "ticle";
+                cell.replaceChildren("Ar", span, " 149");
+            }"""
+        )
         await find.click()
-        await search.fill("article 14")
-        await expect(find_count).to_have_text("1 of 10")
+        await search.fill("ticle 14")
+        await expect(find_count).to_have_text("1/10")
         await expect(page.locator(".grid-find-hit")).to_have_count(10)
+        assert await page.evaluate(f"{ranges}.map(range => range.toString())") == ["ticle 14"] * 10
+        assert await page.evaluate(
+            f"{ranges}.some(range => range.startContainer !== range.endContainer)"
+        )
         await page.get_by_role("button", name="Next match").click()
-        await expect(find_count).to_have_text("2 of 10")
+        await expect(find_count).to_have_text("2/10")
         await expect(active_match).to_have_text("Article 148")
         await page.get_by_role("button", name="Previous match").click()
         await expect(active_match).to_have_text("Article 149")
         await search.press("Shift+Enter")
-        await expect(find_count).to_have_text("10 of 10")
+        await expect(find_count).to_have_text("10/10")
         await expect(active_match).to_have_text("Article 140")
         await expect(page.get_by_role("row")).to_have_count(151)
         await page.get_by_role("button", name="Close find bar").click()
@@ -192,7 +214,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
 
         await find.click()
         await search.fill("Article 123")
-        await expect(find_count).to_have_text("1 of 1")
+        await expect(find_count).to_have_text("1/1")
         await expect(active_match).to_have_text("Article 123")
         await expect(page.locator(".data-grid > .grid-group")).to_have_count(3)
         await expect(page.get_by_role("row")).to_have_count(2)

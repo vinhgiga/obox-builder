@@ -72,10 +72,14 @@
 .grid-order-picker { display: grid; gap: .35rem; }
 .grid-order-choices { display: grid; max-height: 10rem; overflow: auto; }
 .grid-order-choices button { justify-content: start; white-space: normal; text-align: start; }
-[data-menu=search] .grid-panel { z-index: 3; padding: .35rem; width: min(24rem, calc(100vw - 1rem)); }
-.grid-search { display: flex; align-items: center; gap: .2rem; }
-.grid-search input { flex: 1; min-width: 0; }
-.grid-search output { padding-inline: .3rem; font-variant-numeric: tabular-nums; font-size: .8125rem; white-space: nowrap; color: var(--tblr-secondary); }
+[data-menu=search] .grid-panel { z-index: 3; padding: 0; width: min(21rem, calc(100vw - 1rem)); overflow: hidden; }
+.grid-search { display: flex; align-items: stretch; min-height: 2.25rem; }
+.grid-search input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.grid-search input:focus { box-shadow: inset 0 -2px var(--tblr-primary); }
+.grid-search input::-webkit-search-cancel-button { appearance: none; }
+.grid-search output { display: flex; align-items: center; padding-inline: .5rem; font-variant-numeric: tabular-nums; font-size: .8125rem; white-space: nowrap; color: var(--tblr-secondary); }
+.grid-search .grid-icon-button { flex: 0 0 1.875rem; padding: 0; border-radius: 0; }
+.grid-search [data-find-close] { border-inline-start: 1px solid var(--tblr-border-color); }
 .grid-scroll { --grid-column-width: 11rem; overflow: auto; height: min(65vh, 43rem); background: var(--tblr-bg-surface-secondary); border: 1px solid var(--tblr-border-color); border-top: 0; border-radius: 0 0 .5rem .5rem; }
 .grid-toolbar + .alert:not([hidden]) { margin-block: .5rem; }
 .data-grid { min-width: max-content; }
@@ -87,6 +91,7 @@
 .grid-row > .grid-grouped-column, .grid-row:not(.grid-head):hover > .grid-grouped-column { background: color-mix(in srgb, var(--tblr-bg-surface) 92%, var(--tblr-teal)); }
 .grid-row > .grid-find-hit, .grid-row:hover > .grid-find-hit { background: #fff1ae; color: #31270e; scroll-margin-block-start: 3rem; }
 .grid-row > .grid-find-current, .grid-row:hover > .grid-find-current { background: #ffe280; box-shadow: inset 0 0 0 2px #9b6600; }
+::highlight(obox-grid-find-text) { background-color: #f3b73f; color: #211705; }
 .grid-head { position: sticky; top: 0; z-index: 2; }
 .grid-head > div { background: var(--tblr-bg-surface-secondary); font-weight: 600; }
 .grid-row .pin-left, .grid-row .pin-right { position: sticky; z-index: 1; }

@@ -167,7 +167,7 @@
       {% endif %}
       {% if columns %}
         {% call menu('search', 'Search', '', '<span class="grid-search-icon" aria-hidden="true"></span>'|safe) %}
-          <div class="grid-search">
+          <div class="grid-search" role="search" aria-label="Find in grid">
             <input class="form-control form-control-sm" aria-label="Find in grid" placeholder="Find in grid…" type="search" data-search>
             <output data-find-count aria-live="polite"></output>
             <button class="grid-tool grid-icon-button" type="button" data-find-step="-1" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><span aria-hidden="true">↑</span></button>

@@ -2,6 +2,44 @@ function fold(value) {
   return value.normalize("NFC").toLowerCase();
 }
 
+const textHighlights = CSS.highlights && new Highlight();
+const graphemes = textHighlights && new Intl.Segmenter();
+const number = new Intl.NumberFormat(document.documentElement.lang || undefined);
+if (textHighlights) CSS.highlights.set("obox-grid-find-text", textHighlights);
+
+function textMatches(cell, needle) {
+  const text = cell.textContent;
+  const normalized = text.normalize("NFC");
+  const folded = normalized.toLowerCase();
+  const offsets = [];
+  if (normalized !== text || folded.length !== text.length) {
+    for (const { segment, index } of graphemes.segment(text)) {
+      const end = index + segment.length;
+      for (let i = 0; i < fold(segment).length; i++) offsets.push({ start: index, end });
+    }
+  }
+
+  const nodes = [];
+  const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+  let position = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    nodes.push({ node, position });
+    position += node.length;
+  }
+  const ranges = [];
+  for (let index = folded.indexOf(needle); index !== -1; index = folded.indexOf(needle, index + needle.length)) {
+    const start = offsets[index]?.start ?? index;
+    const end = offsets[index + needle.length - 1]?.end ?? index + needle.length;
+    const first = nodes.findLast(({ position }) => position <= start);
+    const last = nodes.findLast(({ position }) => position <= end);
+    const range = document.createRange();
+    range.setStart(first.node, start - first.position);
+    range.setEnd(last.node, end - last.position);
+    ranges.push(range);
+  }
+  return ranges;
+}
+
 function nextPage(fragment, selector) {
   const next = fragment.querySelector(selector);
   return next && JSON.parse(next.getAttribute("hx-vals"));
@@ -64,16 +102,24 @@ export class GridFind {
     this.buttons = this.menu.querySelectorAll("[data-find-step]");
     this.matches = [];
     this.byRow = new Map();
+    this.textRanges = [];
+  }
+
+  clearTextHighlights() {
+    for (const range of this.textRanges) textHighlights.delete(range);
+    this.textRanges.length = 0;
   }
 
   stop() {
     this.scan?.controller.abort();
     this.jump?.abort();
     this.scan = null;
+    this.clearTextHighlights();
   }
 
   sync() {
     const needle = this.menu.open ? fold(this.input.value.trim()) : "";
+    this.needle = needle;
     this.menu.classList.toggle("is-active", Boolean(needle));
     if (!needle) {
       this.jump?.abort();
@@ -130,15 +176,24 @@ export class GridFind {
 
   paint(message) {
     const current = this.matches[this.index];
-    this.count.textContent = message ?? (current ? `${this.index + 1} of ${this.matches.length}` : "0 matches");
+    this.count.textContent = message ?? (current
+      ? `${number.format(this.index + 1)}/${number.format(this.matches.length)}` : "0/0");
     for (const button of this.buttons) button.disabled = this.matches.length < 2;
+    this.clearTextHighlights();
     for (const row of this.grid.querySelectorAll("[data-grid-row]")) {
       const id = row.dataset.gridRow;
       const matches = this.byRow.get(id);
       for (const cell of row.children) {
         const column = cell.dataset.column;
-        cell.classList.toggle("grid-find-hit", Boolean(matches?.has(column)));
+        const hit = Boolean(matches?.has(column));
+        cell.classList.toggle("grid-find-hit", hit);
         cell.classList.toggle("grid-find-current", current?.row.id === id && current?.column === column);
+        if (hit && textHighlights) {
+          for (const range of textMatches(cell, this.needle)) {
+            textHighlights.add(range);
+            this.textRanges.push(range);
+          }
+        }
       }
     }
   }
