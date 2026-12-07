@@ -150,12 +150,14 @@
 }
 .inline-choices { min-width: 0; border: var(--tblr-border-width) solid var(--tblr-border-color); padding: .75rem; border-radius: var(--tblr-border-radius); }
 .inline-choices legend { width: auto; padding: 0 .25rem; margin: 0; font-size: 1rem; font-weight: 600; }
-.inline-choices td:last-child { width: 1%; white-space: nowrap; }
+.inline-choices[data-inline] td:last-child { width: 1%; white-space: nowrap; }
 .inline-choices .form-control { min-width: 7rem; }
 .record-form { max-width: 42rem; }
 .form { display: grid; gap: .65rem; max-width: 32rem; margin: .6rem 0; }
 .form > button { justify-self: start; }
-.totals, .record { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
+.record-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-form dd.form-control { background: var(--tblr-bg-surface-secondary); }
+.totals { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
 dd { margin: 0; overflow-wrap: anywhere; }
 dt { font-weight: 600; color: var(--tblr-secondary); }
 .admin-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }

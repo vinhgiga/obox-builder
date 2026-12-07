@@ -5,7 +5,17 @@ if TYPE_CHECKING:
     from obox.apps import AppConfig
     from obox.resource import ModelResource
     from obox.schema import Schema
-    from obox.views import FormView, GridView, Html, ModelView, action, computed, slot
+    from obox.views import (
+        FormView,
+        GridView,
+        HomeView,
+        Html,
+        IndexView,
+        ModelView,
+        action,
+        computed,
+        slot,
+    )
     from obox.web.application import Obox
     from obox.web.context import Context
 
@@ -14,7 +24,9 @@ __all__ = [
     "Context",
     "FormView",
     "GridView",
+    "HomeView",
     "Html",
+    "IndexView",
     "ModelResource",
     "ModelView",
     "Obox",
@@ -31,7 +43,18 @@ _EXPORT_MODULE = {
     "Obox": "obox.web.application",
     "Schema": "obox.schema",
     **dict.fromkeys(
-        ("FormView", "GridView", "Html", "ModelView", "action", "computed", "slot"), "obox.views"
+        (
+            "FormView",
+            "GridView",
+            "HomeView",
+            "Html",
+            "IndexView",
+            "ModelView",
+            "action",
+            "computed",
+            "slot",
+        ),
+        "obox.views",
     ),
 }
 

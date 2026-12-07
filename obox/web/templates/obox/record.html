@@ -1,0 +1,36 @@
+{% set read_only = operation in ['read', 'delete'] %}
+{% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+{% if operation == 'read' %}
+<div class="card record-form">
+{% else %}
+<form class="card record-form" method="post" action="{{ ctx.request.url.path }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+{% endif %}
+  <div class="card-body d-grid gap-3">
+    {% if operation == 'delete' %}<p class="alert alert-warning mb-0">Delete this record?</p>{% endif %}
+    {% for field in fields %}{% include field.template %}{% endfor %}
+    {% if inlines or inline_tables %}{% include "obox/inline_form.html" %}{% endif %}
+  </div>
+  {% if operation == 'read' %}
+    <nav aria-label="Record actions" class="card-footer actions">
+      {% if actions.list %}<a class="btn btn-outline-secondary" href="{{ actions.list }}"><i class="ti ti-arrow-left" aria-hidden="true"></i> Back to records</a>{% endif %}
+      {% if actions.get('update') %}<a class="btn btn-primary" href="{{ actions.get('update') }}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
+      {% if actions.delete %}<a class="btn btn-outline-danger" href="{{ actions.delete }}"><i class="ti ti-trash" aria-hidden="true"></i> Delete</a>{% endif %}
+    </nav>
+  {% else %}
+    <div class="card-footer actions">
+      {% if operation == 'delete' %}
+        <button type="submit" class="btn btn-danger"><i class="ti ti-trash" aria-hidden="true"></i> Delete</button>
+      {% else %}
+        <button type="submit" class="btn btn-primary"><i class="ti ti-device-floppy" aria-hidden="true"></i> Save</button>
+        {% if actions.create %}
+          <button type="submit" class="btn btn-outline-primary" name="_save" value="create">Save and add another</button>
+        {% endif %}
+        {% if actions.get('update') %}
+          <button type="submit" class="btn btn-outline-primary" name="_save" value="update">Save and continue editing</button>
+        {% endif %}
+      {% endif %}
+      {% if actions.list %}<a class="btn btn-outline-secondary" href="{{ actions.list }}">Cancel</a>{% endif %}
+    </div>
+  {% endif %}
+{% if operation == 'read' %}</div>{% else %}</form>{% endif %}

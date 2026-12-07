@@ -19,7 +19,7 @@ from obox.db.types import field_name, model_argument
 from obox.resource import ModelResource
 from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
-from obox.views import Action, FormView, GridView, ModelView, Slot
+from obox.views import Action, FormView, GridView, HomeView, IndexView, ModelView, Slot
 
 HOME_PATH = "/_obox"
 ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete"})
@@ -32,6 +32,7 @@ SLUG = re.compile(r"[a-z][a-z0-9_-]*")
 class InstalledApp:
     config: AppConfig[Any]
     path: Path
+    home_view: type[HomeView] = HomeView
 
     @property
     def name(self) -> str:
@@ -40,6 +41,10 @@ class InstalledApp:
     @property
     def label(self) -> str:
         return self.name.rsplit(".", 1)[-1]
+
+    @property
+    def home_path(self) -> str:
+        return f"{HOME_PATH}/apps/{self.label}"
 
 
 @dataclass(slots=True)
@@ -64,6 +69,11 @@ class Route:
     grid: str = ""
     form: type[FormView[Any]] | None = None
     custom: str = ""
+    app: InstalledApp | None = None
+    index_view: type[IndexView] = IndexView
+
+
+INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True)
 
 
 def optional_module(name: str) -> ModuleType | None:
@@ -101,6 +111,11 @@ class Registry:
         if any(table.name.startswith("obox_") for table in Base.metadata.tables.values()):
             raise ValueError("Table prefix obox_ is reserved for framework tables")
         for app, module in view_modules:
+            homes = local_subclasses(module, HomeView)
+            if len(homes) > 1:
+                raise ValueError(f"{app.name}: expected at most one HomeView in views.py")
+            if homes:
+                app.home_view = cast(type[HomeView], homes[0])
             for view in local_subclasses(module, ModelView):
                 self.add_page(app, cast(type[ModelView[Any]], view))
         self.validate_fields()
@@ -156,8 +171,10 @@ class Registry:
         return frozenset(route.permission for route in self.routes if route.permission)
 
     def add_framework_routes(self) -> None:
+        self.add_route(INDEX_ROUTE)
+        for app in self.apps:
+            self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
         for method, path, surface, action, permission, public in (
-            ("GET", HOME_PATH, "html", "home", "", True),
             ("GET", "/_obox/assets/{asset:path}", "html", "asset", "", True),
             ("GET", "/_obox/static/{app}/{asset:path}", "html", "static", "", True),
             ("GET", "/_obox/auth/login", "html", "login", "", True),

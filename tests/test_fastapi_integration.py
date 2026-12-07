@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import Depends, FastAPI, Request
-from obox import Obox, Schema
+from obox import IndexView, Obox, Schema
 from obox.conf import Settings
 
 from tests.conftest import serve
@@ -81,6 +81,12 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
         assert "/backoffice/_obox/assets/obox.css" in home_page.text
         assert "X-Request-ID" in home_page.headers
         assert events[-1] == "dependency"
+        app_home_path = "/backoffice/_obox/apps/fixture_app"
+        assert f'href="{app_home_path}"' in home_page.text
+        assert "/_obox/admin#users" not in home_page.text
+        app_home = await client.get(app_home_path)
+        assert app_home.status_code == 200
+        assert 'href="/backoffice/fixture_app/article"' not in app_home.text
         assert (await client.get("/backoffice/_obox/assets/obox.css")).status_code == 200
         anon = await client.get("/backoffice/fixture_app/article")
         assert anon.headers["Location"] == "/backoffice/_obox/auth/login"
@@ -94,6 +100,13 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
         )
         assert signed_in.status_code == 204
         assert "Path=/backoffice" in signed_in.headers["Set-Cookie"]
+        index = await client.get("/backoffice/_obox")
+        assert 'href="/backoffice/_obox/admin#users"' in index.text
+        assert 'href="/backoffice/_obox/admin#roles"' in index.text
+        app_home = await client.get(app_home_path, headers={"HX-Request": "true"})
+        assert 'href="/backoffice/fixture_app/article"' in app_home.text
+        assert 'href="/backoffice/v0/fixture_app/author" hx-boost="false"' in app_home.text
+        assert "<!doctype html>" not in app_home.text
         csrf = (await client.get(f"{auth}/csrf")).json()["csrfToken"]
         preview = await client.post(
             f"{api}/article/preview-sync",
@@ -119,7 +132,17 @@ async def test_include_router_respects_disabled_host_docs(tmp_path):
     )
     app = FastAPI(openapi_url=None)
     app.include_router(obox.router)
+
+    class ProjectIndex(IndexView):
+        title = "Project"
+
+    app.add_api_route("/", obox.index_view(ProjectIndex), methods=["GET"], include_in_schema=False)
     async with serve(app) as url, httpx.AsyncClient(base_url=url) as client:
         assert (await client.get("/docs")).status_code == 404
         assert (await client.get("/openapi.json")).status_code == 404
         assert (await client.get("/_obox")).status_code == 200
+        index = await client.get("/")
+        assert index.status_code == 200
+        assert "<title>Project · Obox</title>" in index.text
+        assert "No applications installed." in index.text
+        assert "Content-Security-Policy" in index.headers

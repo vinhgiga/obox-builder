@@ -11,18 +11,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 
-from obox.apps.registry import InstalledApp, Registry, Route
+from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.auth import csrf_check
 from obox.conf import Settings, settings
 from obox.core.errors import RequestError, forbidden, not_found, unauthorized
 from obox.db.engine import make_engine
 from obox.query.fields import Fields
 from obox.resource.service import Records
+from obox.views import IndexView
 from obox.web.api import api_contract, run_api
 from obox.web.auth import administration, auth_route, new_session, request_context
 from obox.web.context import HOME_ROUTE, Context, router_prefix
 from obox.web.forms import form_route
-from obox.web.grid import display_value, grid_route, links
+from obox.web.grid import grid_route
 from obox.web.http import navigate
 from obox.web.render import Renderer
 
@@ -62,15 +63,18 @@ class Obox:
                 route.path,
                 self.endpoint(route),
                 methods=[route.method],
-                name=HOME_ROUTE
-                if route.action == "home"
-                else f"{route.method.lower()}_{route.path}",
+                name=HOME_ROUTE if route is INDEX_ROUTE else f"{route.method.lower()}_{route.path}",
                 status_code=status,
                 response_class=JSONResponse if api and status != 204 else Response,
                 response_model=response_model,
                 include_in_schema=api and route.action not in {"csrf", "login", "logout"},
                 openapi_extra=extra,
             )
+
+    def index_view(
+        self, view: type[IndexView] = IndexView
+    ) -> Callable[[Request], Awaitable[Response]]:
+        return self.endpoint(replace(INDEX_ROUTE, path="/", index_view=view))
 
     def endpoint(self, route: Route) -> Callable[[Request], Awaitable[Response]]:
         async def endpoint(request: Request) -> Response:
@@ -170,7 +174,9 @@ class Obox:
                 return await auth_route(ctx, self.renderer, route.action, route.surface)
             if route.action == "admin":
                 return await administration(ctx, self.renderer)
-            return await self.renderer.page(ctx, "obox/home.html", "Obox")
+            if route.app is not None:
+                return await self.renderer.home(ctx, route)
+            return await self.renderer.index(ctx, route.index_view)
         resolve_relation = partial(self.registry.resolve_relation, ctx=ctx, surface=route.surface)
         records = Records(Fields(ctx, resolve_relation, public=route.public), route.page.resource)
         if route.surface == "api":
@@ -179,25 +185,6 @@ class Obox:
             return await run_api(route, ctx, records)
         if route.action == "list":
             return await grid_route(route, ctx, self.renderer, records)
-        if route.action == "read":
-            item = await records.get(ctx.request.path_params["item_id"])
-            resource = route.page.resource
-            data = (await records.serialize(resource, [item]))[0]
-            inlines = [
-                (resource.config.labels.get(name, name.replace("_", " ").title()), rows)
-                for name in resource.inlines("read")
-                if (rows := data.pop(resource.public_name(name), []))
-            ]
-            return await self.renderer.page(
-                ctx,
-                "obox/detail.html",
-                route.page.name.replace("_", " ").title(),
-                route=route,
-                record=data,
-                inlines=inlines,
-                display_value=display_value,
-                actions=links(self.renderer, route, ctx, ctx.request.path_params["item_id"]),
-            )
         if (
             route.public
             and route.action == "create"

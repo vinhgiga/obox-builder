@@ -1,4 +1,9 @@
-{% if field.kind == 'checkbox' %}
+{% if read_only %}
+  <dl class="mb-0">
+    <dt class="form-label">{{ field.label }}</dt>
+    <dd class="form-control record-value">{{ 'Yes' if field.value is sameas true else 'No' if field.value is sameas false else field.value if field.value is not none else '—' }}</dd>
+  </dl>
+{% elif field.kind == 'checkbox' %}
   <label class="form-check mb-0">
     <input class="form-check-input" type="checkbox" name="{{ field.name }}" value="true" {% if field.value is sameas true %}checked{% endif %}>
     <span class="form-check-label">{{ field.label }}</span>

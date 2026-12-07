@@ -41,29 +41,52 @@
   </tr>
 {% endmacro %}
 
-{% for inline, rows in inlines %}
-  {% if rows or inline.allows("create") %}
-    <fieldset class="inline-choices" data-inline>
-      <legend>{{ inline.title }}</legend>
-      <div class="table-responsive">
-        <table class="table table-striped table-vcenter mb-0" aria-label="{{ inline.title }}">
-          <thead><tr>
-            {% for field in inline.fields %}
-              <th scope="col">{{ inline.schema.model_fields[field].title or field.replace('_', ' ')|title }}</th>
-            {% endfor %}
-            <th scope="col">Remove</th>
-          </tr></thead>
-          <tbody data-inline-rows>
-            {% for row in rows %}{{ inline_row(inline, row.key, row.values, row.remove) }}{% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% if inline.allows("create") %}
-        <button class="btn btn-outline-primary mt-3" type="button" data-inline-add>
-          <i class="ti ti-plus" aria-hidden="true"></i> Add another {{ inline.target.model.__name__ }}
-        </button>
-        <template>{{ inline_row(inline, '', inline.initial) }}</template>
-      {% endif %}
-    </fieldset>
-  {% endif %}
+{% macro inline_section(title, columns, rows, editor=none, deleting=false) %}
+  <fieldset class="inline-choices"{% if editor %} data-inline{% endif %}>
+    <legend>{{ title }}</legend>
+    {% if deleting and rows %}<p>{{ title }} will also be deleted.</p>{% endif %}
+    <div class="table-responsive">
+      <table class="table table-striped table-vcenter mb-0" aria-label="{{ title }}">
+        <thead><tr>
+          {% for label in columns.values() %}<th scope="col">{{ label }}</th>{% endfor %}
+          {% if editor %}<th scope="col">Remove</th>{% endif %}
+        </tr></thead>
+        <tbody{% if editor %} data-inline-rows{% endif %}>
+          {% for row in rows %}
+            {% if editor %}
+              {{ inline_row(editor, row.key, row.values, row.remove) }}
+            {% else %}
+              <tr>
+                {% for field in columns %}
+                  {% set value = row.get(field) %}
+                  <td class="record-value">{{ 'Yes' if value is sameas true else 'No' if value is sameas false else value if value is not none else '—' }}</td>
+                {% endfor %}
+              </tr>
+            {% endif %}
+          {% else %}
+            {% if not editor %}<tr><td colspan="{{ columns|length }}" class="text-secondary">No records.</td></tr>{% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if editor and editor.allows('create') %}
+      <button class="btn btn-outline-primary mt-3" type="button" data-inline-add>
+        <i class="ti ti-plus" aria-hidden="true"></i> Add another {{ editor.target.model.__name__ }}
+      </button>
+      <template>{{ inline_row(editor, '', editor.initial) }}</template>
+    {% endif %}
+  </fieldset>
+{% endmacro %}
+
+{% for title, columns, rows in inline_tables %}
+  {{ inline_section(title, columns, rows) }}
 {% endfor %}
+{% if operation != 'read' %}
+  {% for inline, rows in inlines %}
+    {% if operation == 'delete' %}
+      {{ inline_section(inline.title, inline.labels, rows|map(attribute='values')|list, deleting=true) }}
+    {% elif rows or inline.allows('create') %}
+      {{ inline_section(inline.title, inline.labels, rows, editor=inline) }}
+    {% endif %}
+  {% endfor %}
+{% endif %}

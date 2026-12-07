@@ -91,6 +91,16 @@ class Actions:
 action = Actions()
 
 
+class IndexView:
+    title: ClassVar[str] = "Obox"
+    template: ClassVar[str] = "obox/index.html"
+
+
+class HomeView:
+    title: ClassVar[str] = ""
+    template: ClassVar[str] = "obox/home.html"
+
+
 class GridView[T: Base]:
     name: ClassVar[str] = ""
     fields: ClassVar[Sequence[FieldName]] = []
@@ -127,4 +137,14 @@ class ModelView[T: Base]:
         self.session = ctx.session
 
 
-__all__ = ["FormView", "GridView", "Html", "ModelView", "action", "computed", "slot"]
+__all__ = [
+    "FormView",
+    "GridView",
+    "HomeView",
+    "Html",
+    "IndexView",
+    "ModelView",
+    "action",
+    "computed",
+    "slot",
+]

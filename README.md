@@ -7,15 +7,19 @@ SQLAlchemy models and opt in to REST routes, Jinja views and permissions.
 
 ```python
 from fastapi import FastAPI
-from obox import Obox
+from obox import IndexView, Obox
 
 app = FastAPI()
 obox = Obox()
 app.include_router(obox.router)
+app.add_api_route("/", obox.index_view(IndexView), methods=["GET"], include_in_schema=False)
 ```
 
 FastAPI serves the OpenAPI schema and docs at the URLs configured by the host.
-Obox's HTML home is available at `/_obox`.
+The project index is also available at `/_obox`. Each installed app gets a
+home page at `/_obox/apps/{app}` that lists accessible resources. To customize
+it, declare a `HomeView` subclass in that app's `views.py` and set `template`
+to a file in the app's `templates` directory.
 
 ## Run the reference app
 
@@ -29,7 +33,7 @@ uv run obox createsuperuser
 uv run uvicorn main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/_obox`, sign in, and select **Question**. Use
+Open `http://127.0.0.1:8000/`, sign in, and select **Polls**, then **Question**. Use
 **Administration** to create regular users and grant them permissions through
 roles. A reader viewing the Question grid needs `polls.question.list` and
 `polls.choice.list` because the grid displays the associated choices.

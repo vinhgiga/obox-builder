@@ -1,6 +1,8 @@
-GET    /_obox html home public
+GET    /_obox html index public
 GET    /_obox/admin html admin admin.auth.superuser
 POST   /_obox/admin html admin admin.auth.superuser
+GET    /_obox/apps/notes html home public
+GET    /_obox/apps/polls html home public
 GET    /_obox/assets/{asset:path} html asset public
 GET    /_obox/auth/login html login public
 POST   /_obox/auth/login html login public

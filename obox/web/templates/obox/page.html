@@ -2,14 +2,14 @@
 <div id="shell" class="page{% if is_grid %} app-grid-page{% endif %}">
   <header class="app-header d-print-none">
     <a class="app-brand" href="{{ ctx.url('/_obox') }}"><i class="ti ti-box" aria-hidden="true"></i> Obox</a>
-    {% if app_links|length > 1 %}
+    {% if app_name and app_links|length > 1 %}
       <details class="app-menu app-switch">
         <summary>{{ app_name }}</summary>
         <nav class="app-menu-panel" aria-label="Applications">
           {% for name, url in app_links.items() %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
         </nav>
       </details>
-    {% elif app_name %}<span class="app-name">{{ app_name }}</span>{% endif %}
+    {% elif app_name %}<a class="app-name" href="{{ app_url }}">{{ app_name }}</a>{% endif %}
     <div class="app-account">
       {% if ctx.user %}
         <details class="app-menu">

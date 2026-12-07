@@ -19,10 +19,10 @@ from obox.resource.service import InlineChanges, Records
 from obox.schema.registry import field_type_for, widgets
 from obox.web.context import Context
 
-from .grid import links
+from .grid import display_value, field_label, links
 from .http import navigate
-from .inlines import Inline, InlineRow, load_inlines
-from .render import Renderer
+from .inlines import Inline, InlineRow, load_inlines, read_inline_tables
+from .render import Renderer, label
 
 
 async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Records) -> Response:
@@ -32,6 +32,26 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         if "item_id" in ctx.request.path_params
         else None
     )
+    operation = route.action
+    if operation == "read":
+        assert item is not None
+        assert route.page is not None
+        record = (await records.serialize(resource, [item]))[0]
+        tables = read_inline_tables(records, record)
+        return await renderer.page(
+            ctx,
+            "obox/detail.html",
+            label(route.page.name),
+            route=route,
+            operation=operation,
+            record=record,
+            fields=readonly_fields(records, record),
+            inlines=[(title, rows) for title, _, rows in tables if rows],
+            inline_tables=tables,
+            display_value=display_value,
+            actions=links(renderer, route, ctx, ctx.request.path_params["item_id"]),
+        )
+
     title = (
         f"{route.action.title()} {route.page.name.replace('_', ' ')}"
         if route.page
@@ -51,7 +71,6 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     )
     if not fields:
         names = [name for name in names if resource.foreign_relations.get(name) not in names]
-    operation = route.action
     inline_names = resource.inlines(operation)
     names = [name for name in names if name not in inline_names]
     form_data: FormData | None = None
@@ -156,23 +175,59 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     actions=actions,
                     status=422,
                 )
+        destination = "read"
+        if operation in {"create", "update"}:
+            save_action = form_data.get("_save")
+            if save_action == "create" and "create" in actions:
+                destination = "create"
+            elif save_action == "update" and "update" in actions and item is not None:
+                destination = "update"
         key = getattr(item, resource.pk.name) if item is not None else ""
-        target = actions.get("read", "").replace("{item_id}", str(key))
+        target = actions.get(destination, "").replace("{item_id}", str(key))
         if route.action == "delete" or not target:
             target = actions.get("list", ctx.url(HOME_PATH))
         return navigate(ctx.request, target)
 
     rows = await form_fields(route, records, names, item)
+    tables = []
+    if operation == "delete" and item is not None and "read" in actions:
+        try:
+            record = (await records.serialize(resource, [item]))[0]
+        except RequestError as error:
+            if error.status != 403:
+                raise
+        else:
+            for name in inline_names:
+                record.pop(resource.public_name(name), None)
+            tables = read_inline_tables(records, record)
+            rows = readonly_fields(records, record)
     return await renderer.page(
         ctx,
         template,
         title,
         route=route,
         fields=rows,
-        inlines=[(inline, inline.rows()) for inline in inlines],
+        inlines=[(inline, inline.rows(blank=operation != "delete")) for inline in inlines],
+        inline_tables=tables,
         operation=route.action,
         actions=actions,
     )
+
+
+def readonly_fields(records: Records, data: Json) -> list[Json]:
+    resource = records.resource
+    names = {alias: name for name, alias in resource.aliases.items()}
+    fields: list[Json] = []
+    for alias, value in data.items():
+        name = names.get(alias, alias)
+        fields.append(
+            {
+                "label": field_label(resource, name),
+                "value": display_value(value) if name in resource.relations else value,
+                "template": "obox/widgets.html",
+            }
+        )
+    return fields
 
 
 async def form_fields(
@@ -238,7 +293,7 @@ async def form_fields(
         result.append(
             {
                 "name": name,
-                "label": resource.config.labels.get(name, name.replace("_", " ").title()),
+                "label": field_label(resource, name),
                 "kind": kind,
                 "value": value,
                 "options": options,

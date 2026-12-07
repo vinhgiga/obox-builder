@@ -87,6 +87,8 @@ async def test_question_inline_crud(polls):
         headers = await login(client)
         new = await client.get(f"{QUESTION}/_new")
         assert new.status_code == 200
+        assert "Save and add another" in new.text
+        assert "Save and continue editing" in new.text
         rows = new.text.split("<tbody data-inline-rows>")[1].split("</tbody>")[0]
         assert rows.count("data-inline-row") == 2
         assert rows.count('name="inline.choices.votes"') == 2
@@ -108,12 +110,21 @@ async def test_question_inline_crud(polls):
         assert created.status_code == 303, created.text
         assert created.headers["Location"] == f"{QUESTION}/1"
         assert (await client.get(f"{CHOICE}/1")).json()["votes"] == 5
-        assert "Winter" in (await client.get(f"{QUESTION}/1")).text
+        detail = await client.get(f"{QUESTION}/1")
+        assert detail.status_code == 200
+        assert '<div class="card-body d-grid gap-3">' in detail.text
+        assert '<dt class="form-label">Pub Date</dt>' in detail.text
+        assert 'aria-label="Choices"' in detail.text
+        assert '<td class="record-value">Winter</td>' in detail.text
+        assert '<td class="record-value">5</td>' in detail.text
+        assert 'name="text"' not in detail.text
+        assert "data-inline-add" not in detail.text
 
         changed = await client.post(
             f"{QUESTION}/1/_edit",
             data={
                 **form,
+                "_save": "update",
                 "inline.choices.id": ["1", "2", ""],
                 "inline.choices.text": ["Spring", "Summer", "Autumn"],
                 "inline.choices.votes": ["9", "0", "0"],
@@ -121,12 +132,14 @@ async def test_question_inline_crud(polls):
             },
         )
         assert changed.status_code == 303, changed.text
+        assert changed.headers["Location"] == f"{QUESTION}/1/_edit"
         choices = (await client.get(CHOICE)).json()["data"]
         assert {(row["text"], row["votes"]) for row in choices} == {("Spring", 9), ("Autumn", 0)}
         unrelated = await client.post(
             f"{QUESTION}/_new",
             data={
                 **form,
+                "_save": "create",
                 "text": "Another question",
                 "inline.choices.id": "",
                 "inline.choices.text": "Other",
@@ -134,6 +147,7 @@ async def test_question_inline_crud(polls):
             },
         )
         assert unrelated.status_code == 303
+        assert unrelated.headers["Location"] == f"{QUESTION}/_new"
         by_text = {row["text"]: row["id"] for row in (await client.get(CHOICE)).json()["data"]}
 
         invalid = await client.post(
@@ -166,6 +180,10 @@ async def test_question_inline_crud(polls):
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as editor:
             token = (await login(editor, "editor"))["X-CSRF-Token"]
+            edit = await editor.get(f"{QUESTION}/1/_edit")
+            assert edit.status_code == 200
+            assert "Save and add another" not in edit.text
+            assert "Save and continue editing" in edit.text
             denied = await editor.post(
                 f"{QUESTION}/1/_edit",
                 data={
@@ -180,6 +198,14 @@ async def test_question_inline_crud(polls):
             assert denied.status_code == 403, denied.text
             assert (await client.get(f"/v0{QUESTION}/1")).json()["text"] == "Favorite season?"
 
+        confirmation = await client.get(f"{QUESTION}/1/_delete")
+        assert confirmation.status_code == 200
+        assert '<div class="card-body d-grid gap-3">' in confirmation.text
+        assert "Favorite season?" in confirmation.text
+        assert "Choices will also be deleted." in confirmation.text
+        assert '<td class="record-value">Spring</td>' in confirmation.text
+        assert 'name="inline.choices.delete"' not in confirmation.text
+        assert 'name="text"' not in confirmation.text
         removed = await client.post(f"{QUESTION}/1/_delete", data={"_csrf": form["_csrf"]})
         assert removed.status_code == 303, removed.text
         assert (await client.get(f"/v0{QUESTION}/1")).status_code == 404
@@ -258,6 +284,11 @@ async def test_question_inline_browser(polls):
         await page.get_by_label("Password").fill(PASSWORD)
         await page.get_by_role("button", name="Sign in").click()
         assert await page.evaluate("window.documentSentinel") == sentinel, "login"
+        await (
+            page.get_by_role("navigation", name="Applications")
+            .get_by_role("link", name="Polls")
+            .click()
+        )
         await page.get_by_role("link", name="Question", exact=True).click()
         assert await page.evaluate("window.documentSentinel") == sentinel, "open grid"
         await page.get_by_role("link", name="New record").click()
@@ -277,17 +308,24 @@ async def test_question_inline_browser(polls):
                 return glyph.length === 1 &&
                     (await document.fonts.load('16px tabler-icons', glyph)).length > 0;
             }""")
-            await page.get_by_role("button", name="Save", exact=True).click()
-            await expect(page.get_by_text("Blue", exact=True)).to_be_visible()
+            await page.get_by_role("button", name="Save and continue editing").click()
             assert await page.evaluate("window.documentSentinel") == sentinel, "save new record"
-            await page.get_by_role("link", name="Edit", exact=True).click()
         assert (await edit.value).ok
+        await expect(page).to_have_url(url + f"{QUESTION}/1/_edit")
         await expect(choices).to_have_count(2)
         assert await page.evaluate("window.documentSentinel") == sentinel, "open edit form"
         await choices.first.fill("Orange")
         await page.get_by_role("checkbox", name="Remove", exact=True).last.check()
         await page.get_by_role("button", name="Save", exact=True).click()
-        await expect(page.get_by_text("Orange", exact=True)).to_be_visible()
+        table = page.get_by_role("table", name="Choices")
+        await expect(table.get_by_role("columnheader", name="Choice text")).to_be_visible()
+        await expect(table.get_by_role("cell", name="Orange", exact=True)).to_be_visible()
         await expect(page.get_by_text("Green", exact=True)).to_have_count(0)
+        assert await page.evaluate("window.documentSentinel") == sentinel
+        await page.get_by_role("link", name="Edit", exact=True).click()
+        await page.get_by_label("Text", exact=True).fill("Pick another color")
+        await page.get_by_role("button", name="Save and add another").click()
+        await expect(page).to_have_url(url + f"{QUESTION}/_new")
+        await expect(page.get_by_label("Text", exact=True)).to_have_value("")
         assert await page.evaluate("window.documentSentinel") == sentinel
         await browser.close()

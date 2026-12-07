@@ -68,6 +68,11 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await page.get_by_label("Username").fill("admin")
         await page.get_by_label("Password").fill(PASSWORD)
         await page.get_by_role("button", name="Sign in", exact=True).click()
+        await (
+            page.get_by_role("navigation", name="Applications")
+            .get_by_role("link", name="Fixture App")
+            .click()
+        )
         await page.get_by_role("link", name="Article", exact=True).click()
         await expect(page.get_by_role("row")).to_have_count(101)
         tabs = page.get_by_role("navigation", name="Resources")

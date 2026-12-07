@@ -6,6 +6,7 @@ from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry, Route
 from obox.core.principal import SUPERUSER_PERMISSION
+from obox.views import IndexView
 from obox.web.context import Context
 
 
@@ -49,6 +50,45 @@ class Renderer:
     async def fragment(self, template: str, **values: Any) -> str:
         return await self.environment.get_template(template).render_async(**values)
 
+    def app_links(self, ctx: Context) -> dict[str, str]:
+        return {ctx.url(app.home_path): label(app.label) for app in self.registry.apps}
+
+    def can_admin(self, ctx: Context) -> bool:
+        return self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION)
+
+    async def index(self, ctx: Context, view: type[IndexView]) -> HTMLResponse:
+        return await self.page(
+            ctx, view.template, view.title, apps=self.app_links(ctx), admin=self.can_admin(ctx)
+        )
+
+    async def home(self, ctx: Context, route: Route) -> HTMLResponse:
+        app = route.app
+        assert app is not None
+        routes = [
+            item
+            for item in self.registry.routes
+            if item.page is not None
+            and item.page.app is app
+            and item.method == "GET"
+            and (item.action == "list" or (item.surface == "html" and item.action == "create"))
+            and (item.public or ctx.allows(item.permission))
+        ]
+        routes.sort(
+            key=lambda route: (route.surface != "html", route.action != "list", bool(route.grid))
+        )
+        resources: dict[str, tuple[str, bool]] = {}
+        for item in routes:
+            assert item.page is not None
+            resources.setdefault(item.page.name, (ctx.url(item.path), item.surface == "api"))
+        view = app.home_view
+        return await self.page(
+            ctx,
+            view.template,
+            view.title or label(app.label),
+            route=route,
+            resources=[(label(name), url, api) for name, (url, api) in resources.items()],
+        )
+
     async def page(
         self,
         ctx: Context,
@@ -63,7 +103,7 @@ class Renderer:
         csrf = values.pop("csrf", ctx.csrf_token)
         grids = self.grids(ctx)
         page = route.page if route else None
-        app = page.app if page else (grids[0].page.app if grids and grids[0].page else None)
+        app = page.app if page else (route.app if route else None)
         is_grid = bool(route and route.action == "list" and status == 200)
         if is_grid and route is not None:
             values["view_name"] = view_label(route)
@@ -76,13 +116,11 @@ class Renderer:
             key = (item.page.app.label, item.page.name)
             if key not in resources or not item.grid:
                 resources[key] = item
-        app_links: dict[str, str] = {}
-        tabs: list[tuple[str, str, bool]] = []
-        for (app_label, resource), item in resources.items():
-            url = ctx.url(item.path)
-            app_links.setdefault(label(app_label), url)
-            if app and app_label == app.label:
-                tabs.append((url, label(resource), page is item.page))
+        tabs = [
+            (ctx.url(item.path), label(resource), page is item.page)
+            for (app_label, resource), item in resources.items()
+            if page is not None and app_label == page.app.label
+        ]
         content = await self.fragment(template, ctx=ctx, csrf=csrf, **values)
         is_fragment = request.headers.get("HX-Request") == "true" and (
             request.headers.get("HX-History-Restore-Request") != "true"
@@ -97,10 +135,11 @@ class Renderer:
             styles=[ctx.url(url) for url in self.styles],
             links=self.links(ctx),
             app_name=label(app.label) if app else "",
-            app_links=app_links,
+            app_url=ctx.url(app.home_path) if app else "",
+            app_links={name: url for url, name in self.app_links(ctx).items()},
             resource_tabs=tabs,
             is_grid=is_grid,
-            admin=self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION),
+            admin=self.can_admin(ctx),
         )
         return HTMLResponse(
             html,
@@ -113,7 +152,7 @@ class Renderer:
 
     def links(self, ctx: Context) -> dict[str, str]:
         links: dict[str, str] = {}
-        if self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION):
+        if self.can_admin(ctx):
             links[ctx.url("/_obox/admin")] = "Administration"
         for route in self.grids(ctx):
             assert route.page is not None

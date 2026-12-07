@@ -9,10 +9,13 @@ from starlette.datastructures import FormData
 
 from obox.core.errors import RequestError
 from obox.db import Base
-from obox.query.state import Json
+from obox.query.state import Json, is_array, is_object
 from obox.resource.meta import Resource
 from obox.resource.service import InlineChanges, Records
 from obox.schema import Schema
+
+from .grid import field_label
+from .render import label
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +41,11 @@ class Inline:
 
     @property
     def title(self) -> str:
-        return self.name.replace("_", " ").capitalize()
+        return field_label(self.records.resource, self.name)
+
+    @property
+    def labels(self) -> dict[str, str]:
+        return {name: self.schema.model_fields[name].title or label(name) for name in self.fields}
 
     def allows(self, action: str) -> bool:
         permission = f"{self.target.key}.{action}"
@@ -63,12 +70,14 @@ class Inline:
                 values[name] = str(default).lower() if isinstance(default, bool) else str(default)
         return values
 
-    def rows(self, form: FormData | None = None) -> list[InlineRow]:
+    def rows(self, form: FormData | None = None, *, blank: bool = True) -> list[InlineRow]:
         if form is None:
             rows = [
                 InlineRow(key, self.display_values(child)) for key, child in self.children.items()
             ]
-            return rows or ([InlineRow("", self.initial)] * 2 if self.allows("create") else [])
+            if not rows and blank and self.allows("create"):
+                return [InlineRow("", self.initial)] * 2
+            return rows
         ids = form.getlist(f"{self.prefix}.id")
         columns = {name: form.getlist(f"{self.prefix}.{name}") for name in self.fields}
         deleted = form.getlist(f"{self.prefix}.delete")
@@ -131,6 +140,36 @@ class Inline:
             data.append(values)
             keys.append(row.key)
         return data, InlineChanges(keys, removed)
+
+
+def read_inline_tables(
+    records: Records, record: Json
+) -> list[tuple[str, dict[str, str], list[Json]]]:
+    resource = records.resource
+    tables: list[tuple[str, dict[str, str], list[Json]]] = []
+    for name, schema in resource.inlines("read").items():
+        alias = resource.public_name(name)
+        rows = record.get(alias)
+        if not is_array(rows) or not all(is_object(row) for row in rows):
+            continue
+        record.pop(alias)
+        aliases = {
+            field: spec.serialization_alias or spec.alias or field
+            for field, spec in schema.model_fields.items()
+            if not spec.exclude
+        }
+        labels = {
+            key: schema.model_fields[field].title or label(field) for field, key in aliases.items()
+        }
+        if rows:
+            keys = dict.fromkeys(key for row in rows for key in row)
+            labels = {key: labels.get(key, label(key)) for key in keys}
+        target = records.fields.target(resource, name, f"include.{name}")
+        if len(labels) > 1:
+            labels.pop(aliases.get(target.pk.name, target.pk.name), None)
+        if labels:
+            tables.append((field_label(resource, name), labels, rows))
+    return tables
 
 
 async def load_inlines(
