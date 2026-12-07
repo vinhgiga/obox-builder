@@ -19,6 +19,7 @@ from obox.db.types import field_name, model_argument
 from obox.resource import ModelResource
 from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
+from obox.schema import Schema
 from obox.views import Action, FormView, GridView, HomeView, IndexView, ModelView, Slot
 
 HOME_PATH = "/_obox"
@@ -129,6 +130,9 @@ class Registry:
                     if relation is not None:
                         target = self.relation(relation.mapper.class_).resource
                         page.resource.inline_fields(name, schema, target)
+        for app in self.apps:
+            for name, form in app.config.forms:
+                self.add_form_routes(app, name, form)
         self.add_framework_routes()
 
     @staticmethod
@@ -203,6 +207,37 @@ class Registry:
             raise ValueError(f"Permission {route.permission!r} is reserved for the framework")
         self._route_shapes.add(shape)
         self.routes.append(route)
+
+    def add_form_routes(self, app: InstalledApp, name: object, form: object) -> None:
+        key = f"{app.label}.{name}"
+        if (
+            not isinstance(name, str)
+            or not IDENTIFIER.fullmatch(name)
+            or not isinstance(form, type)
+            or not issubclass(form, FormView)
+        ):
+            raise ValueError(f"{key}: expected a form name and a FormView subclass")
+        form = cast(type[FormView[Any]], form)
+        schema = getattr(form, "schema", None)
+        if not isinstance(schema, type) or not issubclass(schema, Schema):
+            raise ValueError(f"{key}: form schema must be an Obox Schema subclass")
+        template = getattr(form, "template", "")
+        if not isinstance(template, str) or not template or template == FormView.template:
+            raise ValueError(f"{key}: standalone form requires a template")
+        url = getattr(form, "success_url", "")
+        if (
+            not isinstance(url, str)
+            or not url.startswith("/")
+            or url.startswith("//")
+            or "\\" in url
+            or not url.isprintable()
+        ):
+            raise ValueError(f"{key}: success_url must be an application path")
+        if not callable(getattr(form, "handle", None)):
+            raise ValueError(f"{key}: standalone form requires a handle method")
+        path, permission = f"/{app.label}/{name}", f"{key}.submit"
+        for method in ("GET", "POST"):
+            self.add_route(Route(method, path, "html", "submit", permission, form=form, app=app))
 
     def add_page(self, app: InstalledApp, view: type[ModelView[Any]]) -> None:
         model = model_argument(view, ModelView)

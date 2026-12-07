@@ -1,0 +1,9 @@
+{% from "obox/selects.html" import multi_select, tree_select %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {{ multi_select(fields_by_name.to, recipients, placeholder="Pick recipients") }}
+  {{ tree_select(fields_by_name.cc, cc_nodes, placeholder="Pick CC recipients") }}
+  <label>Subject <input class="form-control" name="subject" value="{{ fields_by_name.subject.value or '' }}" required></label>
+  <button type="submit" class="btn btn-primary">Send email</button>
+</form>

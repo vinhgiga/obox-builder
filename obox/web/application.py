@@ -22,7 +22,7 @@ from obox.views import IndexView
 from obox.web.api import api_contract, run_api
 from obox.web.auth import administration, auth_route, new_session, request_context
 from obox.web.context import HOME_ROUTE, Context, router_prefix
-from obox.web.forms import form_route
+from obox.web.forms import form_route, standalone_form_route
 from obox.web.grid import grid_route
 from obox.web.http import navigate
 from obox.web.i18n import Localizer
@@ -185,6 +185,8 @@ class Obox:
 
     async def dispatch(self, route: Route, ctx: Context) -> Response:
         if route.page is None:
+            if route.form is not None:
+                return await standalone_form_route(route, ctx, self.renderer)
             if route.action in {"login", "logout", "csrf"}:
                 return await auth_route(ctx, self.renderer, route.action, route.surface)
             if route.action == "admin":

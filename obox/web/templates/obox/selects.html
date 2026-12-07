@@ -1,0 +1,70 @@
+{% macro _picker(field, placeholder, searchable=false) %}
+  <obox-picker>
+    <fieldset class="obox-picker">
+      <legend class="form-label">{{ field.label }}</legend>
+      <div class="form-control obox-picker-control">
+        <span class="obox-picker-pills" data-picker-pills></span>
+        <details>
+          <summary class="obox-picker-trigger">
+            {{ placeholder or field.label }}<i class="ti ti-chevron-down" aria-hidden="true"></i>
+          </summary>
+          <div class="obox-picker-menu">
+            {% if searchable %}
+              <input type="search" class="form-control" aria-label="Search {{ field.label }}" autocomplete="off">
+            {% endif %}
+            {{ caller() }}
+          </div>
+        </details>
+        <button type="button" class="obox-picker-clear" data-picker-clear hidden
+                title="Clear all" aria-label="Clear all selections for {{ field.label }}">
+          <span class="obox-picker-x" aria-hidden="true"></span>
+        </button>
+      </div>
+    </fieldset>
+  </obox-picker>
+{% endmacro %}
+
+{% macro _choice(name, value, label, selected) %}
+  <label class="obox-picker-option" data-picker-option>
+    <input type="checkbox" name="{{ name }}" value="{{ value }}" {% if value in selected %}checked{% endif %}>
+    <span>{{ label }}</span>
+  </label>
+{% endmacro %}
+
+{% macro multi_select(field, options, placeholder="") %}
+  {% set selected = (field.value or [])|map('string')|list %}
+  {% call _picker(field, placeholder, true) %}
+    {% for value, label in options %}
+      {{ _choice(field.name, value, label, selected) }}
+    {% endfor %}
+  {% endcall %}
+{% endmacro %}
+
+{% macro _tree(name, nodes, selected) %}
+  <ul class="obox-picker-tree">
+    {% for node in nodes %}
+      <li {% if node.children %}data-picker-branch{% endif %}>
+        {% if node.children %}
+          <div class="obox-picker-branch">
+            <button type="button" data-picker-toggle aria-expanded="true" aria-label="Toggle {{ node.label }}">
+              <i class="ti ti-chevron-down" aria-hidden="true"></i>
+            </button>
+            <label class="obox-picker-option">
+              <input type="checkbox" data-picker-group><span>{{ node.label }}</span>
+            </label>
+          </div>
+          {{ _tree(name, node.children, selected) }}
+        {% else %}
+          {{ _choice(name, node.value, node.label, selected) }}
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+
+{% macro tree_select(field, nodes, placeholder="") %}
+  {% set selected = (field.value or [])|map('string')|list %}
+  {% call _picker(field, placeholder) %}
+    {{ _tree(field.name, nodes, selected) }}
+  {% endcall %}
+{% endmacro %}

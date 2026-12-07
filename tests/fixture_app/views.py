@@ -1,4 +1,6 @@
-from obox import Context, GridView, ModelResource, ModelView, Schema, action, computed
+from typing import Literal
+
+from obox import Context, FormView, GridView, ModelResource, ModelView, Schema, action, computed
 from pydantic import Field
 from sqlalchemy import func, select
 
@@ -82,3 +84,36 @@ class NoticeView(ModelView[Notice]):
     public_apis = ["query", "read", "create"]
     views = ["list", "read", "create", "update"]
     public_views = ["read"]
+
+
+type CcRecipients = list[Literal["engineering", "qa"]]
+
+
+class EmailInput(Schema):
+    to: list[Literal["support", "sales"]] = Field(min_length=1)
+    cc: CcRecipients | None = None
+    subject: str = Field(default="Status update", min_length=3)
+
+
+class SendEmailForm(FormView[EmailInput]):
+    schema = EmailInput
+    template = "fixture_app/send_email.html"
+    success_url = "/_obox/apps/fixture_app"
+
+    def get_context(self, ctx: Context) -> dict[str, object]:
+        return {
+            "recipients": [("support", "Support"), ("sales", "Sales")],
+            "cc_nodes": [
+                {
+                    "value": "product",
+                    "label": "Product teams",
+                    "children": [
+                        {"value": "engineering", "label": "Engineering"},
+                        {"value": "qa", "label": "QA"},
+                    ],
+                }
+            ],
+        }
+
+    async def handle(self, ctx: Context, data: EmailInput) -> None:
+        ctx.request.app.state.sent_email = data

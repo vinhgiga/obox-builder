@@ -1,9 +1,11 @@
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
-from typing import get_origin
+from types import UnionType
+from typing import Annotated, TypeAliasType, Union, get_args, get_origin
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from starlette.datastructures import FormData
 from starlette.responses import Response
@@ -17,6 +19,7 @@ from obox.db import Base
 from obox.db.types import FieldName, field_name
 from obox.query.state import Json, is_array
 from obox.resource.service import InlineChanges, Records
+from obox.schema import Schema
 from obox.schema.registry import field_type_for, widgets
 from obox.web.context import Context
 
@@ -24,6 +27,75 @@ from .grid import display_value, field_kind, field_label, links
 from .http import navigate
 from .inlines import Inline, InlineRow, load_inlines, read_inline_tables
 from .render import Renderer, label
+
+
+def accepts_list(annotation: object) -> bool:
+    origin = get_origin(annotation) or annotation
+    if isinstance(origin, TypeAliasType):
+        return accepts_list(origin.__value__)
+    if origin is Annotated:
+        return accepts_list(get_args(annotation)[0])
+    if origin in (Union, UnionType):
+        return any(map(accepts_list, get_args(annotation)))
+    return origin is list
+
+
+async def standalone_form_route(route: Route, ctx: Context, renderer: Renderer) -> Response:
+    assert route.form is not None
+    form = route.form()
+    schema: type[Schema] = form.schema
+    status = 200
+    error = ""
+    values: dict[str, object]
+    if route.method == "POST":
+        submitted = await ctx.request.form()
+        csrf_check(ctx.csrf_token, str(submitted.get("_csrf", "")))
+        values = {name: value for name, value in submitted.items() if name != "_csrf"}
+        for name, field in schema.model_fields.items():
+            if accepts_list(field.annotation):
+                values[name] = submitted.getlist(name)
+        try:
+            data = schema.model_validate(values, by_name=True, by_alias=False)
+        except ValidationError as exc:
+            issue = exc.errors(include_input=False)[0]
+            field_name = ".".join(map(str, issue["loc"]))
+            message = ctx.locale.gettext(issue["msg"])
+            error = f"{ctx.locale.gettext(label(field_name))}: {message}" if field_name else message
+            status = 422
+        else:
+            handle = getattr(form, "handle", None)
+            assert handle is not None
+            await invoke(handle, ctx, data)
+            return navigate(ctx.request, ctx.url(form.success_url))
+    else:
+        values = {
+            name: field.get_default(
+                call_default_factory=not field.default_factory_takes_validated_data
+            )
+            for name, field in schema.model_fields.items()
+            if not field.is_required()
+        }
+
+    get_context = getattr(form, "get_context", None)
+    context: Mapping[str, object] = (
+        await invoke(get_context, ctx) if get_context is not None else {}
+    )
+    fields = {
+        name: {
+            "name": name,
+            "label": ctx.locale.gettext(field.title or label(name)),
+            "value": values.get(name),
+        }
+        for name, field in schema.model_fields.items()
+    }
+    return await renderer.page(
+        ctx,
+        form.template,
+        ctx.locale.gettext(label(route.path.rsplit("/", 1)[-1])),
+        route=route,
+        status=status,
+        **{**context, "fields_by_name": fields, "error": error},
+    )
 
 
 async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Records) -> Response:

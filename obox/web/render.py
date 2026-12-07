@@ -36,9 +36,9 @@ class Renderer:
                 if route.page is not None and route.page.app is app and route.form is not None
             )
             for source in declarations:
-                for script in source.scripts:
+                for script in getattr(source, "scripts", ()):
                     self.imports[f"{app.label}/{script}"] = self.asset(app.label, script)
-                for css in source.styles:
+                for css in getattr(source, "styles", ()):
                     if (url := self.asset(app.label, css)) not in self.styles:
                         self.styles.append(url)
 
@@ -106,6 +106,14 @@ class Renderer:
         for item in routes:
             assert item.page is not None
             resources.setdefault(item.page.name, (ctx.url(item.path), item.surface == "api"))
+        for item in self.registry.routes:
+            if (
+                item.app is app
+                and item.form is not None
+                and item.method == "GET"
+                and ctx.allows(item.permission)
+            ):
+                resources[item.path.rsplit("/", 1)[-1]] = (ctx.url(item.path), False)
         view = app.home_view
         return await self.page(
             ctx,
