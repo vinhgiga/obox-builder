@@ -11,7 +11,7 @@ from starlette.datastructures import FormData
 from starlette.responses import Response
 
 from obox.apps.registry import HOME_PATH, Route
-from obox.auth import csrf_check
+from obox.contrib.auth import csrf_check
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden
 from obox.core.i18n import gettext_noop

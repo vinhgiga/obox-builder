@@ -59,11 +59,11 @@ table.
 | Layer | Modules |
 |---|---|
 | 1. Core | `obox.core` and the Python standard library |
-| 2. SQLAlchemy and Pydantic | `obox.db`, `obox.schema` |
-| 3. Model resources | `obox.resource`, `obox.query` |
+| 2. SQLAlchemy and Pydantic | `obox.db`, `obox.schema`, contrib models |
+| 3. Model resources | `obox.resource`, `obox.query`, `obox.contrib.history.service` |
 | 4. Model views | `obox.views` |
-| 5. Apps | `obox.apps`, `obox.conf`, `obox.auth`, `obox.migrations`, `obox.cli` |
-| 6. FastAPI | `obox.web`, `obox.testing` |
+| 5. Apps | `obox.apps`, `obox.conf`, `obox.auth`, `obox.migrations`, `obox.cli`, contrib app configuration and auth services |
+| 6. FastAPI | `obox.web`, `obox.testing`, contrib web modules |
 
 Use concrete module paths for imports inside the framework. The top-level
 `obox` exports are for application code. Run `just lint` to check this order

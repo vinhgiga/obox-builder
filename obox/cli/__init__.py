@@ -10,8 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from obox.apps.registry import Registry
-from obox.auth import create_user
 from obox.conf import settings
+from obox.contrib.auth import create_user
 from obox.core.errors import RequestError
 from obox.db.engine import make_engine
 from obox.migrations import Migrations
@@ -171,7 +171,10 @@ def createsuperuser(
     ],
 ) -> None:
     async def operation() -> None:
-        engine = make_engine(settings.get(ctx.obj).database_url)
+        registry = registry_for(ctx)
+        if not registry.auth_enabled:
+            raise ValueError("Install obox.contrib.auth in Settings.apps before creating a user")
+        engine = make_engine(registry.settings.database_url)
         try:
             sessions = async_sessionmaker(engine, expire_on_commit=False)
             async with sessions.begin() as session:

@@ -15,7 +15,25 @@ LAYERS = (
     ("web", "testing"),
 )
 LAYER = {name: level for level, packages in enumerate(LAYERS, 1) for name in packages}
+LAYER.update(
+    {
+        "contrib": 5,
+        "contrib.auth.models": 2,
+        "contrib.auth.web": 6,
+        "contrib.history.models": 2,
+        "contrib.history.service": 3,
+        "contrib.history.web": 6,
+    }
+)
 WEB_ONLY = {"fastapi", "httpx", "jinja2", "starlette", "uvicorn"}
+
+
+def module_layer(module: str) -> int | None:
+    while module:
+        if module in LAYER:
+            return LAYER[module]
+        module = module.rpartition(".")[0]
+    return None
 
 
 def imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[str, int]]:
@@ -59,11 +77,11 @@ def violation(level: int, name: str) -> str:
     if name == "obox":
         return "use a direct module import inside Obox"
     if name.startswith("obox."):
-        target = name.split(".")[1]
-        if target not in LAYER:
+        target = module_layer(name.removeprefix("obox."))
+        if target is None:
             return "import target has no assigned layer"
-        if LAYER[target] > level:
-            return f"layer {level} cannot import layer {LAYER[target]}"
+        if target > level:
+            return f"layer {level} cannot import layer {target}"
     else:
         top_level = name.split(".", 1)[0]
         if level == 1 and top_level not in sys.stdlib_module_names:
@@ -79,7 +97,8 @@ def check_imports(package_root: Path) -> list[str]:
         relative = path.relative_to(package_root)
         if relative == Path("__init__.py"):
             continue
-        level = LAYER.get(relative.parts[0])
+        module = ".".join(relative.with_suffix("").parts).removesuffix(".__init__")
+        level = module_layer(module)
         if level is None:
             errors.append(f"obox/{relative}: source file has no assigned layer")
             continue

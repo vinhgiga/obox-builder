@@ -9,6 +9,7 @@ from pydantic.alias_generators import to_camel
 from starlette.responses import JSONResponse
 
 from obox.apps.registry import Route
+from obox.contrib.history.service import HistoryPage
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
 from obox.query.state import QueryState, parse_query
@@ -156,6 +157,16 @@ def api_contract(route: Route) -> tuple[Any, dict[str, Any]]:
         }
     elif route.action == "list":
         response_model = Listed.__class_getitem__(read_schema)
+    elif route.action == "history":
+        response_model = HistoryPage
+        extra.setdefault("parameters", []).append(
+            {
+                "name": "before",
+                "in": "query",
+                "required": False,
+                "schema": {"type": "integer", "minimum": 1, "maximum": 2**63 - 1},
+            }
+        )
     elif route.action in {"create", "update"}:
         model = resource.schemas[route.action]
 

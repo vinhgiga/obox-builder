@@ -810,3 +810,39 @@ msgstr "{title} cũng sẽ bị xóa."
 msgid "— Select —"
 msgstr "— Chọn —"
 
+msgid "Anonymous"
+msgstr "Ẩn danh"
+
+msgid "Close history"
+msgstr "Đóng lịch sử"
+
+msgid "History"
+msgstr "Lịch sử"
+
+msgid "Just now"
+msgstr "Vừa xong"
+
+msgid "Load more"
+msgstr "Xem thêm"
+
+msgid "No history yet."
+msgstr "Chưa có lịch sử."
+
+msgid "None"
+msgstr "Trống"
+
+msgid "Revision history"
+msgstr "Lịch sử thay đổi"
+
+#, python-brace-format
+msgid "{actor} created this record"
+msgstr "{actor} đã tạo bản ghi này"
+
+#, python-brace-format
+msgid "{actor} deleted this record"
+msgstr "{actor} đã xóa bản ghi này"
+
+#, python-brace-format
+msgid "{actor} edited this record"
+msgstr "{actor} đã sửa bản ghi này"
+

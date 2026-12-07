@@ -14,12 +14,12 @@ PROJECT = {
     "settings.py": (
         "from obox.conf import Settings as OboxSettings\n\n\n"
         "class Settings(OboxSettings):\n"
-        "    apps: list[str] = []\n"
+        '    apps: list[str] = ["obox.contrib.auth"]\n'
         "    secure_cookies: bool = False  # local development\n"
     ),
     "pyproject.toml": (
         '[project]\nname = "{name}"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n'
-        'dependencies = ["obox>=0.1,<0.2"]\n\n[dependency-groups]\n'
+        'dependencies = ["obox>=0.3,<0.4"]\n\n[dependency-groups]\n'
         'dev = ["pytest", "ruff", "pyright"]\n'
     ),
     "README.md": (

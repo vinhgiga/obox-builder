@@ -25,6 +25,7 @@ GET    /polls/question/{item_id}/_delete html delete polls.question.delete
 POST   /polls/question/{item_id}/_delete html delete polls.question.delete
 GET    /polls/question/{item_id}/_edit html update polls.question.update
 POST   /polls/question/{item_id}/_edit html update polls.question.update
+GET    /polls/question/{item_id}/history html history polls.question.history
 POST   /polls/question:query html list polls.question.list
 GET    /v0/auth/csrf api csrf public
 POST   /v0/auth/login api login public
@@ -40,4 +41,5 @@ POST   /v0/polls/question api create polls.question.create
 DELETE /v0/polls/question/{item_id} api delete polls.question.delete
 GET    /v0/polls/question/{item_id} api read polls.question.read
 PATCH  /v0/polls/question/{item_id} api update polls.question.update
+GET    /v0/polls/question/{item_id}/history api history polls.question.history
 POST   /v0/polls/question:query api query polls.question.list

@@ -16,6 +16,7 @@ class ModelResource[T: Base]:
     create_schema: ClassVar[type[Schema] | None] = None
     update_schema: ClassVar[type[Schema] | None] = None
     hidden: ClassVar[Sequence[FieldName]] = []
+    history: ClassVar[Sequence[FieldName]] = []
     filter: ClassVar[Sequence[FieldName] | None] = None
     sort: ClassVar[Sequence[FieldName] | None] = None
     search: ClassVar[Sequence[FieldName] | None] = None

@@ -1,5 +1,5 @@
 import httpx
-from obox.auth.models import Role, role_permissions, user_roles
+from obox.contrib.auth.models import Role, role_permissions, user_roles
 from obox.core.principal import SUPERUSER_PERMISSION
 from obox.migrations import Migrations
 from sqlalchemy import insert, inspect, select, text
@@ -263,6 +263,7 @@ async def test_superuser_permission_migration(framework, framework_app):
     migrations = Migrations(framework.registry, framework.engine)
     legacy_revision = "obox_auth_0001"
     legacy_permission = "obox.superuser"
+    await migrations.downgrade("history", "base")
     await migrations.downgrade("auth", legacy_revision)
     async with framework.sessions.begin() as session:
         role = Role(name="Legacy")
@@ -291,3 +292,4 @@ async def test_superuser_permission_migration(framework, framework_app):
     async with framework.sessions() as session:
         assert await session.scalar(select(role_permissions.c.permission)) == legacy_permission
     await migrations.upgrade("auth", "head")
+    await migrations.upgrade("history", "head")

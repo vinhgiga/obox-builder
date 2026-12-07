@@ -1,12 +1,14 @@
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
-from obox import Obox
-from obox.auth import create_user
-from obox.auth.models import Role, role_permissions, user_roles
+from obox import ModelResource, Obox
 from obox.conf import Settings
+from obox.contrib.auth import create_user
+from obox.contrib.auth.models import Role, role_permissions, user_roles
+from obox.contrib.history.models import history_table
 from obox.migrations import Migrations
 from sqlalchemy import insert
 
@@ -28,9 +30,23 @@ async def polls(tmp_path, monkeypatch, request):
         monkeypatch.setattr(QuestionResource, "read_schema", QuestionResource.schema)
         monkeypatch.setattr(QuestionResource, "schema", None)
         monkeypatch.setattr(QuestionResource, "update_schema", None)
+    if variant == "history_inline":
+        from polls.models import Choice
+        from polls.views import ChoiceView, QuestionResource, QuestionView
+
+        class ChoiceResource(ModelResource[Choice]):
+            history = ["text", "votes"]
+
+        monkeypatch.setattr(ChoiceView, "resource", ChoiceResource, raising=False)
+        monkeypatch.setattr(ChoiceView, "apis", [*ChoiceView.apis, "history"])
+        monkeypatch.setattr(QuestionResource, "history", [])
+        monkeypatch.setattr(
+            QuestionView, "views", [view for view in QuestionView.views if view != "history"]
+        )
+        monkeypatch.setattr(QuestionView, "apis", [a for a in QuestionView.apis if a != "history"])
     app = Obox(
         Settings(
-            apps=["polls"],
+            apps=["obox.contrib.auth", "obox.contrib.history", "polls"],
             secure_cookies=False,
             supported_locales=["vi", "vi-VN"] if variant == "localized" else [],
             timezone="Asia/Ho_Chi_Minh" if variant == "localized" else "UTC",
@@ -96,6 +112,10 @@ async def test_localized_polls_html(polls):
         assert "7 thg 12, 2026" in detail.text
         assert "1.234" in detail.text
         assert "Favorite season?" in detail.text
+        history = await client.get(f"{item}/history", headers=vi | {"HX-Request": "true"})
+        assert history.status_code == 200, history.text
+        assert "admin đã tạo bản ghi này" in history.text
+        assert "06:00:00" in history.text
 
         edit = await client.get(f"{item}/_edit", headers=vi)
         assert "Cập nhật câu hỏi" in edit.text
@@ -168,6 +188,10 @@ async def test_question_inline_crud(polls):
         )
         assert created.status_code == 303, created.text
         assert created.headers["Location"] == f"{QUESTION}/1"
+        history = (await client.get(f"/v0{QUESTION}/1/history")).json()["data"]
+        assert history[0]["source"] == "ui"
+        assert history[0]["requestId"] == created.headers["X-Request-ID"]
+        assert history[0]["changes"]["pubDate"] == {"new": "2026-12-06T09:00:00"}
         assert (await client.get(f"{CHOICE}/1")).json()["votes"] == 5
         detail = await client.get(f"{QUESTION}/1")
         assert detail.status_code == 200
@@ -327,6 +351,41 @@ async def test_question_inline_schema_api(polls):
         assert schema["properties"]["choices"]["items"]["$ref"] == "#/$defs/ChoiceSchema"
 
 
+@pytest.mark.parametrize("polls", ["history_inline"], indirect=True)
+async def test_inline_history_when_only_child_opts_in(polls):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=mount_obox(polls)), base_url="http://test"
+    ) as client:
+        headers = await login(client)
+        created = await client.post(
+            f"/v0{QUESTION}",
+            headers=headers,
+            json={
+                "text": "Favorite color?",
+                "pubDate": "2026-12-06T09:00:00",
+                "choices": [{"text": "Blue"}, {"text": "Green"}],
+            },
+        )
+        assert created.status_code == 201, created.text
+        question = f"/v0{QUESTION}/{created.json()['id']}"
+        first, second = (row["id"] for row in created.json()["choices"])
+        blue, green = (f"{CHOICE}/{choice}/history" for choice in (first, second))
+        for path in (blue, green):
+            entry = (await client.get(path)).json()["data"][0]
+            assert entry["action"] == "create"
+            assert entry["requestId"] == created.headers["X-Request-ID"]
+        changed = await client.patch(
+            question, headers=headers, json={"choices": [{"id": first, "text": "Orange"}]}
+        )
+        assert changed.status_code == 200, changed.text
+        update = (await client.get(blue)).json()["data"][0]
+        deleted = (await client.get(green)).json()["data"][0]
+        assert update["changes"] == {"text": {"old": "Blue", "new": "Orange"}}
+        assert deleted["action"] == "delete"
+        assert update["requestId"] == deleted["requestId"] == changed.headers["X-Request-ID"]
+        assert (await client.get(f"{question}/history")).status_code == 404
+
+
 @pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER=1")
 async def test_question_inline_browser(polls):
     from playwright.async_api import async_playwright, expect
@@ -381,6 +440,62 @@ async def test_question_inline_browser(polls):
         await expect(table.get_by_role("cell", name="Orange", exact=True)).to_be_visible()
         await expect(page.get_by_text("Green", exact=True)).to_have_count(0)
         assert await page.evaluate("window.documentSentinel") == sentinel
+
+        async with polls.sessions.begin() as session:
+            await session.execute(
+                insert(history_table),
+                [
+                    {
+                        "resource": "polls.question",
+                        "record_id": "1",
+                        "action": "update",
+                        "at": datetime.now(UTC),
+                        "source": "api",
+                        "request_id": f"request-{index}",
+                        "changes": {"text": {"old": str(index), "new": str(index + 1)}},
+                    }
+                    for index in range(50)
+                ],
+            )
+        trigger = page.get_by_role("link", name="History", exact=True)
+        panel = page.get_by_role("complementary", name="Revision history")
+        record = page.locator(".record-detail-layout > .record-form")
+        await expect(panel).to_be_hidden()
+        await trigger.click()
+        await expect(panel).to_be_focused()
+        await expect(trigger).to_have_attribute("aria-expanded", "true")
+        await expect(panel.get_by_text("admin created this record")).to_have_count(0)
+        await expect(panel.get_by_text("Anonymous edited this record")).to_have_count(50)
+        await expect(panel.locator("del").first).to_have_text("49")
+        await expect(panel.locator("ins").first).to_have_text("50")
+        record_box = await record.bounding_box()
+        panel_box = await panel.bounding_box()
+        assert record_box is not None
+        assert panel_box is not None
+        assert panel_box["x"] >= record_box["x"] + record_box["width"] - 1
+
+        await panel.get_by_role("link", name="Load more").click()
+        await expect(panel.get_by_text("admin created this record")).to_be_visible()
+        await expect(panel.get_by_text("Anonymous edited this record")).to_have_count(50)
+        await expect(page).to_have_url(url + f"{QUESTION}/1")
+        assert await page.evaluate("window.documentSentinel") == sentinel, "load history"
+
+        await panel.get_by_role("button", name="Close history").click()
+        await expect(panel).to_be_hidden()
+        await expect(trigger).to_be_focused()
+        await expect(trigger).to_have_attribute("aria-expanded", "false")
+
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await trigger.click()
+        await expect(panel).to_be_visible()
+        record_box = await record.bounding_box()
+        panel_box = await panel.bounding_box()
+        assert record_box is not None
+        assert panel_box is not None
+        assert panel_box["y"] + panel_box["height"] <= record_box["y"] + 1
+        await panel.get_by_role("button", name="Close history").click()
+        await page.set_viewport_size({"width": 1280, "height": 720})
+
         await page.get_by_role("link", name="Edit", exact=True).click()
         await page.get_by_label("Text", exact=True).fill("Pick another color")
         await page.get_by_role("button", name="Save and add another").click()

@@ -16,10 +16,23 @@ app.add_api_route("/", obox.index_view(IndexView), methods=["GET"], include_in_s
 ```
 
 FastAPI serves the OpenAPI schema and docs at the URLs configured by the host.
-The project index is also available at `/_obox`. Each installed app gets a
-home page at `/_obox/apps/{app}` that lists accessible resources. To customize
+The project index is also available at `/_obox`. Application home pages at
+`/_obox/apps/{app}` list accessible resources. To customize
 it, declare a `HomeView` subclass in that app's `views.py` and set `template`
 to a file in the app's `templates` directory.
+
+## Contrib apps
+
+List the built-in apps you use in `Settings.apps` alongside your own apps.
+
+```python
+apps = ["obox.contrib.auth", "obox.contrib.history", "polls"]
+```
+
+`obox.contrib.auth` provides sessions, sign-in, permissions, and administration.
+`obox.contrib.history` adds record history and requires auth. After
+changing the installed apps, run `uv run obox migrate`. Each contrib app has
+its own migration history. The project scaffold includes auth by default.
 
 ## Run the reference app
 

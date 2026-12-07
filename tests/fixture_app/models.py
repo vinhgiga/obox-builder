@@ -21,7 +21,7 @@ class Article(Base):
     title: Mapped[str]
     created_at: Mapped[datetime]
     secret: Mapped[str] = mapped_column(default="hidden")
-    score: Mapped[int] = mapped_column(default=0)
+    score: Mapped[int] = mapped_column(server_default="0")
     keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
     author_id: Mapped[int] = fk(Author)
     author: Mapped[Author] = relationship(back_populates="articles")

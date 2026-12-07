@@ -811,3 +811,39 @@ msgstr ""
 msgid "— Select —"
 msgstr ""
 
+msgid "Anonymous"
+msgstr ""
+
+msgid "Close history"
+msgstr ""
+
+msgid "History"
+msgstr ""
+
+msgid "Just now"
+msgstr ""
+
+msgid "Load more"
+msgstr ""
+
+msgid "No history yet."
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "Revision history"
+msgstr ""
+
+#, python-brace-format
+msgid "{actor} created this record"
+msgstr ""
+
+#, python-brace-format
+msgid "{actor} deleted this record"
+msgstr ""
+
+#, python-brace-format
+msgid "{actor} edited this record"
+msgstr ""
+

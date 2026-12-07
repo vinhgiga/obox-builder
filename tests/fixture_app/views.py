@@ -19,6 +19,7 @@ class AuthorView(ModelView[Author]):
 
 class ArticleResource(ModelResource[Article]):
     hidden = ["secret"]
+    history = ["title", "score", "keywords", "author_id"]
     relations = ["tags"]
     filter = ["id", "created_at", "author.display_name", "score", "keywords", "tags"]
     sort = ["id", "created_at", "author.display_name", "score"]
@@ -53,8 +54,8 @@ class SyncPreview(Schema):
 
 class ArticleView(ModelView[Article]):
     resource = ArticleResource
-    apis = ["list", "query", "read", "create", "update", "delete"]
-    views = [ArticleGrid, "read", "create", "update", "delete"]
+    apis = ["list", "query", "read", "create", "update", "delete", "history"]
+    views = [ArticleGrid, "read", "create", "update", "delete", "history"]
 
     @action.post(permission="sync")
     def sync_data(self, days_back: int, ctx: Context) -> dict[str, int]:
@@ -76,11 +77,12 @@ class NoticeSchema(Schema):
 
 class NoticeResource(ModelResource[Notice]):
     schema = NoticeSchema
+    history = ["title_text"]
 
 
 class NoticeView(ModelView[Notice]):
     resource = NoticeResource
-    apis = ["list", "query", "read", "create", "update"]
+    apis = ["list", "query", "read", "create", "update", "delete", "history"]
     public_apis = ["query", "read", "create"]
     views = ["list", "read", "create", "update"]
     public_views = ["read"]

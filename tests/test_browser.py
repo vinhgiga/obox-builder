@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 from obox import GridView, Obox
-from obox.auth import create_user
 from obox.conf import Settings
+from obox.contrib.auth import create_user
 from obox.db import Base
 from obox.migrations import Migrations
 from sqlalchemy import insert
@@ -29,7 +29,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
     with patch.object(ArticleView, "views", [*ArticleView.views, RecentArticles]):
         app = Obox(
             Settings(
-                apps=["tests.fixture_app"],
+                apps=["obox.contrib.auth", "obox.contrib.history", "tests.fixture_app"],
                 database_url=f"sqlite+aiosqlite:///{tmp_path}/browser.sqlite3",
                 secure_cookies=False,
                 supported_locales=["vi"],
@@ -37,6 +37,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
             )
         )
     await Migrations(app.registry, app.engine).upgrade("auth", "head")
+    await Migrations(app.registry, app.engine).upgrade("history", "head")
     async with app.engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     async with app.sessions.begin() as session:

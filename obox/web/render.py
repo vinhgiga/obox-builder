@@ -73,6 +73,7 @@ class Renderer:
         return {
             ctx.url(app.home_path): ctx.locale.gettext(label(app.label))
             for app in self.registry.apps
+            if not app.is_contrib
         }
 
     def can_admin(self, ctx: Context) -> bool:
@@ -181,6 +182,7 @@ class Renderer:
             app_links={name: url for url, name in self.app_links(ctx).items()},
             resource_tabs=tabs,
             is_grid=is_grid,
+            auth_enabled=self.registry.auth_enabled,
             admin=self.can_admin(ctx),
         )
         return self.html(html, ctx.locale, status=status)

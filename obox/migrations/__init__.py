@@ -12,7 +12,7 @@ from sqlalchemy import Connection, MetaData, inspect, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from obox.apps.registry import Registry
-from obox.auth.models import AuthBase, role_permissions
+from obox.contrib.auth.models import role_permissions
 from obox.db import Base
 
 ROOT = Path(__file__).parent
@@ -26,6 +26,7 @@ class MigrationApp:
     metadata: MetaData
     url: str
     dependencies: tuple[str, ...] = ()
+    bundled: bool = False
 
     @property
     def sqlite(self) -> bool:
@@ -36,7 +37,7 @@ class MigrationApp:
         return f"obox_{self.label}_version"
 
     def owns(self, name: str) -> bool:
-        if self.label == "auth":
+        if self.bundled:
             return name in self.metadata.tables
         return name.startswith(f"{self.label}_") and not name.endswith("_version")
 
@@ -76,21 +77,17 @@ class Migrations:
         url = engine.url.render_as_string(hide_password=False)
         names = {app.name: app.label for app in registry.apps}
         self.apps = [
-            MigrationApp("auth", "obox.auth", ROOT / "auth_versions", AuthBase.metadata, url),
-            *(
-                MigrationApp(
-                    app.label,
-                    app.name,
-                    app.path / "migrations" / "versions",
-                    Base.metadata,
-                    url,
-                    ("auth", *(names[name] for name in app.config.depends_on)),
-                )
-                for app in registry.apps
-            ),
+            MigrationApp(
+                app.label,
+                app.name,
+                app.path / "migrations" / "versions",
+                app.config.migration_metadata or Base.metadata,
+                url,
+                tuple(names[name] for name in app.config.depends_on),
+                bundled=app.is_contrib,
+            )
+            for app in registry.apps
         ]
-        if any(app.label == "auth" for app in self.apps[1:]):
-            raise ValueError("App label auth is reserved")
 
     def selected(self, name: str | None) -> list[MigrationApp]:
         if name is None:
@@ -114,7 +111,7 @@ class Migrations:
         result: list[Path] = []
         async with self.engine.connect() as connection:
             for unit in self.selected(name):
-                if unit.label == "auth":
+                if unit.bundled:
                     if name is not None:
                         raise ValueError("Framework revisions are bundled with Obox")
                     continue
@@ -203,7 +200,7 @@ class Migrations:
                 if set(states) != set(unit.scripts().get_heads()):
                     raise ValueError(f"{unit.label}: unapplied migrations")
                 await self.online(connection, unit, command.check)
-            if await connection.run_sync(
+            if self.registry.auth_enabled and await connection.run_sync(
                 lambda conn: inspect(conn).has_table(role_permissions.name)
             ):
                 result = await connection.scalars(select(role_permissions.c.permission).distinct())

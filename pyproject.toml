@@ -40,7 +40,7 @@ browser = ["playwright>=1.50,<2"]
 
 [tool.pyright]
 include = ["obox"]
-exclude = ["obox/migrations/auth_versions"]
+exclude = ["obox/contrib/auth/migrations/versions", "obox/contrib/history/migrations/versions"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 
@@ -65,3 +65,4 @@ ignore = ["A002", "N818", "RUF012"]
 "obox/resource/**" = ["S101"]
 "obox/resource/__init__.py" = ["A005"]
 "obox/web/**" = ["S101"]
+"obox/contrib/**/web.py" = ["S101"]

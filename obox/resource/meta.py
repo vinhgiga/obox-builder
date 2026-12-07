@@ -134,6 +134,15 @@ class Resource:
         )
         if len(set(self.aliases.values())) != len(self.aliases):
             raise ValueError(f"{key}: duplicate schema output aliases")
+        history = list(map(field_name, config.history))
+        readable_columns = {
+            name
+            for name, field in read.model_fields.items()
+            if name in self.columns and not field.exclude and field.exclude_if is None
+        }
+        if len(set(history)) != len(history) or set(history) - readable_columns:
+            raise ValueError(f"{key}: history requires distinct readable columns {history!r}")
+        self.history = history
         self.allowed: dict[str, set[str]] = {}
         scalar = {
             name

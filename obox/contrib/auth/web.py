@@ -1,12 +1,13 @@
+from dataclasses import replace
 from typing import Any
 
-from fastapi import Request, Response
+from fastapi import Response
 from sqlalchemy import delete, insert, select
-from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import JSONResponse
 
 from obox.apps.registry import HOME_PATH
-from obox.auth import (
+from obox.conf import Settings
+from obox.contrib.auth import (
     authenticate,
     create_user,
     csrf_check,
@@ -15,30 +16,21 @@ from obox.auth import (
     read_session,
     revoke_session,
 )
-from obox.auth.models import LoginSession, Role, User, role_permissions, user_roles
-from obox.conf import Settings
+from obox.contrib.auth.models import LoginSession, Role, User, role_permissions, user_roles
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, not_found
 from obox.core.principal import SUPERUSER_PERMISSION
 from obox.query.state import Json, is_object
-from obox.web.context import Context, router_prefix
+from obox.web.context import Context
 from obox.web.http import body, navigate
-from obox.web.i18n import Localizer
 from obox.web.render import Renderer
 
 COOKIE = "obox_session"
 
 
-async def request_context(request: Request, session: AsyncSession, locale: Localizer) -> Context:
-    principal, csrf = await read_session(session, request.cookies.get(COOKIE))
-    return Context(
-        request,
-        session,
-        principal,
-        csrf_token=csrf,
-        path_prefix=router_prefix(request),
-        locale=locale,
-    )
+async def authenticate_request(ctx: Context) -> Context:
+    principal, csrf = await read_session(ctx.session, ctx.request.cookies.get(COOKIE))
+    return replace(ctx, user=principal, csrf_token=csrf)
 
 
 async def new_session(

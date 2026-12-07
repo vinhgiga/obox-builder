@@ -1,1 +1,5 @@
-{% include "obox/record.html" %}
+{% if actions.history %}
+  {% include "obox/history_detail.html" %}
+{% else %}
+  {% include "obox/record.html" %}
+{% endif %}

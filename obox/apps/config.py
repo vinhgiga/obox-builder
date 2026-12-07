@@ -1,11 +1,16 @@
 from functools import cache
 from types import get_original_bases
-from typing import Any, ClassVar, Generic, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, cast, get_args, get_origin
 
 from pydantic_settings import BaseSettings
+from sqlalchemy import MetaData
 from typing_extensions import TypeVar
 
 from obox.views import FormView
+
+if TYPE_CHECKING:
+    from obox.apps.registry import Route
+    from obox.conf import Settings
 
 SettingsT = TypeVar("SettingsT", bound=BaseSettings, default=BaseSettings)
 
@@ -18,9 +23,13 @@ def app_settings(cls: type[BaseSettings]) -> BaseSettings:
 class AppConfig(Generic[SettingsT]):
     name: ClassVar[str]
     depends_on: ClassVar[list[str]] = []
+    migration_metadata: ClassVar[MetaData | None] = None
     forms: ClassVar[list[tuple[str, type[FormView[Any]]]]] = []
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
+
+    def routes(self, settings: "Settings") -> list["Route"]:
+        return []
 
     @classmethod
     def get_settings(cls) -> SettingsT:

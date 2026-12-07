@@ -23,8 +23,10 @@ from obox.schema import Schema
 from obox.views import Action, FormView, GridView, HomeView, IndexView, ModelView, Slot
 
 HOME_PATH = "/_obox"
-ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete"})
-PUBLIC = ACTIONS - {"update", "delete"}
+AUTH_APP = "obox.contrib.auth"
+HISTORY_APP = "obox.contrib.history"
+ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete", "history"})
+PUBLIC = ACTIONS - {"update", "delete", "history"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
 SLUG = re.compile(r"[a-z][a-z0-9_-]*")
 
@@ -42,6 +44,10 @@ class InstalledApp:
     @property
     def label(self) -> str:
         return self.name.rsplit(".", 1)[-1]
+
+    @property
+    def is_contrib(self) -> bool:
+        return self.name.startswith("obox.contrib.")
 
     @property
     def home_path(self) -> str:
@@ -100,6 +106,11 @@ class Registry:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.apps = self.load_apps(settings.apps)
+        installed = {app.name for app in self.apps}
+        self.auth_enabled = AUTH_APP in installed
+        self.history_enabled = HISTORY_APP in installed
+        if settings.admin_enabled and not self.auth_enabled:
+            raise ValueError(f"admin_enabled requires {AUTH_APP} in Settings.apps")
         self.pages: list[ModelPage] = []
         self.by_model: dict[type[Base], list[ModelPage]] = {}
         self.routes: list[Route] = []
@@ -122,6 +133,9 @@ class Registry:
         self.validate_fields()
         self.check_imports()
         for page in self.pages:
+            if page.resource.history and not self.history_enabled:
+                message = f"{page.resource.key}: history requires {HISTORY_APP} in Settings.apps"
+                raise ValueError(message)
             self.add_page_routes(page)
             operations = {route.action for route in self.routes if route.page is page}
             for operation in operations & {"create", "update", "delete"}:
@@ -148,7 +162,8 @@ class Registry:
             if config.name != name or package.__file__ is None:
                 raise ValueError(f"{name}: AppConfig.name must match the package name")
             app = InstalledApp(config, Path(package.__file__).parent)
-            if name in discovered or app.label in labels or app.label in {"obox", "auth"}:
+            reserved = app.label == "obox" or (app.label == "auth" and name != AUTH_APP)
+            if name in discovered or app.label in labels or reserved:
                 raise ValueError(f"Duplicate or reserved app name {name}")
             discovered[name] = app
             labels.add(app.label)
@@ -177,21 +192,12 @@ class Registry:
     def add_framework_routes(self) -> None:
         self.add_route(INDEX_ROUTE)
         for app in self.apps:
-            self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
-        for method, path, surface, action, permission, public in (
-            ("GET", "/_obox/assets/{asset:path}", "html", "asset", "", True),
-            ("GET", "/_obox/static/{app}/{asset:path}", "html", "static", "", True),
-            ("GET", "/_obox/auth/login", "html", "login", "", True),
-            ("POST", "/_obox/auth/login", "html", "login", "", True),
-            ("POST", "/_obox/auth/logout", "html", "logout", "", True),
-            ("GET", "/v0/auth/csrf", "api", "csrf", "", True),
-            ("POST", "/v0/auth/login", "api", "login", "", True),
-            ("POST", "/v0/auth/logout", "api", "logout", "", True),
-        ):
-            self.add_route(Route(method, path, surface, action, permission, public))
-        if self.settings.admin_enabled:
-            for method in ("GET", "POST"):
-                self.add_route(Route(method, "/_obox/admin", "html", "admin", SUPERUSER_PERMISSION))
+            if not app.is_contrib:
+                self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
+            for route in app.config.routes(self.settings):
+                self.add_route(route)
+        self.add_route(Route("GET", "/_obox/assets/{asset:path}", "html", "asset", "", True))
+        self.add_route(Route("GET", "/_obox/static/{app}/{asset:path}", "html", "static", "", True))
 
     def add_route(self, route: Route) -> None:
         shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))
@@ -396,6 +402,11 @@ class Registry:
         def add(
             method: str, path: str, surface: str, action: str, public: bool = False, **extra: Any
         ) -> None:
+            if action == "history" and not extra.get("custom"):
+                if public:
+                    raise ValueError(f"{resource.key}: history cannot be public")
+                if not resource.history:
+                    raise ValueError(f"{resource.key}: history route requires history columns")
             if public and (
                 action not in PUBLIC
                 or resource.explicit["read"] is None
@@ -404,6 +415,8 @@ class Registry:
                 raise ValueError(f"{resource.key}: public {action} requires explicit schemas")
             if public and action == "create" and resource.inlines("create"):
                 raise ValueError(f"{resource.key}: inline creation requires an authenticated route")
+            if public and action == "create" and not self.auth_enabled:
+                raise ValueError(f"{resource.key}: public create requires {AUTH_APP} for CSRF")
             permission = extra.pop("permission", "list" if action == "query" else action)
             self.add_route(
                 Route(
@@ -428,10 +441,14 @@ class Registry:
                 "create": ("POST", ""),
                 "update": ("PATCH", "/{item_id}"),
                 "delete": ("DELETE", "/{item_id}"),
+                "history": ("GET", "/{item_id}/history"),
             }[name]
             add(method, api + suffix, "api", name, name in view.public_apis)
         for declaration in view.views:
             public = declaration in view.public_views
+            if declaration == "history":
+                add("GET", f"{html}/{{item_id}}/history", "html", "history", public)
+                continue
             if declaration == "list" or (
                 isinstance(declaration, type) and issubclass(declaration, GridView)
             ):
@@ -477,6 +494,8 @@ class Registry:
             if name != "read":
                 add("POST", path, "html", name, public, form=form)
         custom_permissions = set(ACTIONS)
+        if "history" not in view.apis and "history" not in view.views:
+            custom_permissions.remove("history")
         for name in dir(view):
             spec = getattr(getattr(view, name), "__obox_action__", None)
             if not isinstance(spec, Action):

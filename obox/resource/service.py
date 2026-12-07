@@ -1,4 +1,5 @@
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
@@ -20,6 +21,11 @@ from obox.schema import Schema
 
 from .meta import Resource
 
+type FinishWrite = Callable[[Base], Awaitable[None]]
+type PrepareWrite = Callable[
+    [Records, str, Base | None], Awaitable[tuple[Base | None, FinishWrite | None]]
+]
+
 
 def project(data: Json, selection: dict[str, bool]) -> Json:
     include_only = any(selection.values())
@@ -33,15 +39,18 @@ class InlineChanges:
 
 
 class Records:
-    def __init__(self, fields: Fields, resource: Resource):
+    def __init__(
+        self, fields: Fields, resource: Resource, prepare_write: PrepareWrite | None = None
+    ):
         self.fields = fields
         self.ctx = fields.ctx
         self.resource = resource
+        self.prepare_write = prepare_write
 
-    async def get(self, item_id: Any) -> Base:
+    async def get(self, item_id: Any, *, lock: bool = False) -> Base:
         resource = self.resource
         value = value_as(item_id, resource.pk.python_type, "id")
-        item = await self.ctx.session.scalar(
+        statement = (
             select(resource.model)
             .options(undefer("*"))
             .where(
@@ -49,6 +58,11 @@ class Records:
                 *await resource.scope(self.ctx),
             )
         )
+        if lock:
+            statement = statement.with_for_update(of=resource.model).execution_options(
+                populate_existing=True
+            )
+        item = await self.ctx.session.scalar(statement)
         if item is None:
             raise not_found()
         return item
@@ -332,7 +346,7 @@ class Records:
     ) -> None:
         resource = self.resource
         target, existing = await self.inline_members(name, parent)
-        child = Records(self.fields, target)
+        child = Records(self.fields, target, self.prepare_write)
         keys = (
             changes.keys
             if changes is not None
@@ -381,6 +395,11 @@ class Records:
         inline_changes: dict[str, InlineChanges] | None = None,
     ) -> Base:
         resource = self.resource
+        if resource.history and self.prepare_write is None:
+            raise RuntimeError("History tracking requires a request origin")
+        finish = None
+        if self.prepare_write is not None:
+            item, finish = await self.prepare_write(self, op, item)
         inline_schemas = resource.inlines(op)
         nested: dict[str, list[Schema]] = {}
         if op == "delete":
@@ -445,4 +464,6 @@ class Records:
             deferred = inspect(item).unloaded & resource.columns.keys()
             if deferred:
                 await self.ctx.session.refresh(item, attribute_names=sorted(deferred))
+        if finish is not None:
+            await finish(item)
         return item

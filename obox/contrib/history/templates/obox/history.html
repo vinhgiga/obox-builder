@@ -1,0 +1,40 @@
+{% macro value(content, kind) -%}
+  {% if content is none -%}{{ _('None') }}
+  {%- elif content is mapping or (content is sequence and content is not string) -%}{{ content | tojson }}
+  {%- else -%}{{ localize(content, kind) }}{%- endif %}
+{%- endmacro %}
+{% if not continuation %}<ol class="history-list" role="list">{% endif %}
+{% for entry in entries %}
+  {% set actor = entry.actor.label or _('Anonymous') %}
+  <li class="history-entry">
+    <span class="history-avatar" aria-hidden="true">{{ (entry.actor.label or '?')[:1]|upper }}</span>
+    <div class="history-entry-content">
+      <div class="history-entry-heading">
+        <span>{% if entry.action == 'create' %}{{ _('{actor} created this record', actor=actor) }}
+          {%- elif entry.action == 'update' %}{{ _('{actor} edited this record', actor=actor) }}
+          {%- else %}{{ _('{actor} deleted this record', actor=actor) }}{% endif %}</span>
+        <time datetime="{{ entry.at.isoformat() }}" title="{{ localize(entry.at) }} · {{ entry.source }}">{{ times[entry.id] }}</time>
+      </div>
+      {% if entry.changes %}
+      <dl class="history-changes">
+        {% for name, change in entry.changes.items() %}
+        {% set label, kind = fields[name] %}
+        <div class="history-change">
+          <dt>{{ _(label) }}</dt>
+          <dd class="history-values">
+            {% if 'old' in change %}<del>{{ value(change.old, kind) }}</del>{% endif %}
+            {% if 'new' in change %}<ins>{{ value(change.new, kind) }}</ins>{% endif %}
+          </dd>
+        </div>
+        {% endfor %}
+      </dl>
+      {% endif %}
+    </div>
+  </li>
+{% else %}
+  {% if not continuation %}<li class="history-empty">{{ _('No history yet.') }}</li>{% endif %}
+{% endfor %}
+{% if next_url %}
+  <li class="history-more"><a class="grid-tool" href="{{ next_url }}" hx-get="{{ next_url }}" hx-target="closest li" hx-swap="outerHTML" hx-push-url="false">{{ _('Load more') }}</a></li>
+{% endif %}
+{% if not continuation %}</ol>{% endif %}

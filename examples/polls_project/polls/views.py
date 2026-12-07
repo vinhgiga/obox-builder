@@ -7,6 +7,7 @@ from .schemas import QuestionSchema, QuestionUpdateSchema
 class QuestionResource(ModelResource[Question]):
     schema = QuestionSchema
     update_schema = QuestionUpdateSchema
+    history = ["text", "pub_date"]
     relation_label = "text"
 
 
@@ -18,8 +19,8 @@ class QuestionGrid(GridView[Question]):
 
 class QuestionView(ModelView[Question]):
     resource = QuestionResource
-    views = [QuestionGrid, "read", "create", "update", "delete"]
-    apis = ["list", "query", "read", "create", "update", "delete"]
+    views = [QuestionGrid, "read", "create", "update", "delete", "history"]
+    apis = ["list", "query", "read", "create", "update", "delete", "history"]
 
 
 class ChoiceView(ModelView[Choice]):

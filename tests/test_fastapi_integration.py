@@ -27,7 +27,7 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
     async def dependency():
         events.append("dependency")
 
-    config = framework.registry.apps[0].config
+    config = next(app.config for app in framework.registry.apps if app.label == "fixture_app")
     monkeypatch.setattr(config, "on_startup", startup)
     monkeypatch.setattr(config, "on_shutdown", shutdown)
     app = FastAPI(
@@ -145,4 +145,9 @@ async def test_include_router_respects_disabled_host_docs(tmp_path):
         assert index.status_code == 200
         assert "<title>Project · Obox</title>" in index.text
         assert "No applications installed." in index.text
+        assert "Sign in" not in index.text
+        assert "record-history.js" not in index.text
+        assert (await client.get("/_obox/auth/login")).status_code == 404
+        assert (await client.get("/v0/auth/csrf")).status_code == 404
+        assert (await client.get("/_obox", headers={"Cookie": "obox_session=stale"})).is_success
         assert "Content-Security-Policy" in index.headers

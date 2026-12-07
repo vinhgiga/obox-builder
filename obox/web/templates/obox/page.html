@@ -22,7 +22,7 @@
             </form>
           </div>
         </details>
-      {% else %}
+      {% elif auth_enabled %}
         <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/_obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
       {% endif %}
     </div>

@@ -7,20 +7,23 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, FastAPI, Request, Response
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.responses import FileResponse, JSONResponse
 
 from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
-from obox.auth import csrf_check
 from obox.conf import Settings, settings
+from obox.contrib.auth import csrf_check
+from obox.contrib.auth.web import administration, auth_route, authenticate_request, new_session
+from obox.contrib.history.service import HistoryOrigin, prepare_history
+from obox.contrib.history.web import history_route, records_history
 from obox.core.errors import RequestError, forbidden, not_found, unauthorized
 from obox.db.engine import make_engine
 from obox.query.fields import Fields
 from obox.resource.service import Records
 from obox.views import IndexView
 from obox.web.api import api_contract, run_api
-from obox.web.auth import administration, auth_route, new_session, request_context
 from obox.web.context import HOME_ROUTE, Context, router_prefix
 from obox.web.forms import form_route, standalone_form_route
 from obox.web.grid import grid_route
@@ -112,13 +115,19 @@ class Obox:
         )
         async with self.sessions() as session:
             try:
-                ctx = await request_context(request, session, locale)
+                if self.engine.dialect.name == "sqlite" and records_history(self.registry, route):
+                    await session.execute(text("BEGIN IMMEDIATE"))
+                ctx = Context(
+                    request, session, None, path_prefix=router_prefix(request), locale=locale
+                )
+                if self.registry.auth_enabled:
+                    ctx = await authenticate_request(ctx)
                 if not route.public:
                     if ctx.user is None:
                         raise unauthorized()
                     if not ctx.allows(route.permission):
                         raise forbidden()
-                response = await self.dispatch(route, ctx)
+                response = await self.dispatch(route, ctx, request_id)
                 await session.commit()
                 return response
             except RequestError as error:
@@ -154,7 +163,7 @@ class Obox:
     ) -> Response:
         if route.surface == "api":
             return JSONResponse(error.payload(), status_code=error.status)
-        if error.status == 401:
+        if error.status == 401 and self.registry.auth_enabled:
             return navigate(request, f"{router_prefix(request)}/_obox/auth/login")
         if ctx is not None:
             return await self.renderer.page(
@@ -183,7 +192,7 @@ class Obox:
             raise not_found()
         return FileResponse(file)
 
-    async def dispatch(self, route: Route, ctx: Context) -> Response:
+    async def dispatch(self, route: Route, ctx: Context, request_id: str) -> Response:
         if route.page is None:
             if route.form is not None:
                 return await standalone_form_route(route, ctx, self.renderer)
@@ -194,8 +203,18 @@ class Obox:
             if route.app is not None:
                 return await self.renderer.home(ctx, route)
             return await self.renderer.index(ctx, route.index_view)
+        if route.action == "history" and not route.custom:
+            return await history_route(route, ctx, self.renderer)
         resolve_relation = partial(self.registry.resolve_relation, ctx=ctx, surface=route.surface)
-        records = Records(Fields(ctx, resolve_relation, public=route.public), route.page.resource)
+        prepare_write = None
+        if self.registry.history_enabled:
+            origin = HistoryOrigin(
+                request_id, "public" if route.public else "api" if route.surface == "api" else "ui"
+            )
+            prepare_write = partial(prepare_history, origin=origin)
+        records = Records(
+            Fields(ctx, resolve_relation, public=route.public), route.page.resource, prepare_write
+        )
         if route.surface == "api":
             if route.method not in {"GET", "HEAD"} and route.action != "query":
                 csrf_check(ctx.csrf_token, ctx.request.headers.get("X-CSRF-Token", ""))
