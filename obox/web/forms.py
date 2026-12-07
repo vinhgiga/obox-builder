@@ -12,6 +12,8 @@ from starlette.responses import Response
 
 from obox.apps.registry import HOME_PATH, Route
 from obox.contrib.auth import csrf_check
+from obox.contrib.files.fields import ACCESS
+from obox.contrib.files.web import display_files, upload_url
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden
 from obox.core.i18n import gettext_noop
@@ -106,6 +108,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         else None
     )
     operation = route.action
+    record_id = str(getattr(item, resource.pk.name)) if item is not None else None
     if operation == "read":
         assert item is not None
         assert route.page is not None
@@ -118,7 +121,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             route=route,
             operation=operation,
             record=record,
-            fields=readonly_fields(records, record),
+            fields=await readonly_fields(ctx, records, record, record_id),
             inlines=[(title, rows) for title, _, rows in tables if rows],
             inline_tables=tables,
             inline_kinds=inline_kinds,
@@ -151,7 +154,12 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     if not fields:
         names = [name for name in names if resource.foreign_relations.get(name) not in names]
     inline_names = resource.inlines(operation)
-    names = [name for name in names if name not in inline_names]
+    names = [
+        name
+        for name in names
+        if name not in inline_names
+        and (name not in resource.attachments or (ctx.allows(ACCESS) and name in resource.aliases))
+    ]
     form_data: FormData | None = None
     if ctx.request.method == "POST":
         form_data = await ctx.request.form()
@@ -170,6 +178,8 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                 column = resource.columns.get(name)
                 relation = resource.relations.get(name)
                 value = form_data.get(name)
+                if name in resource.attachments and value is None:
+                    continue
                 if (
                     relation is not None
                     and relation.relation is not None
@@ -212,7 +222,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     else:
                         data[name] = value
             try:
-                if inlines:
+                if inlines or resource.attachments:
                     changes: dict[str, InlineChanges] = {}
                     if operation != "delete":
                         for inline in inlines:
@@ -227,7 +237,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             except RequestError as error:
                 if error.status != 422:
                     raise
-                rows = await form_fields(route, records, names, None, data=data)
+                rows = await form_fields(ctx, route, records, names, None, record_id, data=data)
                 submitted: list[tuple[Inline, list[InlineRow]]] = []
                 for inline in inlines:
                     try:
@@ -267,7 +277,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             target = actions.get("list", ctx.url(HOME_PATH))
         return navigate(ctx.request, target)
 
-    rows = await form_fields(route, records, names, item)
+    rows = await form_fields(ctx, route, records, names, item, record_id)
     tables = []
     inline_kinds = []
     if operation == "delete" and item is not None and "read" in actions:
@@ -280,7 +290,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             for name in inline_names:
                 record.pop(resource.public_name(name), None)
             tables, inline_kinds = read_inline_tables(records, record)
-            rows = readonly_fields(records, record)
+            rows = await readonly_fields(ctx, records, record, record_id)
     return await renderer.page(
         ctx,
         template,
@@ -295,25 +305,39 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     )
 
 
-def readonly_fields(records: Records, data: Json) -> list[Json]:
+async def readonly_fields(
+    ctx: Context, records: Records, data: Json, record_id: str | None
+) -> list[Json]:
     resource = records.resource
     names = {alias: name for name, alias in resource.aliases.items()}
     fields: list[Json] = []
     for alias, value in data.items():
         name = names.get(alias, alias)
-        fields.append(
-            {
-                "label": field_label(resource, name),
-                "value": display_value(value) if name in resource.relations else value,
-                "value_type": field_kind(resource, name),
-                "template": "obox/widgets.html",
-            }
-        )
+        field: Json = {
+            "label": field_label(resource, name),
+            "value": display_value(value) if name in resource.relations else value,
+            "value_type": field_kind(resource, name),
+            "template": "obox/widgets.html",
+        }
+        if name in resource.attachments:
+            field.update(
+                template=widgets["attachment"],
+                url=upload_url(ctx, resource, name),
+                files=await display_files(ctx, resource, name, value, record_id, editing=False),
+            )
+        fields.append(field)
     return fields
 
 
 async def form_fields(
-    route: Route, records: Records, names: list[str], item: Base | None, *, data: Json | None = None
+    ctx: Context,
+    route: Route,
+    records: Records,
+    names: list[str],
+    item: Base | None,
+    record_id: str | None,
+    *,
+    data: Json | None = None,
 ) -> list[Json]:
     resource = records.resource
     schema = resource.schemas.get(route.action)
@@ -323,6 +347,25 @@ async def form_fields(
             name, None if item is None or name in resource.relations else getattr(item, name, None)
         )
         column = resource.columns.get(name)
+        if name in resource.attachments:
+            files = await display_files(ctx, resource, name, value, record_id, editing=True)
+            rule = resource.attachments[name]
+            user = records.ctx.user
+            result.append(
+                {
+                    "name": name,
+                    "label": field_label(resource, name),
+                    "url": upload_url(ctx, resource, name),
+                    "record_id": record_id,
+                    "actor": str(user.id) if user else "",
+                    "files": files,
+                    "value": json.dumps([file["id"] for file in files]),
+                    "accept": ",".join(extension for extension, _ in rule.types),
+                    "max_count": rule.max_count,
+                    "template": widgets["attachment"],
+                }
+            )
+            continue
         relation_name = resource.foreign_relations.get(name, name)
         relation = resource.relations.get(relation_name)
         kind, options, multiple = "text", [], False

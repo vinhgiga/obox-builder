@@ -117,8 +117,13 @@ def predicate(expr: Any, kind: Any, raw: Any, path: str, dialect: str) -> Any:
         if op == "mode":
             continue
         if field_type is not None and op in field_type.operators:
-            expressions.append(field_type.operators[op](expr, value, dialect))
+            try:
+                expressions.append(field_type.operators[op](expr, value, dialect))
+            except ValueError as error:
+                raise invalid(str(error), where) from error
             continue
+        if field_type is not None and field_type.filter_only:
+            raise invalid(f"Unsupported operator {op!r}", where)
         if op in ARRAY_OPERATORS:
             expressions.append(array_operator(dialect, expr, op, value, where))
             continue

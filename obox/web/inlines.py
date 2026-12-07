@@ -107,6 +107,8 @@ class Inline:
         for name, value in values.items():
             if isinstance(value, datetime) and not read_only:
                 values[name] = value.isoformat()[:19]
+            elif name in self.target.attachments and is_array(value):
+                values[name] = json.dumps(list(map(str, value)))
             elif isinstance(value, (list, dict)):
                 values[name] = json.dumps(value, ensure_ascii=False)
         return values
@@ -130,7 +132,12 @@ class Inline:
                 continue
             for name, value in list(values.items()):
                 field = self.target.columns[name]
-                if (
+                if value == "" and name in self.target.attachments:
+                    if row.key:
+                        values[name] = []
+                    else:
+                        del values[name]
+                elif (
                     value == ""
                     and field.column is not None
                     and field.column.nullable

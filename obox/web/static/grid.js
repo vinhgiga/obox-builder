@@ -303,11 +303,12 @@ function filterInput(rule) {
   for (const option of operator.options) {
     option.dataset.label ??= option.text;
     option.text = date && dateLabels[option.value] ? translate(rule, dateLabels[option.value]) : option.dataset.label;
-    option.hidden = option.disabled =
-      (textOperators.includes(option.value) && kind !== "text") ||
-      (orderedOperators.includes(option.value) && !["text", "number", "date", "datetime"].includes(kind));
+    option.hidden = option.disabled = kind === "attachment"
+      ? !["empty", "notEmpty"].includes(option.value)
+      : (textOperators.includes(option.value) && kind !== "text") ||
+        (orderedOperators.includes(option.value) && !["text", "number", "date", "datetime"].includes(kind));
   }
-  if (operator.selectedOptions[0].disabled) operator.value = "equals";
+  if (operator.selectedOptions[0].disabled) operator.value = kind === "attachment" ? "empty" : "equals";
   operator.disabled = !field.value;
   input.type = { datetime: "datetime-local", date: "date", number: "number" }[kind] ?? "text";
   input.step = kind === "number" ? "any" : "1";
@@ -325,7 +326,8 @@ function comparison(rule) {
   let predicate;
   if (operator === "empty" || operator === "notEmpty") {
     const empty = operator === "empty";
-    predicate = kind === "text" ? { [empty ? "in" : "notIn"]: [null, ""] } : { [empty ? "equals" : "not"]: null };
+    predicate = kind === "attachment" ? { isEmpty: empty } :
+      kind === "text" ? { [empty ? "in" : "notIn"]: [null, ""] } : { [empty ? "equals" : "not"]: null };
   } else {
     if (text === "") return;
     const value = kind === "boolean" ? text === "true" :

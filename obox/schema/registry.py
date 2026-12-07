@@ -13,6 +13,7 @@ class FieldType:
     widget: str = "text"
     cell: str = ""
     operators: Mapping[str, FilterOperator] = field(default_factory=dict[str, FilterOperator])
+    filter_only: bool = False
 
 
 field_types: dict[type[TypeEngine[Any]], FieldType] = {}

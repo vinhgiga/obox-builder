@@ -16,6 +16,7 @@ from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.conf import Settings, settings
 from obox.contrib.auth import csrf_check
 from obox.contrib.auth.web import administration, auth_route, authenticate_request, new_session
+from obox.contrib.files.web import serve_file
 from obox.contrib.history.service import HistoryOrigin, prepare_history
 from obox.contrib.history.web import history_route, records_history
 from obox.core.errors import RequestError, forbidden, not_found, unauthorized
@@ -62,7 +63,11 @@ class Obox:
         for route in sorted(self.registry.routes, key=lambda item: ("{" in item.path, item.path)):
             response_model, extra = api_contract(route)
             api = route.surface == "api"
-            status = {"create": 201, "delete": 204}.get(route.action, 200) if api else 200
+            status = (
+                {"create": 201, "file_create": 201, "delete": 204}.get(route.action, 200)
+                if api
+                else 200
+            )
             self.router.add_api_route(
                 route.path,
                 self.endpoint(route),
@@ -115,7 +120,16 @@ class Obox:
         )
         async with self.sessions() as session:
             try:
-                if self.engine.dialect.name == "sqlite" and records_history(self.registry, route):
+                writes_attachments = (
+                    self.registry.files_enabled
+                    and route.page is not None
+                    and not route.custom
+                    and route.action in {"create", "update", "delete"}
+                    and route.method != "GET"
+                )
+                if self.engine.dialect.name == "sqlite" and (
+                    writes_attachments or records_history(self.registry, route)
+                ):
                     await session.execute(text("BEGIN IMMEDIATE"))
                 ctx = Context(
                     request, session, None, path_prefix=router_prefix(request), locale=locale
@@ -194,6 +208,8 @@ class Obox:
 
     async def dispatch(self, route: Route, ctx: Context, request_id: str) -> Response:
         if route.page is None:
+            if route.action.startswith("file_"):
+                return await serve_file(route, ctx, self.registry)
             if route.form is not None:
                 return await standalone_form_route(route, ctx, self.renderer)
             if route.action in {"login", "logout", "csrf"}:

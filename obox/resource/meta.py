@@ -8,9 +8,10 @@ from typing import Any, ClassVar, cast, get_args, get_origin, get_type_hints
 
 from pydantic import ConfigDict, create_model
 from pydantic.alias_generators import to_camel
-from sqlalchemy import Column, inspect
+from sqlalchemy import Column, Table, inspect
 from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
 
+from obox.contrib.files.fields import AttachmentList
 from obox.core.callbacks import invoke
 from obox.db import Base
 from obox.db.types import field_name
@@ -56,10 +57,16 @@ class Resource:
         mapper = cast(Mapper[Any], inspect(model))
         self.hidden = frozenset(map(field_name, config.hidden))
         self.columns: dict[str, Field] = {}
+        self.attachments: dict[str, AttachmentList] = {}
+        self.table_name = (
+            mapper.local_table.fullname if isinstance(mapper.local_table, Table) else key
+        )
         for prop in mapper.column_attrs:
             column = prop.columns[0]
             if isinstance(column, Column):
                 python_type = column_type(column)
+                if isinstance(column.type, AttachmentList):
+                    self.attachments[prop.key] = column.type
                 if python_type in {dict, list}:
                     for parent in model.__mro__:
                         annotation = vars(parent).get("__annotations__", {}).get(prop.key)
@@ -254,6 +261,8 @@ class Resource:
                     )
                 )
             )
+            if op == "create" and attr in self.attachments:
+                optional = self.attachments[attr].min_count == 0
             fields[attr] = (kind, None if optional else ...)
         if op != "read":
             for attr in configured_relations:

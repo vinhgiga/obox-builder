@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from obox.apps.registry import Registry
 from obox.conf import settings
 from obox.contrib.auth import create_user
+from obox.contrib.files.service import collect_files
 from obox.core.errors import RequestError
 from obox.db.engine import make_engine
 from obox.migrations import Migrations
@@ -157,6 +159,27 @@ def routes(ctx: typer.Context, output: Annotated[str, typer.Option("--format")] 
             raise ValueError("--format must be text or json")
 
     run_operation(operation)
+
+
+@cli.command("collect-files")
+def collect_files_command(
+    ctx: typer.Context,
+    older_than_hours: Annotated[int, typer.Option(min=1, max=87600)] = 24,
+) -> None:
+    async def operation() -> None:
+        registry = registry_for(ctx)
+        if not registry.files_enabled:
+            raise ValueError("Install obox.contrib.files in Settings.apps before collecting files")
+        engine = make_engine(registry.settings.database_url)
+        try:
+            sessions = async_sessionmaker(engine)
+            cutoff = datetime.now(UTC) - timedelta(hours=older_than_hours)
+            removed = await collect_files(sessions, registry.settings.media_root, cutoff)
+            typer.echo(f"Removed {removed} file(s).")
+        finally:
+            await engine.dispose()
+
+    run_operation(lambda: asyncio.run(operation()))
 
 
 @cli.command()

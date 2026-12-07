@@ -25,6 +25,7 @@ from obox.views import Action, FormView, GridView, HomeView, IndexView, ModelVie
 HOME_PATH = "/_obox"
 AUTH_APP = "obox.contrib.auth"
 HISTORY_APP = "obox.contrib.history"
+FILES_APP = "obox.contrib.files"
 ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete", "history"})
 PUBLIC = ACTIONS - {"update", "delete", "history"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
@@ -109,6 +110,7 @@ class Registry:
         installed = {app.name for app in self.apps}
         self.auth_enabled = AUTH_APP in installed
         self.history_enabled = HISTORY_APP in installed
+        self.files_enabled = FILES_APP in installed
         if settings.admin_enabled and not self.auth_enabled:
             raise ValueError(f"admin_enabled requires {AUTH_APP} in Settings.apps")
         self.pages: list[ModelPage] = []
@@ -133,6 +135,10 @@ class Registry:
         self.validate_fields()
         self.check_imports()
         for page in self.pages:
+            if page.resource.attachments and not self.files_enabled:
+                raise ValueError(
+                    f"{page.resource.key}: attachments require {FILES_APP} in Settings.apps"
+                )
             if page.resource.history and not self.history_enabled:
                 message = f"{page.resource.key}: history requires {HISTORY_APP} in Settings.apps"
                 raise ValueError(message)
@@ -343,6 +349,8 @@ class Registry:
                             )
                         metadata = self.relation(rel_field.relation.mapper.class_).resource
                     last = segments[-1]
+                    if op != "filter" and last in metadata.attachments:
+                        raise ValueError(f"{resource.key}: attachments only support filtering")
                     queryable = (
                         metadata.columns.keys() & metadata.aliases.keys()
                         | metadata.computed.keys()
@@ -415,6 +423,14 @@ class Registry:
                 raise ValueError(f"{resource.key}: public {action} requires explicit schemas")
             if public and action == "create" and resource.inlines("create"):
                 raise ValueError(f"{resource.key}: inline creation requires an authenticated route")
+            if (
+                public
+                and action == "create"
+                and resource.attachments.keys() & resource.schemas["create"].model_fields.keys()
+            ):
+                raise ValueError(
+                    f"{resource.key}: attachment writes require an authenticated route"
+                )
             if public and action == "create" and not self.auth_enabled:
                 raise ValueError(f"{resource.key}: public create requires {AUTH_APP} for CSRF")
             permission = extra.pop("permission", "list" if action == "query" else action)

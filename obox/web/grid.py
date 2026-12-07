@@ -108,7 +108,9 @@ def field_option(resource: Resource, name: str, key: str) -> Json:
     return {
         "name": key,
         "label": field_label(resource, name),
-        "kind": {
+        "kind": "attachment"
+        if name in resource.attachments
+        else {
             None: "other",
             bool: "boolean",
             str: "text",

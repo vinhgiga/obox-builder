@@ -1,0 +1,23 @@
+{% if read_only %}
+  <dl class="mb-0">
+    <dt class="form-label">{{ _(field.label) }}</dt>
+    <dd class="form-control record-value mb-0">
+      {% for file in field.files %}
+        <div>{% if file.download %}<a href="{{ field.url }}/{{ file.id }}" hx-boost="false">{{ file.filename }}</a>{% else %}{{ file.filename }}{% endif %}</div>
+      {% else %}—{% endfor %}
+    </dd>
+  </dl>
+{% else %}
+  <obox-attachments class="d-grid gap-2" data-url="{{ field.url }}" data-record="{{ field.record_id or '' }}"
+    data-actor="{{ field.actor }}" data-files='{{ field.files|tojson }}' data-max='{{ field.max_count|tojson }}'
+    data-labels='{{ {"rename": _("Rename"), "remove": _("Remove"), "up": _("Move up"), "down": _("Move down"), "failed": _("Upload failed. Select the file again to retry."), "maximum": _("Attachment count is outside the allowed range"), "name": _("File name"), "wait": _("Wait for the upload to finish.")}|tojson }}'>
+    <label>
+      <span class="form-label">{{ _(field.label) }}</span>
+      <input type="file" class="form-control" data-pick multiple {% if field.accept %}accept="{{ field.accept }}"{% endif %}>
+    </label>
+    <input type="hidden" name="{{ field.name }}" value="{{ field.value }}" data-ids>
+    <p class="text-danger mb-0" role="alert" data-error hidden></p>
+    <progress class="w-100" data-progress aria-label="{{ _('Upload progress') }}" hidden></progress>
+    <ul class="list-unstyled d-grid gap-2 mb-0" data-files-list></ul>
+  </obox-attachments>
+{% endif %}

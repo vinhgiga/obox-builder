@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import func, inspect, select
@@ -10,6 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Load, aliased, undefer
 from sqlalchemy.sql.util import ClauseAdapter
 
+from obox.contrib.files.fields import ACCESS
+from obox.contrib.files.service import attachment_ids, save_attachments
 from obox.core.errors import RequestError, forbidden, not_found
 from obox.core.i18n import gettext_noop
 from obox.db import Base
@@ -397,13 +400,22 @@ class Records:
         resource = self.resource
         if resource.history and self.prepare_write is None:
             raise RuntimeError("History tracking requires a request origin")
+        if (
+            item is not None
+            and resource.attachments
+            and self.ctx.session.get_bind().dialect.name == "postgresql"
+        ):
+            item = await self.get(getattr(item, resource.pk.name), lock=True)
         finish = None
         if self.prepare_write is not None:
             item, finish = await self.prepare_write(self, op, item)
         inline_schemas = resource.inlines(op)
         nested: dict[str, list[Schema]] = {}
+        attachments: dict[str, list[UUID]] = {}
+        record_id = str(getattr(item, resource.pk.name)) if item is not None else ""
         if op == "delete":
             assert item is not None
+            attachments = {name: [] for name in resource.attachments}
             for name in inline_schemas:
                 await self.save_inline(name, item, [], None)
             await self.ctx.session.delete(item)
@@ -420,6 +432,20 @@ class Records:
                     422, "INVALID_INPUT", message, ".".join(map(str, first["loc"]))
                 ) from error
             supplied = validated.model_fields_set
+            for name, rule in resource.attachments.items():
+                if name in resource.hidden or name not in schema.model_fields:
+                    continue
+                value = getattr(validated, name)
+                if name in supplied or (op == "create" and value):
+                    if not self.ctx.allows(ACCESS):
+                        raise forbidden()
+                    attachments[name] = attachment_ids(
+                        value,
+                        rule,
+                        name if by_name else resource.public_name(name),
+                    )
+                elif op == "create" and rule.min_count:
+                    raise RequestError(422, "INVALID_INPUT", "Attach at least one file", name)
             for foreign, relation in resource.foreign_relations.items():
                 if foreign in supplied and relation in supplied:
                     raise RequestError(
@@ -432,6 +458,10 @@ class Records:
                 item = resource.model()
                 self.ctx.session.add(item)
             for name in schema.model_fields:
+                if name in resource.attachments:
+                    if name in attachments:
+                        setattr(item, name, attachments[name])
+                    continue
                 if name not in supplied and (op == "update" or resource.explicit[op] is None):
                     continue
                 if name == resource.pk.name or name in resource.hidden:
@@ -458,6 +488,14 @@ class Records:
         except IntegrityError as error:
             raise RequestError(409, "CONFLICT", "Record violates a database constraint") from error
         assert item is not None
+        if attachments:
+            await save_attachments(
+                self.ctx,
+                resource,
+                record_id or str(getattr(item, resource.pk.name)),
+                attachments,
+                operation=op,
+            )
         for name, rows in nested.items():
             await self.save_inline(name, item, rows, (inline_changes or {}).get(name))
         if op != "delete":
