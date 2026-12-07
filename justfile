@@ -13,3 +13,7 @@ dev:
 
 build-font:
     uv run --script tools/build_font.py
+
+extract-messages:
+    uv run pybabel --quiet extract -F babel.cfg --project Obox --sort-output -o obox/web/locale/messages.pot obox
+    uv run pybabel update -i obox/web/locale/messages.pot -d obox/web/locale

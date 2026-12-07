@@ -23,14 +23,22 @@ from obox.core.principal import SUPERUSER_PERMISSION
 from obox.query.state import Json, is_object
 from obox.web.context import Context, router_prefix
 from obox.web.http import body, navigate
+from obox.web.i18n import Localizer
 from obox.web.render import Renderer
 
 COOKIE = "obox_session"
 
 
-async def request_context(request: Request, session: AsyncSession) -> Context:
+async def request_context(request: Request, session: AsyncSession, locale: Localizer) -> Context:
     principal, csrf = await read_session(session, request.cookies.get(COOKIE))
-    return Context(request, session, principal, csrf_token=csrf, path_prefix=router_prefix(request))
+    return Context(
+        request,
+        session,
+        principal,
+        csrf_token=csrf,
+        path_prefix=router_prefix(request),
+        locale=locale,
+    )
 
 
 async def new_session(
@@ -64,7 +72,7 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
             else await renderer.page(
                 ctx,
                 "obox/login.html",
-                "Sign in",
+                ctx.locale.gettext("Sign in"),
                 csrf=token,
             )
         )
@@ -103,7 +111,9 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
     except RequestError as error:
         if api:
             raise
-        return await renderer.page(ctx, "obox/login.html", "Sign in", error=str(error), status=401)
+        return await renderer.page(
+            ctx, "obox/login.html", ctx.locale.gettext("Sign in"), error=str(error), status=401
+        )
     response = Response(status_code=204) if api else navigate(request, ctx.url(HOME_PATH))
     await new_session(ctx, response, settings, user)
     return response
@@ -193,7 +203,7 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
     return await renderer.page(
         ctx,
         "obox/admin.html",
-        "Administration",
+        ctx.locale.gettext("Administration"),
         users=users,
         roles=roles,
         permissions=sorted(permissions),

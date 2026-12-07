@@ -5,14 +5,17 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, s
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry, Route
+from obox.core.i18n import gettext_noop
 from obox.core.principal import SUPERUSER_PERMISSION
 from obox.views import IndexView
 from obox.web.context import Context
+from obox.web.i18n import Localization, Localizer
 
 
 class Renderer:
     def __init__(self, registry: Registry):
         self.registry = registry
+        self.localization = Localization(registry)
         paths = [app.path / "templates" for app in reversed(registry.apps)]
         self.environment = Environment(
             loader=ChoiceLoader([FileSystemLoader(paths), PackageLoader("obox.web", "templates")]),
@@ -47,18 +50,41 @@ class Renderer:
             value = value[len(app) + 1 :]
         return f"/_obox/static/{app}/{value}"
 
-    async def fragment(self, template: str, **values: Any) -> str:
-        return await self.environment.get_template(template).render_async(**values)
+    async def fragment(
+        self,
+        template: str,
+        *,
+        ctx: Context | None = None,
+        locale: Localizer | None = None,
+        **values: Any,
+    ) -> str:
+        locale = ctx.locale if ctx is not None else locale or self.localization.default
+        if ctx is not None:
+            values["ctx"] = ctx
+        return await self.environment.get_template(template).render_async(
+            _=locale.gettext,
+            pgettext=locale.pgettext,
+            ngettext=locale.ngettext,
+            localize=locale.format,
+            **values,
+        )
 
     def app_links(self, ctx: Context) -> dict[str, str]:
-        return {ctx.url(app.home_path): label(app.label) for app in self.registry.apps}
+        return {
+            ctx.url(app.home_path): ctx.locale.gettext(label(app.label))
+            for app in self.registry.apps
+        }
 
     def can_admin(self, ctx: Context) -> bool:
         return self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION)
 
     async def index(self, ctx: Context, view: type[IndexView]) -> HTMLResponse:
         return await self.page(
-            ctx, view.template, view.title, apps=self.app_links(ctx), admin=self.can_admin(ctx)
+            ctx,
+            view.template,
+            ctx.locale.gettext(view.title),
+            apps=self.app_links(ctx),
+            admin=self.can_admin(ctx),
         )
 
     async def home(self, ctx: Context, route: Route) -> HTMLResponse:
@@ -84,9 +110,12 @@ class Renderer:
         return await self.page(
             ctx,
             view.template,
-            view.title or label(app.label),
+            ctx.locale.gettext(view.title or label(app.label)),
             route=route,
-            resources=[(label(name), url, api) for name, (url, api) in resources.items()],
+            resources=[
+                (ctx.locale.gettext(label(name)), url, api)
+                for name, (url, api) in resources.items()
+            ],
         )
 
     async def page(
@@ -100,15 +129,20 @@ class Renderer:
         **values: Any,
     ) -> HTMLResponse:
         request = ctx.request
+        translate = ctx.locale.gettext
+        if isinstance(values.get("error"), str):
+            values["error"] = translate(values["error"])
         csrf = values.pop("csrf", ctx.csrf_token)
         grids = self.grids(ctx)
         page = route.page if route else None
         app = page.app if page else (route.app if route else None)
         is_grid = bool(route and route.action == "list" and status == 200)
         if is_grid and route is not None:
-            values["view_name"] = view_label(route)
+            values["view_name"] = translate(view_label(route))
             values["views"] = {
-                ctx.url(item.path): view_label(item) for item in grids if item.page is page
+                ctx.url(item.path): translate(view_label(item))
+                for item in grids
+                if item.page is page
             }
         resources: dict[tuple[str, str], Route] = {}
         for item in grids:
@@ -117,7 +151,7 @@ class Renderer:
             if key not in resources or not item.grid:
                 resources[key] = item
         tabs = [
-            (ctx.url(item.path), label(resource), page is item.page)
+            (ctx.url(item.path), translate(label(resource)), page is item.page)
             for (app_label, resource), item in resources.items()
             if page is not None and app_label == page.app.label
         ]
@@ -134,18 +168,23 @@ class Renderer:
             imports={name: ctx.url(url) for name, url in self.imports.items()},
             styles=[ctx.url(url) for url in self.styles],
             links=self.links(ctx),
-            app_name=label(app.label) if app else "",
+            app_name=translate(label(app.label)) if app else "",
             app_url=ctx.url(app.home_path) if app else "",
             app_links={name: url for url, name in self.app_links(ctx).items()},
             resource_tabs=tabs,
             is_grid=is_grid,
             admin=self.can_admin(ctx),
         )
+        return self.html(html, ctx.locale, status=status)
+
+    @staticmethod
+    def html(html: str, locale: Localizer, *, status: int = 200) -> HTMLResponse:
         return HTMLResponse(
             html,
             status_code=status,
             headers={
-                "Vary": "HX-Request, HX-History-Restore-Request",
+                "Vary": "Accept-Language, HX-Request, HX-History-Restore-Request",
+                "Content-Language": locale.language,
                 "Cache-Control": "no-store",
             },
         )
@@ -153,10 +192,10 @@ class Renderer:
     def links(self, ctx: Context) -> dict[str, str]:
         links: dict[str, str] = {}
         if self.can_admin(ctx):
-            links[ctx.url("/_obox/admin")] = "Administration"
+            links[ctx.url("/_obox/admin")] = ctx.locale.gettext("Administration")
         for route in self.grids(ctx):
             assert route.page is not None
-            links[ctx.url(route.path)] = label(route.grid or route.page.name)
+            links[ctx.url(route.path)] = ctx.locale.gettext(label(route.grid or route.page.name))
         return links
 
     def grids(self, ctx: Context) -> list[Route]:
@@ -176,4 +215,4 @@ def label(name: str) -> str:
 
 
 def view_label(route: Route) -> str:
-    return label(route.grid) if route.grid else "Grid view"
+    return label(route.grid) if route.grid else gettext_noop("Grid view")

@@ -9,7 +9,7 @@ from uuid import uuid4
 from fastapi import APIRouter, FastAPI, Request, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 
 from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.auth import csrf_check
@@ -25,6 +25,7 @@ from obox.web.context import HOME_ROUTE, Context, router_prefix
 from obox.web.forms import form_route
 from obox.web.grid import grid_route
 from obox.web.http import navigate
+from obox.web.i18n import Localizer
 from obox.web.render import Renderer
 
 logger = logging.getLogger(__name__)
@@ -104,9 +105,14 @@ class Obox:
                 return self.asset(route, request)
             except RequestError as error:
                 return Response(status_code=error.status)
+        locale = (
+            self.renderer.localization.select(",".join(request.headers.getlist("Accept-Language")))
+            if route.surface == "html"
+            else self.renderer.localization.default
+        )
         async with self.sessions() as session:
             try:
-                ctx = await request_context(request, session)
+                ctx = await request_context(request, session, locale)
                 if not route.public:
                     if ctx.user is None:
                         raise unauthorized()
@@ -117,13 +123,14 @@ class Obox:
                 return response
             except RequestError as error:
                 await session.rollback()
-                return await self.render_error(route, request, ctx, error)
+                return await self.render_error(route, request, ctx, locale, error)
             except IntegrityError:
                 await session.rollback()
                 return await self.render_error(
                     route,
                     request,
                     ctx,
+                    locale,
                     RequestError(409, "CONFLICT", "Duplicate or invalid entry"),
                 )
             except Exception:
@@ -133,11 +140,17 @@ class Obox:
                     route,
                     request,
                     ctx,
+                    locale,
                     RequestError(500, "INTERNAL_ERROR", "Internal server error"),
                 )
 
     async def render_error(
-        self, route: Route, request: Request, ctx: Context | None, error: RequestError
+        self,
+        route: Route,
+        request: Request,
+        ctx: Context | None,
+        locale: Localizer,
+        error: RequestError,
     ) -> Response:
         if route.surface == "api":
             return JSONResponse(error.payload(), status_code=error.status)
@@ -147,13 +160,15 @@ class Obox:
             return await self.renderer.page(
                 ctx,
                 "obox/error.html",
-                "Request failed",
+                locale.gettext("Request failed"),
                 route=route,
                 error=str(error),
                 status=error.status,
             )
-        html = await self.renderer.fragment("obox/error.html", error=str(error))
-        return HTMLResponse(html, status_code=error.status)
+        html = await self.renderer.fragment(
+            "obox/error.html", locale=locale, error=locale.gettext(str(error))
+        )
+        return self.renderer.html(html, locale, status=error.status)
 
     def asset(self, route: Route, request: Request) -> FileResponse:
         directory = STATIC

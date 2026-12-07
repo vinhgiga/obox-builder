@@ -1,0 +1,812 @@
+# Vietnamese translations for Obox.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the Obox project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Obox VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-07 11:46+0700\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: \n"
+"Language: vi\n"
+"Language-Team: \n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: obox/web/grid.py:33
+msgid "A → Z"
+msgstr "A → Z"
+
+#: obox/web/templates/obox/admin.html:13
+msgid "Active"
+msgstr "Đang hoạt động"
+
+#: obox/web/templates/obox/inline_form.html:74
+#, python-brace-format
+msgid "Add another {model}"
+msgstr "Thêm {model}"
+
+#: obox/web/templates/obox/grid.html:102 obox/web/templates/obox/grid.html:140
+msgid "Add condition"
+msgstr "Thêm điều kiện"
+
+#: obox/web/templates/obox/grid.html:103 obox/web/templates/obox/grid.html:145
+msgid "Add condition group"
+msgstr "Thêm nhóm điều kiện"
+
+#: obox/web/grid.py:42 obox/web/templates/obox/grid.html:43
+msgid "Add group field"
+msgstr "Thêm trường phân nhóm"
+
+#: obox/web/templates/obox/grid.html:43
+msgid "Add sort field"
+msgstr "Thêm trường sắp xếp"
+
+#: obox/web/grid.py:41
+msgid "Add subgroup"
+msgstr "Thêm nhóm con"
+
+#: obox/web/auth.py:206 obox/web/render.py:195
+#: obox/web/templates/obox/index.html:3 obox/web/templates/obox/page.html:18
+msgid "Administration"
+msgstr "Quản trị"
+
+#: obox/web/grid.py:47
+msgid "After"
+msgstr "Sau"
+
+#: obox/web/templates/obox/grid.html:138
+msgid "All conditions match"
+msgstr "Thỏa tất cả điều kiện"
+
+#: obox/web/templates/obox/grid.html:138
+msgid "Any condition matches"
+msgstr "Thỏa ít nhất một điều kiện"
+
+#: obox/web/templates/obox/index.html:11 obox/web/templates/obox/page.html:8
+msgid "Applications"
+msgstr "Ứng dụng"
+
+#: obox/web/grid.py:39 obox/web/templates/obox/grid.html:58
+msgid "Ascending"
+msgstr "Tăng dần"
+
+#: obox/web/templates/obox/grid.html:120
+msgid "At least"
+msgstr "Lớn hơn hoặc bằng"
+
+#: obox/web/templates/obox/grid.html:119
+msgid "At most"
+msgstr "Nhỏ hơn hoặc bằng"
+
+#: obox/web/templates/obox/grid.html:168
+msgid "Average"
+msgstr "Trung bình"
+
+#: obox/web/grid.py:62
+msgid "Avg"
+msgstr "Trung bình"
+
+#: obox/web/templates/obox/record.html:16
+msgid "Back to records"
+msgstr "Về danh sách bản ghi"
+
+#: obox/web/grid.py:45
+msgid "Before"
+msgstr "Trước"
+
+#: obox/web/http.py:17
+msgid "Body exceeds 100 KB"
+msgstr ""
+
+#: obox/auth/__init__.py:77
+msgid "CSRF token missing or invalid"
+msgstr "Thiếu mã CSRF hoặc mã không hợp lệ"
+
+#: obox/web/templates/obox/record.html:33
+msgid "Cancel"
+msgstr "Hủy"
+
+#: obox/web/templates/obox/grid.html:162
+msgid "Choose a field"
+msgstr "Chọn một trường"
+
+#: obox/web/templates/obox/grid.html:125
+msgid "Choose a value"
+msgstr "Chọn một giá trị"
+
+#: obox/web/templates/obox/grid.html:181
+msgid "Close find bar"
+msgstr "Đóng thanh tìm kiếm"
+
+#: obox/web/templates/obox/grid.html:36
+msgid "Collapse all"
+msgstr "Thu gọn tất cả"
+
+#: obox/web/templates/obox/grid.html:117
+msgid "Contains"
+msgstr "Chứa"
+
+#: obox/web/grid.py:31
+msgid "Could not load records."
+msgstr "Không tải được bản ghi."
+
+#: obox/web/grid.py:32
+msgid "Could not load records. Try again."
+msgstr "Không tải được bản ghi. Hãy thử lại."
+
+#: obox/web/grid.py:59 obox/web/templates/obox/grid.html:168
+msgid "Count"
+msgstr "Số lượng"
+
+#: obox/web/templates/obox/admin.html:37
+msgid "Create role"
+msgstr "Tạo vai trò"
+
+#: obox/web/templates/obox/admin.html:9
+msgid "Create user"
+msgstr "Tạo người dùng"
+
+#: obox/web/forms.py:60
+#, python-brace-format
+msgid "Create {resource}"
+msgstr "Tạo {resource}"
+
+#: obox/web/templates/obox/record.html:18
+#: obox/web/templates/obox/record.html:23 obox/web/templates/obox/rows.html:15
+msgid "Delete"
+msgstr "Xóa"
+
+#: obox/web/templates/obox/admin.html:48
+msgid "Delete role"
+msgstr "Xóa vai trò"
+
+#: obox/web/templates/obox/record.html:10
+msgid "Delete this record?"
+msgstr "Xóa bản ghi này?"
+
+#: obox/web/forms.py:62
+#, python-brace-format
+msgid "Delete {resource}"
+msgstr "Xóa {resource}"
+
+#: obox/web/grid.py:40 obox/web/templates/obox/grid.html:58
+msgid "Descending"
+msgstr "Giảm dần"
+
+#: obox/web/templates/obox/admin.html:21
+msgid "Disable user"
+msgstr "Vô hiệu hóa người dùng"
+
+#: obox/web/templates/obox/admin.html:13
+msgid "Disabled"
+msgstr "Đã vô hiệu hóa"
+
+#: obox/web/templates/obox/grid.html:20
+msgid "Drag to reorder or use the up and down arrow keys"
+msgstr "Kéo để đổi thứ tự hoặc dùng phím mũi tên lên và xuống"
+
+#: obox/web/application.py:134
+msgid "Duplicate or invalid entry"
+msgstr "Bản ghi bị trùng hoặc không hợp lệ"
+
+#: obox/web/templates/obox/record.html:17 obox/web/templates/obox/rows.html:14
+msgid "Edit"
+msgstr "Chỉnh sửa"
+
+#: obox/web/templates/obox/results.html:7
+msgid "Empty"
+msgstr "Trống"
+
+#: obox/web/templates/obox/admin.html:21
+msgid "Enable user"
+msgstr "Kích hoạt người dùng"
+
+#: obox/web/templates/obox/grid.html:118
+msgid "Ends with"
+msgstr "Kết thúc bằng"
+
+#: obox/web/auth.py:168
+msgid "Enter a password of 8-1024 characters"
+msgstr "Nhập mật khẩu dài từ 8 đến 1024 ký tự"
+
+#: obox/web/auth.py:178
+msgid "Enter a role name of 1-150 characters"
+msgstr "Nhập tên vai trò dài từ 1 đến 150 ký tự"
+
+#: obox/auth/__init__.py:105
+msgid "Enter a username and a password of 8-1024 characters"
+msgstr "Nhập tên người dùng và mật khẩu dài từ 8 đến 1024 ký tự"
+
+#: obox/web/templates/obox/grid.html:37
+msgid "Expand all"
+msgstr "Mở rộng tất cả"
+
+#: obox/resource/service.py:292
+msgid "Expected a list of IDs"
+msgstr ""
+
+#: obox/web/auth.py:87
+msgid "Expected an object"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:160
+msgid "Field"
+msgstr "Trường"
+
+#: obox/resource/service.py:398
+msgid "Field required"
+msgstr "Trường này là bắt buộc"
+
+#: obox/web/templates/obox/grid.html:96 obox/web/templates/obox/grid.html:97
+msgid "Filter"
+msgstr "Lọc"
+
+#: obox/web/templates/obox/grid.html:110
+msgid "Filter field"
+msgstr "Trường cần lọc"
+
+#: obox/web/templates/obox/grid.html:77
+msgid "Find a field"
+msgstr "Tìm trường"
+
+#: obox/web/templates/obox/grid.html:46 obox/web/templates/obox/grid.html:77
+msgid "Find a field…"
+msgstr "Tìm trường…"
+
+#: obox/web/templates/obox/grid.html:46
+msgid "Find a group field"
+msgstr "Tìm trường phân nhóm"
+
+#: obox/web/templates/obox/grid.html:46
+msgid "Find a sort field"
+msgstr "Tìm trường sắp xếp"
+
+#: obox/web/templates/obox/grid.html:189
+msgid "Find a view"
+msgstr "Tìm chế độ xem"
+
+#: obox/web/templates/obox/grid.html:189
+msgid "Find a view…"
+msgstr "Tìm chế độ xem…"
+
+#: obox/web/templates/obox/grid.html:176 obox/web/templates/obox/grid.html:177
+msgid "Find in grid"
+msgstr "Tìm trong bảng"
+
+#: obox/web/templates/obox/grid.html:177
+msgid "Find in grid…"
+msgstr "Tìm trong bảng…"
+
+#: obox/web/grid.py:55
+msgid "Finding…"
+msgstr "Đang tìm…"
+
+#: obox/web/templates/obox/grid.html:120
+msgid "Greater than"
+msgstr "Lớn hơn"
+
+#: obox/web/templates/obox/grid.html:69
+msgid "Grid controls"
+msgstr "Điều khiển bảng"
+
+#: obox/web/templates/obox/results.html:46
+msgid "Grid summary"
+msgstr "Tổng hợp dữ liệu trong bảng"
+
+#: obox/web/render.py:218
+msgid "Grid view"
+msgstr "Dạng bảng"
+
+#: obox/web/grid.py:427 obox/web/templates/obox/grid.html:152
+msgid "Group"
+msgstr "Phân nhóm"
+
+#: obox/web/templates/obox/grid.html:152
+msgid "Group by"
+msgstr "Phân nhóm theo"
+
+#: obox/web/templates/obox/grid.html:57
+msgid "Group direction"
+msgstr "Thứ tự nhóm"
+
+#: obox/web/templates/obox/grid.html:54
+msgid "Group field"
+msgstr "Trường phân nhóm"
+
+#: obox/web/grid.py:429
+#, python-brace-format
+msgid "Grouped by {count} field"
+msgid_plural "Grouped by {count} fields"
+msgstr[0] "Đã nhóm theo {count} trường"
+
+#: obox/web/templates/obox/grid.html:91
+msgid "Hide all"
+msgstr "Ẩn tất cả"
+
+#: obox/web/templates/obox/grid.html:76
+msgid "Hide fields"
+msgstr "Ẩn trường"
+
+#: obox/web/grid.py:36
+msgid "High → low"
+msgstr "Cao → thấp"
+
+#: obox/web/application.py:144
+msgid "Internal server error"
+msgstr "Lỗi máy chủ"
+
+#: obox/resource/service.py:299
+msgid "Invalid or duplicate relation ID"
+msgstr ""
+
+#: obox/auth/__init__.py:82 obox/auth/__init__.py:86 obox/auth/__init__.py:89
+msgid "Invalid username or password"
+msgstr "Tên người dùng hoặc mật khẩu không đúng"
+
+#: obox/web/templates/obox/grid.html:116
+msgid "Is"
+msgstr "Bằng"
+
+#: obox/web/templates/obox/grid.html:121
+msgid "Is empty"
+msgstr "Để trống"
+
+#: obox/web/templates/obox/grid.html:116
+msgid "Is not"
+msgstr "Khác"
+
+#: obox/web/templates/obox/grid.html:121
+msgid "Is not empty"
+msgstr "Có giá trị"
+
+#: obox/web/grid.py:44
+msgid "Is not on"
+msgstr "Khác ngày"
+
+#: obox/web/grid.py:43
+msgid "Is on"
+msgstr "Cùng ngày"
+
+#: obox/web/templates/obox/grid.html:25
+msgid "Join conditions"
+msgstr "Nối điều kiện"
+
+#: obox/web/templates/obox/grid.html:119
+msgid "Less than"
+msgstr "Nhỏ hơn"
+
+#: obox/web/templates/obox/rows.html:24
+msgid "Load more records"
+msgstr "Tải thêm bản ghi"
+
+#: obox/web/templates/obox/results.html:15
+msgid "Load records"
+msgstr "Tải bản ghi"
+
+#: obox/web/grid.py:35
+msgid "Low → high"
+msgstr "Thấp → cao"
+
+#: obox/web/http.py:24
+msgid "Malformed JSON body"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:137
+msgid "Match this group"
+msgstr "Điều kiện của nhóm"
+
+#: obox/web/grid.py:56
+msgid "Match unavailable"
+msgstr "Không tải được kết quả"
+
+#: obox/web/grid.py:61
+msgid "Max"
+msgstr "Lớn nhất"
+
+#: obox/web/templates/obox/grid.html:169
+msgid "Maximum"
+msgstr "Lớn nhất"
+
+#: obox/web/grid.py:60
+msgid "Min"
+msgstr "Nhỏ nhất"
+
+#: obox/web/templates/obox/grid.html:169
+msgid "Minimum"
+msgstr "Nhỏ nhất"
+
+#: obox/web/templates/obox/admin.html:25
+msgid "New password"
+msgstr "Mật khẩu mới"
+
+#: obox/web/templates/obox/grid.html:75
+msgid "New record"
+msgstr "Bản ghi mới"
+
+#: obox/web/grid.py:38
+msgid "Newest → oldest"
+msgstr "Mới nhất → cũ nhất"
+
+#: obox/web/templates/obox/results.html:38
+msgid "Next groups"
+msgstr "Các nhóm tiếp theo"
+
+#: obox/web/templates/obox/grid.html:180
+msgid "Next match"
+msgstr "Kết quả tiếp theo"
+
+#: obox/web/templates/obox/grid.html:180
+msgid "Next match (Enter)"
+msgstr "Kết quả tiếp theo (Enter)"
+
+#: obox/web/i18n.py:61 obox/web/templates/obox/grid.html:125
+#: obox/web/templates/obox/inline_form.html:14
+msgid "No"
+msgstr "Không"
+
+#: obox/web/templates/obox/index.html:19
+msgid "No applications installed."
+msgstr "Chưa cài ứng dụng nào."
+
+#: obox/web/templates/obox/grid.html:138
+msgid "No conditions match"
+msgstr "Không thỏa điều kiện nào"
+
+#: obox/web/templates/obox/grid.html:50 obox/web/templates/obox/grid.html:89
+msgid "No fields found"
+msgstr "Không tìm thấy trường nào"
+
+#: obox/web/templates/obox/results.html:41
+msgid "No matching groups."
+msgstr "Không có nhóm nào phù hợp."
+
+#: obox/web/templates/obox/rows.html:20
+msgid "No matching records."
+msgstr "Không có bản ghi nào phù hợp."
+
+#: obox/web/templates/obox/inline_form.html:67
+msgid "No records."
+msgstr "Không có bản ghi."
+
+#: obox/web/templates/obox/home.html:8
+msgid "No resources available."
+msgstr "Không có tài nguyên nào."
+
+#: obox/web/templates/obox/grid.html:195
+msgid "No views found"
+msgstr "Không tìm thấy chế độ xem nào"
+
+#: obox/web/grid.py:37
+msgid "Oldest → newest"
+msgstr "Cũ nhất → mới nhất"
+
+#: obox/web/grid.py:48
+msgid "On or after"
+msgstr "Trong hoặc sau ngày"
+
+#: obox/web/grid.py:46
+msgid "On or before"
+msgstr "Trong hoặc trước ngày"
+
+#: obox/web/templates/obox/grid.html:166
+msgid "Operation"
+msgstr "Phép tính"
+
+#: obox/web/templates/obox/grid.html:115
+msgid "Operator"
+msgstr "Toán tử"
+
+#: obox/web/templates/obox/admin.html:8 obox/web/templates/obox/login.html:6
+msgid "Password"
+msgstr "Mật khẩu"
+
+#: obox/web/templates/obox/admin.html:45
+msgid "Permissions"
+msgstr "Quyền"
+
+#: obox/web/templates/obox/results.html:32
+msgid "Previous groups"
+msgstr "Các nhóm trước"
+
+#: obox/web/templates/obox/grid.html:179
+msgid "Previous match"
+msgstr "Kết quả trước"
+
+#: obox/web/templates/obox/grid.html:179
+msgid "Previous match (Shift+Enter)"
+msgstr "Kết quả trước (Shift+Enter)"
+
+#: obox/web/templates/obox/results.html:32 obox/web/templates/obox/rows.html:3
+msgid "Previous records"
+msgstr "Các bản ghi trước"
+
+#: obox/query/state.py:33
+msgid "Query exceeds the complexity limit"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:28
+msgid "Record"
+msgstr "Bản ghi"
+
+#: obox/web/templates/obox/record.html:15
+msgid "Record actions"
+msgstr "Thao tác với bản ghi"
+
+#: obox/core/errors.py:24
+msgid "Record not found"
+msgstr "Không tìm thấy bản ghi"
+
+#: obox/resource/service.py:440
+msgid "Record violates a database constraint"
+msgstr "Bản ghi vi phạm ràng buộc cơ sở dữ liệu"
+
+#: obox/web/templates/obox/results.html:21
+msgid "Records"
+msgstr "Bản ghi"
+
+#: obox/resource/service.py:288
+msgid "Relation is read-only"
+msgstr ""
+
+#: obox/web/templates/obox/inline_form.html:33
+#: obox/web/templates/obox/inline_form.html:52
+msgid "Remove"
+msgstr "Xóa"
+
+#: obox/web/templates/obox/grid.html:127
+msgid "Remove condition"
+msgstr "Xóa điều kiện"
+
+#: obox/web/templates/obox/grid.html:141
+msgid "Remove condition group"
+msgstr "Xóa nhóm điều kiện"
+
+#: obox/web/templates/obox/grid.html:60
+msgid "Remove group"
+msgstr "Xóa nhóm"
+
+#: obox/web/templates/obox/grid.html:60
+msgid "Remove sort"
+msgstr "Xóa cách sắp xếp"
+
+#: obox/web/templates/obox/inline_form.html:36
+#, python-brace-format
+msgid "Remove unsaved {model}"
+msgstr "Xóa {model} chưa lưu"
+
+#: obox/web/templates/obox/grid.html:128
+msgid "Reorder condition"
+msgstr "Đổi thứ tự điều kiện"
+
+#: obox/web/templates/obox/grid.html:142
+msgid "Reorder condition group"
+msgstr "Đổi thứ tự nhóm điều kiện"
+
+#: obox/web/templates/obox/grid.html:61
+msgid "Reorder group"
+msgstr "Đổi thứ tự nhóm"
+
+#: obox/web/templates/obox/grid.html:61
+msgid "Reorder sort"
+msgstr "Đổi thứ tự ưu tiên sắp xếp"
+
+#: obox/web/templates/obox/grid.html:85
+#, python-brace-format
+msgid "Reorder {field}"
+msgstr "Đổi vị trí trường {field}"
+
+#: obox/web/application.py:163
+msgid "Request failed"
+msgstr "Yêu cầu thất bại"
+
+#: obox/web/templates/obox/admin.html:26
+msgid "Reset password"
+msgstr "Đặt lại mật khẩu"
+
+#: obox/web/templates/obox/home.html:2 obox/web/templates/obox/page.html:31
+msgid "Resources"
+msgstr "Tài nguyên"
+
+#: obox/web/templates/obox/admin.html:36 obox/web/templates/obox/admin.html:44
+msgid "Role name"
+msgstr "Tên vai trò"
+
+#: obox/web/templates/obox/admin.html:17 obox/web/templates/obox/admin.html:33
+#: obox/web/templates/obox/index.html:6
+msgid "Roles"
+msgstr "Vai trò"
+
+#: obox/web/templates/obox/results.html:26
+msgid "Row number"
+msgstr "Số thứ tự dòng"
+
+#: obox/web/templates/obox/record.html:25
+msgid "Save"
+msgstr "Lưu"
+
+#: obox/web/templates/obox/record.html:27
+msgid "Save and add another"
+msgstr "Lưu và thêm mới"
+
+#: obox/web/templates/obox/record.html:30
+msgid "Save and continue editing"
+msgstr "Lưu và tiếp tục chỉnh sửa"
+
+#: obox/web/templates/obox/admin.html:48
+msgid "Save role"
+msgstr "Lưu vai trò"
+
+#: obox/web/templates/obox/admin.html:20
+msgid "Save roles"
+msgstr "Lưu các vai trò"
+
+#: obox/web/templates/obox/grid.html:175
+msgid "Search"
+msgstr "Tìm kiếm"
+
+#: obox/web/grid.py:54
+msgid "Search unavailable"
+msgstr "Không tìm kiếm được"
+
+#: obox/web/templates/obox/grid.html:92
+msgid "Show all"
+msgstr "Hiện tất cả"
+
+#: obox/web/templates/obox/grid.html:99
+msgid "Show records when these conditions match"
+msgstr "Hiện bản ghi thỏa các điều kiện sau"
+
+#: obox/web/auth.py:75 obox/web/auth.py:115
+#: obox/web/templates/obox/login.html:9 obox/web/templates/obox/page.html:26
+msgid "Sign in"
+msgstr "Đăng nhập"
+
+#: obox/core/errors.py:16
+msgid "Sign in to continue"
+msgstr "Đăng nhập để tiếp tục"
+
+#: obox/web/templates/obox/page.html:21
+msgid "Sign out"
+msgstr "Đăng xuất"
+
+#: obox/web/templates/obox/grid.html:155
+msgid "Sort"
+msgstr "Sắp xếp"
+
+#: obox/web/grid.py:53 obox/web/templates/obox/grid.html:155
+msgid "Sort by"
+msgstr "Sắp xếp theo"
+
+#: obox/web/templates/obox/grid.html:57
+msgid "Sort direction"
+msgstr "Thứ tự sắp xếp"
+
+#: obox/web/templates/obox/grid.html:54
+msgid "Sort field"
+msgstr "Trường sắp xếp"
+
+#: obox/web/grid.py:52
+msgid "Sort within groups by"
+msgstr "Sắp xếp trong từng nhóm theo"
+
+#: obox/web/templates/obox/grid.html:117
+msgid "Starts with"
+msgstr "Bắt đầu bằng"
+
+#: obox/web/grid.py:63 obox/web/templates/obox/grid.html:168
+msgid "Sum"
+msgstr "Tổng"
+
+#: obox/web/templates/obox/grid.html:159
+msgid "Summaries"
+msgstr "Tổng hợp"
+
+#: obox/web/templates/obox/grid.html:159
+msgid "Summarize a field"
+msgstr "Tổng hợp theo trường"
+
+#: obox/web/templates/obox/admin.html:13
+msgid "Superuser"
+msgstr "Quản trị viên cấp cao"
+
+#: obox/web/templates/obox/grid.html:71
+msgid "Toggle views"
+msgstr "Hiện hoặc ẩn danh sách chế độ xem"
+
+#: obox/web/auth.py:196
+msgid "Unknown administration action"
+msgstr "Thao tác quản trị không hợp lệ"
+
+#: obox/web/auth.py:182
+msgid "Unknown permission"
+msgstr "Quyền không hợp lệ"
+
+#: obox/web/forms.py:61
+#, python-brace-format
+msgid "Update {resource}"
+msgstr "Cập nhật {resource}"
+
+#: obox/web/auth.py:142
+msgid "Use the CLI to manage superusers"
+msgstr "Dùng dòng lệnh để quản lý quản trị viên cấp cao"
+
+#: obox/web/templates/obox/admin.html:7 obox/web/templates/obox/login.html:5
+msgid "Username"
+msgstr "Tên người dùng"
+
+#: obox/web/auth.py:108
+msgid "Username and password are required"
+msgstr "Cần nhập tên người dùng và mật khẩu"
+
+#: obox/web/templates/obox/admin.html:3 obox/web/templates/obox/index.html:5
+msgid "Users"
+msgstr "Người dùng"
+
+#: obox/web/templates/obox/grid.html:123 obox/web/templates/obox/grid.html:124
+msgid "Value"
+msgstr "Giá trị"
+
+#: obox/web/templates/obox/grid.html:123
+msgid "Value…"
+msgstr "Giá trị…"
+
+#: obox/web/templates/obox/rows.html:13
+msgid "View"
+msgstr "Xem"
+
+#: obox/web/templates/obox/grid.html:190
+msgid "Views"
+msgstr "Chế độ xem"
+
+#: obox/web/grid.py:49 obox/web/templates/obox/grid.html:24
+msgid "Where"
+msgstr "Khi"
+
+#: obox/web/i18n.py:61 obox/web/templates/obox/grid.html:125
+#: obox/web/templates/obox/inline_form.html:13
+msgid "Yes"
+msgstr "Có"
+
+#: obox/core/errors.py:20
+msgid "You do not have permission for this action"
+msgstr "Bạn không có quyền thực hiện thao tác này"
+
+#: obox/web/grid.py:34
+msgid "Z → A"
+msgstr "Z → A"
+
+#: obox/web/grid.py:50 obox/web/templates/obox/grid.html:26
+msgid "and"
+msgstr "và"
+
+#: obox/web/grid.py:51 obox/web/templates/obox/grid.html:26
+msgid "or"
+msgstr "hoặc"
+
+#: obox/web/templates/obox/results.html:8
+#: obox/web/templates/obox/results.html:47
+#, python-brace-format
+msgid "{count} record"
+msgid_plural "{count} records"
+msgstr[0] "{count} bản ghi"
+
+#: obox/web/templates/obox/inline_form.html:5
+#, python-brace-format
+msgid "{model} {field}"
+msgstr "{field} ({model})"
+
+#: obox/web/templates/obox/inline_form.html:47
+#, python-brace-format
+msgid "{title} will also be deleted."
+msgstr "{title} cũng sẽ bị xóa."
+
+#: obox/web/templates/obox/widgets.html:16
+msgid "— Select —"
+msgstr "— Chọn —"
+

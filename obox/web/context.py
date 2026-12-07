@@ -1,10 +1,11 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from obox.apps.registry import HOME_PATH
 from obox.core.principal import Principal
+from obox.web.i18n import Localizer
 
 HOME_ROUTE = "obox-home"
 
@@ -20,6 +21,7 @@ class Context:
     user: Principal | None
     csrf_token: str = ""
     path_prefix: str = ""
+    locale: Localizer = field(default_factory=Localizer)
 
     def url(self, path: str) -> str:
         return self.path_prefix + path

@@ -77,6 +77,58 @@ a `postgresql+asyncpg://` URL to use PostgreSQL. Enable
 `OBOX_ADMIN_ENABLED=true` to expose the superuser administration pages. Use
 secure cookies when serving the application over HTTPS.
 
+## Internationalization and localization
+
+Obox selects the HTML language from the browser's `Accept-Language` header.
+Set the default and enable additional locales in your project settings.
+
+```python
+from obox.conf import Settings as OboxSettings
+
+
+class Settings(OboxSettings):
+    default_locale: str = "en"
+    supported_locales: list[str] = ["vi"]
+    timezone: str = "Asia/Ho_Chi_Minh"
+```
+
+Obox includes English source text and a Vietnamese gettext catalog.
+Run `just extract-messages` after changing framework messages. It regenerates
+`obox/web/locale/messages.pot` from Python and Jinja and updates the existing
+framework `.po` files.
+
+An installed app can provide its own catalog at
+`myapp/locale/vi/LC_MESSAGES/messages.po`. Create `myapp/locale`, then use
+Babel to extract the app's message template and initialize the Vietnamese catalog.
+
+```sh
+uv run pybabel extract -F babel.cfg -o myapp/locale/messages.pot myapp
+uv run pybabel init -i myapp/locale/messages.pot -d myapp/locale -l vi
+```
+
+Edit the translations in `messages.po`. Run `pybabel update` in place of
+`pybabel init` when refreshing an existing catalog. To deploy compiled
+catalogs, run `uv run pybabel compile -d myapp/locale`. Obox loads a
+`messages.mo` when present and compiles `messages.po` in memory otherwise.
+Recompile after editing a `.po` with an associated `.mo`.
+
+Use `{{ _("Welcome, {name}", name=ctx.user.username) }}` in Jinja or
+`ctx.locale.gettext("Orders")` in Python view callbacks. For strings translated
+later by Obox, such as a view title, wrap the source string in
+`gettext_noop()` from `obox.core.i18n` so Babel can extract it. Use
+`pgettext(context, message)` for phrases whose translation depends on context,
+and `ngettext(singular, plural, count)` for plurals with a localized `{count}`.
+
+For `vi-VN`, Obox looks in `vi_VN/LC_MESSAGES`, then `vi/LC_MESSAGES`, then
+uses the source text. For each locale, later installed app catalogs take
+precedence over earlier ones and the framework catalog.
+
+The grid and read-only forms format numbers and dates using the selected
+locale. Custom templates can use `{{ localize(value) }}`. Displayed datetimes
+use the configured IANA time zone (UTC by default), with naive datetimes
+interpreted as UTC for display. Native form fields and REST payloads use
+machine-readable values.
+
 ## REST and query
 
 A model is exposed by a `ModelView`. Set `apis = ["list", "query", "read"]`

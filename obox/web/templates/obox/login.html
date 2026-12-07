@@ -2,10 +2,10 @@
 <form class="card record-form" method="post" action="{{ ctx.url('/_obox/auth/login') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <div class="card-body d-grid gap-3">
-    <label><span class="form-label">Username</span><input class="form-control" name="username" autocomplete="username" required></label>
-    <label><span class="form-label">Password</span><input class="form-control" name="password" type="password" autocomplete="current-password" required></label>
+    <label><span class="form-label">{{ _('Username') }}</span><input class="form-control" name="username" autocomplete="username" required></label>
+    <label><span class="form-label">{{ _('Password') }}</span><input class="form-control" name="password" type="password" autocomplete="current-password" required></label>
   </div>
   <div class="card-footer">
-    <button type="submit" class="btn btn-primary"><i class="ti ti-login" aria-hidden="true"></i> Sign in</button>
+    <button type="submit" class="btn btn-primary"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</button>
   </div>
 </form>

@@ -32,6 +32,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
                 apps=["tests.fixture_app"],
                 database_url=f"sqlite+aiosqlite:///{tmp_path}/browser.sqlite3",
                 secure_cookies=False,
+                supported_locales=["vi"],
                 _env_file=None,
             )
         )
@@ -112,7 +113,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await toggle.click()
         await expect(views).to_be_visible()
         await expect(record_count).to_have_text("150 records")
-        await expect(footer.locator('[data-column="score"]')).to_have_text("Sum 11175")
+        await expect(footer.locator('[data-column="score"]')).to_have_text("Sum 11,175")
         await expect(row_numbers.first).to_have_text("1")
         await expect(row_numbers.last).to_have_text("100")
         await expect(page.locator('[data-grid-row] [data-column="score"]').first).to_have_css(
@@ -189,7 +190,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
             page.locator(".grid-field").filter(has_text="Title"), target_position={"x": 20, "y": 3}
         )
         await expect(first_field).to_have_text("Score")
-        await expect(footer.locator("[data-column]").first).to_have_text("Sum 11175")
+        await expect(footer.locator("[data-column]").first).to_have_text("Sum 11,175")
         assert await page.locator("#grid-scroll").evaluate(
             """grid => {
                 grid.scrollLeft = 35;
@@ -305,4 +306,17 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await page.go_back()
         await expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
         assert await page.evaluate("window.documentSentinel") == sentinel
+
+        vi = await browser.new_page(locale="vi", storage_state=await page.context.storage_state())
+        await vi.goto(f"{url}/fixture_app/article")
+        await expect(vi.locator("html")).to_have_attribute("lang", "vi")
+        await expect(vi.get_by_role("link", name="Bản ghi mới")).to_be_visible()
+        await expect(vi.locator('[data-column="score"].grid-metric')).to_have_text("Tổng 11.175")
+        await vi.locator("[data-menu=group] summary").click()
+        await vi.get_by_role("button", name="Thêm trường phân nhóm").click()
+        await vi.get_by_role("button", name="Score", exact=True).click()
+        await expect(vi.locator("[data-menu=group] [data-menu-label]")).to_have_text(
+            "Đã nhóm theo 1 trường"
+        )
+        await expect(vi.locator("[data-menu=group] option[value=asc]")).to_have_text("Thấp → cao")
         await browser.close()

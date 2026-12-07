@@ -17,13 +17,13 @@
   <button class="grid-tool grid-icon-button" type="button" data-remove aria-label="{{ label }}" title="{{ label }}">{{ grid_icon('trash') }}</button>
 {% endmacro %}
 {% macro reorder_handle(label) %}
-  <button class="grid-tool grid-grip" type="button" data-grip draggable="true" aria-label="{{ label }}" title="Drag to reorder or use the up and down arrow keys"><span aria-hidden="true"></span></button>
+  <button class="grid-tool grid-grip" type="button" data-grip draggable="true" aria-label="{{ label }}" title="{{ _('Drag to reorder or use the up and down arrow keys') }}"><span aria-hidden="true"></span></button>
 {% endmacro %}
 {% macro filter_connector() %}
   <div class="grid-filter-connector">
-    <span data-filter-join>Where</span>
-    <select class="form-select form-select-sm" aria-label="Join conditions" data-join hidden>
-      <option value="AND">and</option><option value="OR">or</option>
+    <span data-filter-join>{{ _('Where') }}</span>
+    <select class="form-select form-select-sm" aria-label="{{ _('Join conditions') }}" data-join hidden>
+      <option value="AND">{{ _('and') }}</option><option value="OR">{{ _('or') }}</option>
     </select>
   </div>
 {% endmacro %}
@@ -33,98 +33,99 @@
       <h2 class="grid-panel-title">{{ title }}</h2>
       {% if kind == 'group' %}
         <div class="grid-group-actions" data-group-actions hidden>
-          <button class="grid-tool" type="button" data-set-groups="collapse">Collapse all</button>
-          <button class="grid-tool" type="button" data-set-groups="expand">Expand all</button>
+          <button class="grid-tool" type="button" data-set-groups="collapse">{{ _('Collapse all') }}</button>
+          <button class="grid-tool" type="button" data-set-groups="expand">{{ _('Expand all') }}</button>
         </div>
       {% endif %}
     </div>
     <div class="grid-rules" data-order-rules="{{ kind }}"></div>
     <button class="grid-tool grid-add" type="button" data-order-add="{{ kind }}" aria-expanded="false">
-      {{ grid_icon('plus') }} <span>{{ 'Add sort field' if kind == 'sort' else 'Add group field' }}</span>
+      {{ grid_icon('plus') }} <span>{{ _('Add sort field') if kind == 'sort' else _('Add group field') }}</span>
     </button>
     <div class="grid-order-picker" data-order-picker hidden>
-      <input class="form-control form-control-sm" type="search" data-order-search aria-label="Find a {{ kind }} field" placeholder="Find a field…">
+      <input class="form-control form-control-sm" type="search" data-order-search aria-label="{{ _('Find a sort field') if kind == 'sort' else _('Find a group field') }}" placeholder="{{ _('Find a field…') }}">
       <div class="grid-order-choices">
-        {% for field in fields %}<button type="button" class="grid-tool" data-order-choice="{{ field.name }}">{{ field.label }}</button>{% endfor %}
+        {% for field in fields %}<button type="button" class="grid-tool" data-order-choice="{{ field.name }}">{{ _(field.label) }}</button>{% endfor %}
       </div>
-      <span class="grid-panel-empty" data-order-empty hidden>No fields found</span>
+      <span class="grid-panel-empty" data-order-empty hidden>{{ _('No fields found') }}</span>
     </div>
     <template data-{{ kind }}-template>
       <div class="grid-rule grid-order-rule" data-order-rule data-reorder-item>
-        <select class="form-select form-select-sm" aria-label="{{ label }} field" data-order-field>
-          {% for field in fields %}<option value="{{ field.name }}" data-kind="{{ field.kind }}">{{ field.label }}</option>{% endfor %}
+        <select class="form-select form-select-sm" aria-label="{{ _('Sort field') if kind == 'sort' else _('Group field') }}" data-order-field>
+          {% for field in fields %}<option value="{{ field.name }}" data-kind="{{ field.kind }}">{{ _(field.label) }}</option>{% endfor %}
         </select>
-        <select class="form-select form-select-sm" aria-label="{{ label }} direction" data-direction>
-          <option value="asc">Ascending</option><option value="desc">Descending</option>
+        <select class="form-select form-select-sm" aria-label="{{ _('Sort direction') if kind == 'sort' else _('Group direction') }}" data-direction>
+          <option value="asc">{{ _('Ascending') }}</option><option value="desc">{{ _('Descending') }}</option>
         </select>
-        {{ remove_button('Remove ' ~ kind) }}
-        {{ reorder_handle('Reorder ' ~ kind) }}
+        {{ remove_button(_('Remove sort') if kind == 'sort' else _('Remove group')) }}
+        {{ reorder_handle(_('Reorder sort') if kind == 'sort' else _('Reorder group')) }}
       </div>
     </template>
   {% endcall %}
 {% endmacro %}
 
-<div class="grid-workspace" data-grid data-query="{{ initial }}" data-sort="{{ row_sort }}" data-path="{{ query_path }}">
-  <form data-grid-form class="grid-toolbar" hx-boost="false" hx-sync="this:replace" aria-label="Grid controls">
+<div class="grid-workspace" data-grid data-query="{{ initial }}" data-sort="{{ row_sort }}" data-path="{{ query_path }}"
+     data-group-labels='{{ group_labels|tojson }}' data-messages='{{ messages|tojson }}'>
+  <form data-grid-form class="grid-toolbar" hx-boost="false" hx-sync="this:replace" aria-label="{{ _('Grid controls') }}">
     <div class="grid-view-title">
-      <button type="button" class="grid-tool grid-icon-button" data-views-toggle aria-label="Toggle views" aria-expanded="true" aria-controls="grid-views"><span class="grid-views-icon" aria-hidden="true"></span></button>
+      <button type="button" class="grid-tool grid-icon-button" data-views-toggle aria-label="{{ _('Toggle views') }}" aria-expanded="true" aria-controls="grid-views"><span class="grid-views-icon" aria-hidden="true"></span></button>
       <h1>{{ view_name }}</h1>
     </div>
     <div class="grid-tools">
-      {% if actions.create %}<a class="grid-tool grid-create" hx-boost="true" href="{{ actions.create }}">{{ grid_icon('plus') }} New record</a>{% endif %}
-      {% call menu('fields', 'Hide fields', '', grid_icon('eye')) %}
-        <input class="form-control form-control-sm" type="search" placeholder="Find a field…" aria-label="Find a field" data-field-search>
+      {% if actions.create %}<a class="grid-tool grid-create" hx-boost="true" href="{{ actions.create }}">{{ grid_icon('plus') }} {{ _('New record') }}</a>{% endif %}
+      {% call menu('fields', _('Hide fields'), '', grid_icon('eye')) %}
+        <input class="form-control form-control-sm" type="search" placeholder="{{ _('Find a field…') }}" aria-label="{{ _('Find a field') }}" data-field-search>
         <div class="grid-field-list">
           {% for column in columns %}
             <div class="grid-field" data-reorder-item>
               <label class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" data-column-toggle="{{ column.name }}" checked>
-                <span class="form-check-label">{{ column.label }}</span>
+                <span class="form-check-label">{{ _(column.label) }}</span>
               </label>
-              {{ reorder_handle('Reorder ' ~ column.label) }}
+              {{ reorder_handle(_('Reorder {field}', field=_(column.label))) }}
             </div>
           {% endfor %}
         </div>
-        <span class="grid-panel-empty" data-no-fields hidden>No fields found</span>
+        <span class="grid-panel-empty" data-no-fields hidden>{{ _('No fields found') }}</span>
         <div class="grid-panel-footer">
-          <button class="grid-tool" type="button" data-fields-action="hide">Hide all</button>
-          <button class="grid-tool" type="button" data-fields-action="show">Show all</button>
+          <button class="grid-tool" type="button" data-fields-action="hide">{{ _('Hide all') }}</button>
+          <button class="grid-tool" type="button" data-fields-action="show">{{ _('Show all') }}</button>
         </div>
       {% endcall %}
       {% if filters %}
-        {% call menu('filter', 'Filter', '', grid_icon('filter')) %}
-          <div class="grid-editor-heading"><h2 class="grid-panel-title">Filter</h2></div>
+        {% call menu('filter', _('Filter'), '', grid_icon('filter')) %}
+          <div class="grid-editor-heading"><h2 class="grid-panel-title">{{ _('Filter') }}</h2></div>
           <div data-filter-group data-depth="0" data-logic="AND">
-            <div class="grid-filter-intro">Show records when these conditions match</div>
+            <div class="grid-filter-intro">{{ _('Show records when these conditions match') }}</div>
             <div class="grid-rules" data-conditions></div>
             <div class="actions grid-filter-actions">
-              {{ add_button('condition', 'Add condition') }}
-              {{ add_button('condition-group', 'Add condition group') }}
+              {{ add_button('condition', _('Add condition')) }}
+              {{ add_button('condition-group', _('Add condition group')) }}
             </div>
           </div>
           <template data-condition-template>
             <div data-condition data-reorder-item class="grid-filter-entry">
               {{ filter_connector() }}
               <div class="grid-filter-row">
-                <select class="form-select form-select-sm" aria-label="Filter field" data-field>
+                <select class="form-select form-select-sm" aria-label="{{ _('Filter field') }}" data-field>
                   {% for field in filters %}
-                    <option value="{{ field.name }}" data-kind="{{ field.kind }}" data-relation="{{ field.relation }}" data-many="{{ 1 if field.many else 0 }}">{{ field.label }}</option>
+                    <option value="{{ field.name }}" data-kind="{{ field.kind }}" data-relation="{{ field.relation }}" data-many="{{ 1 if field.many else 0 }}">{{ _(field.label) }}</option>
                   {% endfor %}
                 </select>
-                <select class="form-select form-select-sm" aria-label="Operator" data-operator>
-                  <option value="equals">Is</option><option value="not">Is not</option>
-                  <option value="contains">Contains</option><option value="startsWith">Starts with</option>
-                  <option value="endsWith">Ends with</option>
-                  <option value="lt">Less than</option><option value="lte">At most</option>
-                  <option value="gt">Greater than</option><option value="gte">At least</option>
-                  <option value="empty">Is empty</option><option value="notEmpty">Is not empty</option>
+                <select class="form-select form-select-sm" aria-label="{{ _('Operator') }}" data-operator>
+                  <option value="equals">{{ _('Is') }}</option><option value="not">{{ _('Is not') }}</option>
+                  <option value="contains">{{ _('Contains') }}</option><option value="startsWith">{{ _('Starts with') }}</option>
+                  <option value="endsWith">{{ _('Ends with') }}</option>
+                  <option value="lt">{{ _('Less than') }}</option><option value="lte">{{ _('At most') }}</option>
+                  <option value="gt">{{ _('Greater than') }}</option><option value="gte">{{ _('At least') }}</option>
+                  <option value="empty">{{ _('Is empty') }}</option><option value="notEmpty">{{ _('Is not empty') }}</option>
                 </select>
-                <input class="form-control form-control-sm" aria-label="Value" placeholder="Value…" data-value>
-                <select class="form-select form-select-sm" aria-label="Value" data-boolean hidden>
-                  <option value="">Choose a value</option><option value="true">Yes</option><option value="false">No</option>
+                <input class="form-control form-control-sm" aria-label="{{ _('Value') }}" placeholder="{{ _('Value…') }}" data-value>
+                <select class="form-select form-select-sm" aria-label="{{ _('Value') }}" data-boolean hidden>
+                  <option value="">{{ _('Choose a value') }}</option><option value="true">{{ _('Yes') }}</option><option value="false">{{ _('No') }}</option>
                 </select>
-                {{ remove_button('Remove condition') }}
-                {{ reorder_handle('Reorder condition') }}
+                {{ remove_button(_('Remove condition')) }}
+                {{ reorder_handle(_('Reorder condition')) }}
               </div>
             </div>
           </template>
@@ -133,51 +134,51 @@
               {{ filter_connector() }}
               <div class="grid-filter-group" data-filter-group>
                 <div class="grid-panel-heading grid-filter-heading">
-                  <select class="form-select form-select-sm me-auto" aria-label="Match this group" data-group-logic>
-                    <option value="AND">All conditions match</option><option value="OR">Any condition matches</option><option value="NOT">No conditions match</option>
+                  <select class="form-select form-select-sm me-auto" aria-label="{{ _('Match this group') }}" data-group-logic>
+                    <option value="AND">{{ _('All conditions match') }}</option><option value="OR">{{ _('Any condition matches') }}</option><option value="NOT">{{ _('No conditions match') }}</option>
                   </select>
-                  <button class="grid-tool grid-icon-button" type="button" data-add="condition" aria-label="Add condition" title="Add condition">{{ grid_icon('plus') }}</button>
-                  {{ remove_button('Remove condition group') }}
-                  {{ reorder_handle('Reorder condition group') }}
+                  <button class="grid-tool grid-icon-button" type="button" data-add="condition" aria-label="{{ _('Add condition') }}" title="{{ _('Add condition') }}">{{ grid_icon('plus') }}</button>
+                  {{ remove_button(_('Remove condition group')) }}
+                  {{ reorder_handle(_('Reorder condition group')) }}
                 </div>
                 <div class="grid-rules" data-conditions></div>
-                {{ add_button('condition-group', 'Add condition group') }}
+                {{ add_button('condition-group', _('Add condition group')) }}
               </div>
             </div>
           </template>
         {% endcall %}
       {% endif %}
       {% if groups %}
-        {{ order_menu('group', groups, 'Group', 'Group by', '<span aria-hidden="true">▤</span>'|safe) }}
+        {{ order_menu('group', groups, _('Group'), _('Group by'), '<span aria-hidden="true">▤</span>'|safe) }}
       {% endif %}
       {% if sorts %}
-        {{ order_menu('sort', sorts, 'Sort', 'Sort by', '<span aria-hidden="true">↕</span>'|safe) }}
+        {{ order_menu('sort', sorts, _('Sort'), _('Sort by'), '<span aria-hidden="true">↕</span>'|safe) }}
       {% endif %}
       {% set summary_fields = groups|selectattr('name', 'in', columns|map(attribute='name')|list)|list %}
       {% if summary_fields %}
-        {% call menu('summary', 'Summaries', 'Summarize a field', '<span aria-hidden="true">∑</span>'|safe) %}
-          <label>Field
+        {% call menu('summary', _('Summaries'), _('Summarize a field'), '<span aria-hidden="true">∑</span>'|safe) %}
+          <label>{{ _('Field') }}
             <select class="form-select form-select-sm" data-metric-field>
-              <option value="">Choose a field</option>
-              {% for field in summary_fields %}<option value="{{ field.name }}" data-kind="{{ field.kind }}">{{ field.label }}</option>{% endfor %}
+              <option value="">{{ _('Choose a field') }}</option>
+              {% for field in summary_fields %}<option value="{{ field.name }}" data-kind="{{ field.kind }}">{{ _(field.label) }}</option>{% endfor %}
             </select>
           </label>
-          <label>Operation
+          <label>{{ _('Operation') }}
             <select class="form-select form-select-sm" data-metric>
-              <option value="_count">Count</option><option value="_sum">Sum</option><option value="_avg">Average</option>
-              <option value="_min">Minimum</option><option value="_max">Maximum</option>
+              <option value="_count">{{ _('Count') }}</option><option value="_sum">{{ _('Sum') }}</option><option value="_avg">{{ _('Average') }}</option>
+              <option value="_min">{{ _('Minimum') }}</option><option value="_max">{{ _('Maximum') }}</option>
             </select>
           </label>
         {% endcall %}
       {% endif %}
       {% if columns %}
-        {% call menu('search', 'Search', '', '<span class="grid-search-icon" aria-hidden="true"></span>'|safe) %}
-          <div class="grid-search" role="search" aria-label="Find in grid">
-            <input class="form-control form-control-sm" aria-label="Find in grid" placeholder="Find in grid…" type="search" data-search>
+        {% call menu('search', _('Search'), '', '<span class="grid-search-icon" aria-hidden="true"></span>'|safe) %}
+          <div class="grid-search" role="search" aria-label="{{ _('Find in grid') }}">
+            <input class="form-control form-control-sm" aria-label="{{ _('Find in grid') }}" placeholder="{{ _('Find in grid…') }}" type="search" data-search>
             <output data-find-count aria-live="polite"></output>
-            <button class="grid-tool grid-icon-button" type="button" data-find-step="-1" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><span aria-hidden="true">↑</span></button>
-            <button class="grid-tool grid-icon-button" type="button" data-find-step="1" aria-label="Next match" title="Next match (Enter)" disabled><span aria-hidden="true">↓</span></button>
-            <button class="grid-tool grid-icon-button" type="button" data-find-close aria-label="Close find bar" title="Close find bar">{{ grid_icon('x') }}</button>
+            <button class="grid-tool grid-icon-button" type="button" data-find-step="-1" aria-label="{{ _('Previous match') }}" title="{{ _('Previous match (Shift+Enter)') }}" disabled><span aria-hidden="true">↑</span></button>
+            <button class="grid-tool grid-icon-button" type="button" data-find-step="1" aria-label="{{ _('Next match') }}" title="{{ _('Next match (Enter)') }}" disabled><span aria-hidden="true">↓</span></button>
+            <button class="grid-tool grid-icon-button" type="button" data-find-close aria-label="{{ _('Close find bar') }}" title="{{ _('Close find bar') }}">{{ grid_icon('x') }}</button>
           </div>
         {% endcall %}
       {% endif %}
@@ -185,13 +186,13 @@
   </form>
   <div class="grid-workspace-body">
     <aside id="grid-views" class="grid-views">
-      <input class="form-control form-control-sm" type="search" data-view-search aria-label="Find a view" placeholder="Find a view…">
-      <nav aria-label="Views">
+      <input class="form-control form-control-sm" type="search" data-view-search aria-label="{{ _('Find a view') }}" placeholder="{{ _('Find a view…') }}">
+      <nav aria-label="{{ _('Views') }}">
         {% for url, name in views.items() %}
           <a href="{{ url }}"{% if ctx.request.url.path == url %} aria-current="page"{% endif %}><span aria-hidden="true" class="grid-view-icon"></span>{{ name }}</a>
         {% endfor %}
       </nav>
-      <div class="grid-panel-empty" data-no-views hidden>No views found</div>
+      <div class="grid-panel-empty" data-no-views hidden>{{ _('No views found') }}</div>
     </aside>
     <section class="grid-data" aria-label="{{ view_name }}">
       <div class="alert alert-danger" data-grid-error role="alert" hidden></div>

@@ -1,6 +1,12 @@
 import { GridFind } from "./grid-find.js";
 
 const htmx = window.htmx;
+const messages = new WeakMap();
+const number = new Intl.NumberFormat(document.documentElement.lang || undefined);
+function translate(node, message) {
+  return messages.get(node.closest("[data-grid]"))?.[message] ?? message;
+}
+
 const initial = document.getElementById("obox-imports");
 for (const moduleName of Object.keys(JSON.parse(initial?.textContent ?? "{}").imports ?? {})) {
   import(moduleName);
@@ -12,7 +18,7 @@ document.addEventListener("htmx:beforeSwap", (event) => {
   if (grid && xhr.status >= 400) {
     const error = grid.querySelector("[data-grid-error]");
     const page = new DOMParser().parseFromString(xhr.responseText, "text/html");
-    error.textContent = page.querySelector("[role=alert]")?.textContent ?? "Could not load records.";
+    error.textContent = page.querySelector("[role=alert]")?.textContent ?? translate(grid, "Could not load records.");
     error.hidden = false;
   } else if (target?.id === "shell" && [401, 403, 404, 409, 422].includes(xhr.status)) {
     event.detail.shouldSwap = true;
@@ -22,7 +28,7 @@ document.addEventListener("htmx:beforeSwap", (event) => {
 document.addEventListener("htmx:sendError", (event) => {
   const error = event.target.closest("[data-grid]")?.querySelector("[data-grid-error]");
   if (!error) return;
-  error.textContent = "Could not load records. Try again.";
+  error.textContent = translate(error, "Could not load records. Try again.");
   error.hidden = false;
 });
 
@@ -44,7 +50,7 @@ function markMenu(menu, count) {
   const badge = menu.querySelector("[data-menu-count]");
   if (badge) {
     badge.hidden = !count;
-    badge.textContent = count;
+    badge.textContent = number.format(count);
   }
 }
 
@@ -227,17 +233,19 @@ function readOrder(form, kind) {
     const direction = field.closest("[data-order-rule]").querySelector("[data-direction]");
     const labels = directionLabels[field.selectedOptions[0]?.dataset.kind] ?? ["Ascending", "Descending"];
     direction.disabled = !field.value;
-    direction.options[0].text = labels[0];
-    direction.options[1].text = labels[1];
+    direction.options[0].text = translate(form, labels[0]);
+    direction.options[1].text = translate(form, labels[1]);
   }
   markMenu(menu, chosen.length);
   if (kind === "group") {
-    const label = chosen.length ? `Grouped by ${chosen.length} ${chosen.length === 1 ? "field" : "fields"}` : "Group";
+    const labels = form.closest("[data-grid]").dataset.groupLabels;
+    const label = labels ? JSON.parse(labels)[chosen.length] : chosen.length
+      ? `Grouped by ${chosen.length} ${chosen.length === 1 ? "field" : "fields"}` : "Group";
     menu.querySelector("[data-menu-label]").textContent = label;
     menu.querySelector("summary").setAttribute("aria-label", label);
     menu.querySelector("summary").title = label;
     menu.querySelector("[data-group-actions]").hidden = !chosen.length;
-    add.querySelector("span").textContent = chosen.length ? "Add subgroup" : "Add group field";
+    add.querySelector("span").textContent = translate(form, chosen.length ? "Add subgroup" : "Add group field");
   }
   if (!menu.querySelector("[data-order-picker]").hidden) {
     if (add.hidden) togglePicker(menu, false, false);
@@ -251,6 +259,7 @@ function readOrder(form, kind) {
 function configure(grid) {
   if (grid.hasAttribute("data-grid-ready")) return;
   grid.setAttribute("data-grid-ready", "");
+  messages.set(grid, JSON.parse(grid.dataset.messages ?? "{}"));
   const form = grid.querySelector("[data-grid-form]");
   const { hidden = [], order = [] } = columnPreference(grid);
   const list = form.querySelector(".grid-field-list");
@@ -278,7 +287,9 @@ function configure(grid) {
   }
   syncColumns(grid);
   syncViews(grid);
-  if (grid.querySelector("[data-search]")) finders.set(grid, new GridFind(grid, syncColumns));
+  if (grid.querySelector("[data-search]")) {
+    finders.set(grid, new GridFind(grid, syncColumns, (message) => translate(grid, message)));
+  }
 }
 
 function filterInput(rule) {
@@ -291,7 +302,7 @@ function filterInput(rule) {
   const dateLabels = { equals: "Is on", not: "Is not on", lt: "Before", lte: "On or before", gt: "After", gte: "On or after" };
   for (const option of operator.options) {
     option.dataset.label ??= option.text;
-    option.text = date && dateLabels[option.value] ? dateLabels[option.value] : option.dataset.label;
+    option.text = date && dateLabels[option.value] ? translate(rule, dateLabels[option.value]) : option.dataset.label;
     option.hidden = option.disabled =
       (textOperators.includes(option.value) && kind !== "text") ||
       (orderedOperators.includes(option.value) && !["text", "number", "date", "datetime"].includes(kind));
@@ -335,7 +346,7 @@ function readFilter(root) {
       const connector = rule.querySelector(":scope > .grid-filter-connector");
       const join = connector.querySelector("[data-join]");
       const label = connector.querySelector("[data-filter-join]");
-      label.textContent = index === 0 ? "Where" : logic === "AND" ? "and" : "or";
+      label.textContent = translate(root, index === 0 ? "Where" : logic === "AND" ? "and" : "or");
       join.hidden = index !== 1 || group.dataset.depth !== "0";
       label.hidden = !join.hidden;
       if (!join.hidden) join.value = logic;
@@ -379,7 +390,7 @@ function refresh(grid, delay = 0) {
     const query = { where };
     markMenu(form.querySelector("[data-menu=filter]"), count);
     const sortTitle = form.querySelector("[data-menu=sort] .grid-panel-title");
-    if (sortTitle) sortTitle.textContent = group.length ? "Sort within groups by" : "Sort by";
+    if (sortTitle) sortTitle.textContent = translate(form, group.length ? "Sort within groups by" : "Sort by");
     if (group.length) {
       query.by = group.map((term) => Object.keys(term)[0]);
       query.orderBy = group;

@@ -12,6 +12,7 @@ from starlette.responses import HTMLResponse
 from obox.apps.registry import Route
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
+from obox.core.i18n import gettext_noop
 from obox.db.types import field_name
 from obox.query.compiler import NUMERIC, kind_of
 from obox.query.fields import Fields
@@ -21,15 +22,53 @@ from obox.resource.meta import Resource
 from obox.resource.service import Records
 from obox.schema.registry import field_type_for
 from obox.web.context import Context
+from obox.web.i18n import Localizer
 
 from .http import body
 from .render import Renderer
+
+CLIENT_MESSAGES = [
+    gettext_noop("Could not load records."),
+    gettext_noop("Could not load records. Try again."),
+    gettext_noop("A → Z"),
+    gettext_noop("Z → A"),
+    gettext_noop("Low → high"),
+    gettext_noop("High → low"),
+    gettext_noop("Oldest → newest"),
+    gettext_noop("Newest → oldest"),
+    gettext_noop("Ascending"),
+    gettext_noop("Descending"),
+    gettext_noop("Add subgroup"),
+    gettext_noop("Add group field"),
+    gettext_noop("Is on"),
+    gettext_noop("Is not on"),
+    gettext_noop("Before"),
+    gettext_noop("On or before"),
+    gettext_noop("After"),
+    gettext_noop("On or after"),
+    gettext_noop("Where"),
+    gettext_noop("and"),
+    gettext_noop("or"),
+    gettext_noop("Sort within groups by"),
+    gettext_noop("Sort by"),
+    gettext_noop("Search unavailable"),
+    gettext_noop("Finding…"),
+    gettext_noop("Match unavailable"),
+]
+METRIC_LABELS = {
+    "_count": gettext_noop("Count"),
+    "_min": gettext_noop("Min"),
+    "_max": gettext_noop("Max"),
+    "_avg": gettext_noop("Avg"),
+    "_sum": gettext_noop("Sum"),
+}
 
 
 @dataclass(slots=True)
 class Group:
     label: str
     value: Any
+    value_type: type[object] | None = None
     children: dict[str, Group] = field(default_factory=lambda: dict[str, Group]())
     metrics: list[tuple[str, Any]] = field(default_factory=list[tuple[str, Any]])
     query: str = ""
@@ -136,28 +175,33 @@ def dump(data: object) -> str:
 def group_tree(
     rows: list[Json],
     offsets: list[int],
-    dimensions: list[str],
+    dimensions: dict[str, type[object] | None],
     labels: dict[str, str],
     query: str,
+    locale: Localizer,
 ) -> list[Group]:
     root: dict[str, Group] = {}
     for row, row_offset in zip(rows, offsets, strict=True):
         scope = root
         path: Json = {}
         node: Group | None = None
-        for key in dimensions:
+        for key, value_type in dimensions.items():
             value = row[key]
             path[key] = str(value) if isinstance(value, Decimal) else value
-            node = scope.setdefault(dump(path[key]), Group(labels.get(key, key), value))
+            node = scope.setdefault(dump(path[key]), Group(labels.get(key, key), value, value_type))
             scope = node.children
         if node is None:
             continue
         node.count = row.get("_count", {}).get("_all")
         node.row_offset = row_offset
         node.metrics = [
-            (f"{name[1:]} · {key}", metric)
+            (
+                f"{locale.gettext(METRIC_LABELS[name])} · "
+                f"{locale.gettext(labels.get(str(key), str(key)))}",
+                metric,
+            )
             for name, values in row.items()
-            if name in ("_min", "_max", "_avg", "_sum", "_count")
+            if name in METRIC_LABELS
             for key, metric in values.items()
             if (name, key) != ("_count", "_all")
         ]
@@ -180,6 +224,7 @@ async def grid_route(
     cols: list[Json] = []
     for name in selected:
         metadata = resource.columns.get(name)
+        value_type = field_kind(resource, name)
         spec = (
             field_type_for(metadata.column.type)
             if metadata and metadata.column is not None
@@ -195,7 +240,8 @@ async def grid_route(
                 ),
                 "pin": "left" if name in left else "right" if name in right else "",
                 "template": spec.cell if spec is not None else "",
-                "numeric": field_kind(resource, name) in NUMERIC,
+                "numeric": value_type in NUMERIC,
+                "value_type": value_type,
             }
         )
     partial = ""
@@ -336,16 +382,22 @@ async def grid_route(
         "actions": html_links,
         "display_value": display_value,
         "totals": totals,
+        "metric_labels": METRIC_LABELS,
         "record_count": record_count,
         "row_offset": row_offset,
         "row_start": row_offset + query.skip,
-        "ctx": ctx,
         "group_nodes": group_tree(
             rows,
             result["meta"]["row_offsets"],
-            [key if isinstance(key, str) else key["field"] for key in query.by],
+            {
+                (key if isinstance(key, str) else key["field"]): (
+                    None if isinstance(key, str) else date
+                )
+                for key in query.by
+            },
             {option["name"]: option["label"] for option in groups},
             dump(group_query) if all(isinstance(key, str) for key in query.by) else "",
+            ctx.locale,
         )
         if query.by
         else [],
@@ -358,16 +410,24 @@ async def grid_route(
     }
     if route.method == "POST":
         template = "obox/rows.html" if rows_only else "obox/results.html"
-        return HTMLResponse(await renderer.fragment(template, **args))
+        return renderer.html(await renderer.fragment(template, ctx=ctx, **args), ctx.locale)
     return await renderer.page(
         ctx,
         grid.template,
-        (route.grid or page.name).replace("_", " ").title(),
+        ctx.locale.gettext((route.grid or page.name).replace("_", " ").title()),
         route=route,
-        **{key: value for key, value in args.items() if key != "ctx"},
+        **args,
         filters=field_options(records.fields, resource, "filter"),
         search=field_options(records.fields, resource, "search"),
         sorts=field_options(records.fields, resource, "sort"),
         groups=groups,
         initial=dump(raw),
+        messages={message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
+        group_labels=[
+            ctx.locale.gettext("Group"),
+            *(
+                ctx.locale.ngettext("Grouped by {count} field", "Grouped by {count} fields", count)
+                for count in range(1, 4)
+            ),
+        ],
     )

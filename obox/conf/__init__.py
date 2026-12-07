@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     secure_cookies: bool = True
     session_seconds: int = Field(default=28800, gt=0)
     media_root: Path = Path("media")
+    default_locale: str = "en"
+    supported_locales: list[str] = Field(default_factory=list)
+    timezone: str = "UTC"
 
 
 @cache

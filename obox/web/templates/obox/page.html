@@ -5,7 +5,7 @@
     {% if app_name and app_links|length > 1 %}
       <details class="app-menu app-switch">
         <summary>{{ app_name }}</summary>
-        <nav class="app-menu-panel" aria-label="Applications">
+        <nav class="app-menu-panel" aria-label="{{ _('Applications') }}">
           {% for name, url in app_links.items() %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
         </nav>
       </details>
@@ -15,20 +15,20 @@
         <details class="app-menu">
           <summary><span class="app-avatar" aria-hidden="true">{{ ctx.user.username[:2]|upper }}</span>{{ ctx.user.username }}</summary>
           <div class="app-menu-panel">
-            {% if admin %}<a href="{{ ctx.url('/_obox/admin') }}">Administration</a>{% endif %}
+            {% if admin %}<a href="{{ ctx.url('/_obox/admin') }}">{{ _('Administration') }}</a>{% endif %}
             <form method="post" action="{{ ctx.url('/_obox/auth/logout') }}">
               <input type="hidden" name="_csrf" value="{{ csrf }}">
-              <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
+              <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</button>
             </form>
           </div>
         </details>
       {% else %}
-        <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/_obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> Sign in</a>
+        <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/_obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
       {% endif %}
     </div>
   </header>
   {% if resource_tabs %}
-    <nav class="app-tabs" aria-label="Resources">
+    <nav class="app-tabs" aria-label="{{ _('Resources') }}">
       {% for url, label, selected in resource_tabs %}
         <a href="{{ url }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}

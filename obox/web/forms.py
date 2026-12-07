@@ -12,6 +12,7 @@ from obox.apps.registry import HOME_PATH, Route
 from obox.auth import csrf_check
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden
+from obox.core.i18n import gettext_noop
 from obox.db import Base
 from obox.db.types import FieldName, field_name
 from obox.query.state import Json, is_array
@@ -19,7 +20,7 @@ from obox.resource.service import InlineChanges, Records
 from obox.schema.registry import field_type_for, widgets
 from obox.web.context import Context
 
-from .grid import display_value, field_label, links
+from .grid import display_value, field_kind, field_label, links
 from .http import navigate
 from .inlines import Inline, InlineRow, load_inlines, read_inline_tables
 from .render import Renderer, label
@@ -37,26 +38,32 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         assert item is not None
         assert route.page is not None
         record = (await records.serialize(resource, [item]))[0]
-        tables = read_inline_tables(records, record)
+        tables, inline_kinds = read_inline_tables(records, record)
         return await renderer.page(
             ctx,
             "obox/detail.html",
-            label(route.page.name),
+            ctx.locale.gettext(label(route.page.name)),
             route=route,
             operation=operation,
             record=record,
             fields=readonly_fields(records, record),
             inlines=[(title, rows) for title, _, rows in tables if rows],
             inline_tables=tables,
+            inline_kinds=inline_kinds,
             display_value=display_value,
             actions=links(renderer, route, ctx, ctx.request.path_params["item_id"]),
         )
 
-    title = (
-        f"{route.action.title()} {route.page.name.replace('_', ' ')}"
-        if route.page
-        else route.action.title()
-    )
+    title = ctx.locale.gettext(route.action.title())
+    if route.page:
+        message = {
+            "create": gettext_noop("Create {resource}"),
+            "update": gettext_noop("Update {resource}"),
+            "delete": gettext_noop("Delete {resource}"),
+        }[operation]
+        title = ctx.locale.gettext(
+            message, resource=ctx.locale.gettext(route.page.name.replace("_", " "))
+        )
     actions = links(renderer, route, ctx)
     template = route.form.template if route.form else "obox/form.html"
     fields: Sequence[FieldName] = route.form.fields if route.form else []
@@ -190,6 +197,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
 
     rows = await form_fields(route, records, names, item)
     tables = []
+    inline_kinds = []
     if operation == "delete" and item is not None and "read" in actions:
         try:
             record = (await records.serialize(resource, [item]))[0]
@@ -199,7 +207,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         else:
             for name in inline_names:
                 record.pop(resource.public_name(name), None)
-            tables = read_inline_tables(records, record)
+            tables, inline_kinds = read_inline_tables(records, record)
             rows = readonly_fields(records, record)
     return await renderer.page(
         ctx,
@@ -207,8 +215,9 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         title,
         route=route,
         fields=rows,
-        inlines=[(inline, inline.rows(blank=operation != "delete")) for inline in inlines],
+        inlines=[(inline, inline.rows(read_only=operation == "delete")) for inline in inlines],
         inline_tables=tables,
+        inline_kinds=inline_kinds,
         operation=route.action,
         actions=actions,
     )
@@ -224,6 +233,7 @@ def readonly_fields(records: Records, data: Json) -> list[Json]:
             {
                 "label": field_label(resource, name),
                 "value": display_value(value) if name in resource.relations else value,
+                "value_type": field_kind(resource, name),
                 "template": "obox/widgets.html",
             }
         )

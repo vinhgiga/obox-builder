@@ -1,25 +1,25 @@
 {% if group_window and previous_query %}
   <button type="button" class="grid-tool grid-next" hx-post="{{ query_path }}" hx-target="closest [data-group-rows]" hx-swap="innerHTML"
-          hx-vals='{{ {"q": previous_query, "partial": "group-window", "group_path": group_path, "row_offset": row_offset}|tojson }}'>Previous records</button>
+          hx-vals='{{ {"q": previous_query, "partial": "group-window", "group_path": group_path, "row_offset": row_offset}|tojson }}'>{{ _('Previous records') }}</button>
 {% endif %}
 {% for row in rows %}
   <div role="row" class="grid-row" data-grid-row="{{ row._id }}">
-    <div role="rowheader" class="grid-index">{{ row_start + loop.index }}</div>
+    <div role="rowheader" class="grid-index">{{ localize(row_start + loop.index) }}</div>
     {% for column in columns %}
-      <div role="cell" data-column="{{ column.name }}" class="pin-{{ column.pin }}{% if column.numeric or (row[column.name] is number and row[column.name] is not boolean) %} grid-number{% endif %}">{% if column.template %}{% with value=row[column.name] %}{% include column.template %}{% endwith %}{% else %}{{ display_value(row[column.name]) if row[column.name] is defined and row[column.name] is not none else '' }}{% endif %}</div>
+      <div role="cell" data-column="{{ column.name }}" class="pin-{{ column.pin }}{% if column.numeric or (row[column.name] is number and row[column.name] is not boolean) %} grid-number{% endif %}">{% if column.template %}{% with value=row[column.name] %}{% include column.template %}{% endwith %}{% else %}{{ localize(display_value(row[column.name]), column.value_type) if row[column.name] is defined and row[column.name] is not none else '' }}{% endif %}</div>
     {% endfor %}
     {% if actions.read or actions.get("update") or actions.delete %}
       <div role="cell" class="actions">
-        {% if actions.read %}<a href="{{ actions.read|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-eye" aria-hidden="true"></i> View</a>{% endif %}
-        {% if actions.get("update") %}<a href="{{ actions.get("update")|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
-        {% if actions.delete %}<a href="{{ actions.delete|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-trash" aria-hidden="true"></i> Delete</a>{% endif %}
+        {% if actions.read %}<a href="{{ actions.read|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-eye" aria-hidden="true"></i> {{ _('View') }}</a>{% endif %}
+        {% if actions.get("update") %}<a href="{{ actions.get("update")|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-pencil" aria-hidden="true"></i> {{ _('Edit') }}</a>{% endif %}
+        {% if actions.delete %}<a href="{{ actions.delete|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-trash" aria-hidden="true"></i> {{ _('Delete') }}</a>{% endif %}
       </div>
     {% endif %}
   </div>
 {% else %}
-  {% if not next_query %}<div role="row" class="grid-row"><div role="cell">No matching records.</div></div>{% endif %}
+  {% if not next_query %}<div role="row" class="grid-row"><div role="cell">{{ _('No matching records.') }}</div></div>{% endif %}
 {% endfor %}
 {% if next_query %}
   <button type="button" class="grid-tool grid-next" data-next-rows hx-post="{{ query_path }}" hx-target="this" hx-swap="outerHTML"
-          hx-trigger="click, intersect once root:#grid-scroll" hx-vals='{{ ({"q": next_query, "partial": "rows", "group_path": group_path, "row_offset": row_offset} if group_path else {"q": next_query, "partial": "rows"})|tojson }}'>Load more records</button>
+          hx-trigger="click, intersect once root:#grid-scroll" hx-vals='{{ ({"q": next_query, "partial": "rows", "group_path": group_path, "row_offset": row_offset} if group_path else {"q": next_query, "partial": "rows"})|tojson }}'>{{ _('Load more records') }}</button>
 {% endif %}

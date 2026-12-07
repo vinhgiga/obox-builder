@@ -1,14 +1,14 @@
 {% if admin %}
   <section class="mb-4" aria-labelledby="administration-heading">
-    <h2 id="administration-heading">Administration</h2>
+    <h2 id="administration-heading">{{ _('Administration') }}</h2>
     <nav class="list-group" aria-labelledby="administration-heading" hx-boost="false">
-      <a class="list-group-item list-group-item-action" href="{{ ctx.url('/_obox/admin') }}#users">Users</a>
-      <a class="list-group-item list-group-item-action" href="{{ ctx.url('/_obox/admin') }}#roles">Roles</a>
+      <a class="list-group-item list-group-item-action" href="{{ ctx.url('/_obox/admin') }}#users">{{ _('Users') }}</a>
+      <a class="list-group-item list-group-item-action" href="{{ ctx.url('/_obox/admin') }}#roles">{{ _('Roles') }}</a>
     </nav>
   </section>
 {% endif %}
 <section aria-labelledby="applications-heading">
-  <h2 id="applications-heading">Applications</h2>
+  <h2 id="applications-heading">{{ _('Applications') }}</h2>
   {% if apps %}
     <nav class="list-group" aria-labelledby="applications-heading">
       {% for url, name in apps.items() %}
@@ -16,6 +16,6 @@
       {% endfor %}
     </nav>
   {% else %}
-    <p>No applications installed.</p>
+    <p>{{ _('No applications installed.') }}</p>
   {% endif %}
 </section>

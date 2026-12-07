@@ -14,7 +14,7 @@ from obox.resource.meta import Resource
 from obox.resource.service import InlineChanges, Records
 from obox.schema import Schema
 
-from .grid import field_label
+from .grid import field_kind, field_label
 from .render import label
 
 
@@ -47,6 +47,10 @@ class Inline:
     def labels(self) -> dict[str, str]:
         return {name: self.schema.model_fields[name].title or label(name) for name in self.fields}
 
+    @property
+    def kinds(self) -> dict[str, type[object]]:
+        return {name: field_kind(self.target, name) for name in self.fields}
+
     def allows(self, action: str) -> bool:
         permission = f"{self.target.key}.{action}"
         return permission in self.permissions and self.records.ctx.allows(permission)
@@ -70,12 +74,13 @@ class Inline:
                 values[name] = str(default).lower() if isinstance(default, bool) else str(default)
         return values
 
-    def rows(self, form: FormData | None = None, *, blank: bool = True) -> list[InlineRow]:
+    def rows(self, form: FormData | None = None, *, read_only: bool = False) -> list[InlineRow]:
         if form is None:
             rows = [
-                InlineRow(key, self.display_values(child)) for key, child in self.children.items()
+                InlineRow(key, self.display_values(child, read_only=read_only))
+                for key, child in self.children.items()
             ]
-            if not rows and blank and self.allows("create"):
+            if not rows and not read_only and self.allows("create"):
                 return [InlineRow("", self.initial)] * 2
             return rows
         ids = form.getlist(f"{self.prefix}.id")
@@ -97,10 +102,10 @@ class Inline:
             for index, key in enumerate(ids)
         ]
 
-    def display_values(self, child: Base) -> Json:
+    def display_values(self, child: Base, *, read_only: bool) -> Json:
         values = {name: getattr(child, name) for name in self.fields}
         for name, value in values.items():
-            if isinstance(value, datetime):
+            if isinstance(value, datetime) and not read_only:
                 values[name] = value.isoformat()[:19]
             elif isinstance(value, (list, dict)):
                 values[name] = json.dumps(value, ensure_ascii=False)
@@ -144,9 +149,10 @@ class Inline:
 
 def read_inline_tables(
     records: Records, record: Json
-) -> list[tuple[str, dict[str, str], list[Json]]]:
+) -> tuple[list[tuple[str, dict[str, str], list[Json]]], list[dict[str, type[object]]]]:
     resource = records.resource
     tables: list[tuple[str, dict[str, str], list[Json]]] = []
+    kinds: list[dict[str, type[object]]] = []
     for name, schema in resource.inlines("read").items():
         alias = resource.public_name(name)
         rows = record.get(alias)
@@ -169,7 +175,10 @@ def read_inline_tables(
             labels.pop(aliases.get(target.pk.name, target.pk.name), None)
         if labels:
             tables.append((field_label(resource, name), labels, rows))
-    return tables
+            kinds.append(
+                {key: field_kind(target, field) for field, key in aliases.items() if key in labels}
+            )
+    return tables, kinds
 
 
 async def load_inlines(

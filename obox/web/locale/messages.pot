@@ -1,0 +1,813 @@
+# Translations template for Obox.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the Obox project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: Obox VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-07 11:46+0700\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: obox/web/grid.py:33
+msgid "A → Z"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:13
+msgid "Active"
+msgstr ""
+
+#: obox/web/templates/obox/inline_form.html:74
+#, python-brace-format
+msgid "Add another {model}"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:102 obox/web/templates/obox/grid.html:140
+msgid "Add condition"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:103 obox/web/templates/obox/grid.html:145
+msgid "Add condition group"
+msgstr ""
+
+#: obox/web/grid.py:42 obox/web/templates/obox/grid.html:43
+msgid "Add group field"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:43
+msgid "Add sort field"
+msgstr ""
+
+#: obox/web/grid.py:41
+msgid "Add subgroup"
+msgstr ""
+
+#: obox/web/auth.py:206 obox/web/render.py:195
+#: obox/web/templates/obox/index.html:3 obox/web/templates/obox/page.html:18
+msgid "Administration"
+msgstr ""
+
+#: obox/web/grid.py:47
+msgid "After"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:138
+msgid "All conditions match"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:138
+msgid "Any condition matches"
+msgstr ""
+
+#: obox/web/templates/obox/index.html:11 obox/web/templates/obox/page.html:8
+msgid "Applications"
+msgstr ""
+
+#: obox/web/grid.py:39 obox/web/templates/obox/grid.html:58
+msgid "Ascending"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:120
+msgid "At least"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:119
+msgid "At most"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:168
+msgid "Average"
+msgstr ""
+
+#: obox/web/grid.py:62
+msgid "Avg"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:16
+msgid "Back to records"
+msgstr ""
+
+#: obox/web/grid.py:45
+msgid "Before"
+msgstr ""
+
+#: obox/web/http.py:17
+msgid "Body exceeds 100 KB"
+msgstr ""
+
+#: obox/auth/__init__.py:77
+msgid "CSRF token missing or invalid"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:33
+msgid "Cancel"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:162
+msgid "Choose a field"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:125
+msgid "Choose a value"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:181
+msgid "Close find bar"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:36
+msgid "Collapse all"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:117
+msgid "Contains"
+msgstr ""
+
+#: obox/web/grid.py:31
+msgid "Could not load records."
+msgstr ""
+
+#: obox/web/grid.py:32
+msgid "Could not load records. Try again."
+msgstr ""
+
+#: obox/web/grid.py:59 obox/web/templates/obox/grid.html:168
+msgid "Count"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:37
+msgid "Create role"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:9
+msgid "Create user"
+msgstr ""
+
+#: obox/web/forms.py:60
+#, python-brace-format
+msgid "Create {resource}"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:18
+#: obox/web/templates/obox/record.html:23 obox/web/templates/obox/rows.html:15
+msgid "Delete"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:48
+msgid "Delete role"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:10
+msgid "Delete this record?"
+msgstr ""
+
+#: obox/web/forms.py:62
+#, python-brace-format
+msgid "Delete {resource}"
+msgstr ""
+
+#: obox/web/grid.py:40 obox/web/templates/obox/grid.html:58
+msgid "Descending"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:21
+msgid "Disable user"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:13
+msgid "Disabled"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:20
+msgid "Drag to reorder or use the up and down arrow keys"
+msgstr ""
+
+#: obox/web/application.py:134
+msgid "Duplicate or invalid entry"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:17 obox/web/templates/obox/rows.html:14
+msgid "Edit"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:7
+msgid "Empty"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:21
+msgid "Enable user"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:118
+msgid "Ends with"
+msgstr ""
+
+#: obox/web/auth.py:168
+msgid "Enter a password of 8-1024 characters"
+msgstr ""
+
+#: obox/web/auth.py:178
+msgid "Enter a role name of 1-150 characters"
+msgstr ""
+
+#: obox/auth/__init__.py:105
+msgid "Enter a username and a password of 8-1024 characters"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:37
+msgid "Expand all"
+msgstr ""
+
+#: obox/resource/service.py:292
+msgid "Expected a list of IDs"
+msgstr ""
+
+#: obox/web/auth.py:87
+msgid "Expected an object"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:160
+msgid "Field"
+msgstr ""
+
+#: obox/resource/service.py:398
+msgid "Field required"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:96 obox/web/templates/obox/grid.html:97
+msgid "Filter"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:110
+msgid "Filter field"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:77
+msgid "Find a field"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:46 obox/web/templates/obox/grid.html:77
+msgid "Find a field…"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:46
+msgid "Find a group field"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:46
+msgid "Find a sort field"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:189
+msgid "Find a view"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:189
+msgid "Find a view…"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:176 obox/web/templates/obox/grid.html:177
+msgid "Find in grid"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:177
+msgid "Find in grid…"
+msgstr ""
+
+#: obox/web/grid.py:55
+msgid "Finding…"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:120
+msgid "Greater than"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:69
+msgid "Grid controls"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:46
+msgid "Grid summary"
+msgstr ""
+
+#: obox/web/render.py:218
+msgid "Grid view"
+msgstr ""
+
+#: obox/web/grid.py:427 obox/web/templates/obox/grid.html:152
+msgid "Group"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:152
+msgid "Group by"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:57
+msgid "Group direction"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:54
+msgid "Group field"
+msgstr ""
+
+#: obox/web/grid.py:429
+#, python-brace-format
+msgid "Grouped by {count} field"
+msgid_plural "Grouped by {count} fields"
+msgstr[0] ""
+msgstr[1] ""
+
+#: obox/web/templates/obox/grid.html:91
+msgid "Hide all"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:76
+msgid "Hide fields"
+msgstr ""
+
+#: obox/web/grid.py:36
+msgid "High → low"
+msgstr ""
+
+#: obox/web/application.py:144
+msgid "Internal server error"
+msgstr ""
+
+#: obox/resource/service.py:299
+msgid "Invalid or duplicate relation ID"
+msgstr ""
+
+#: obox/auth/__init__.py:82 obox/auth/__init__.py:86 obox/auth/__init__.py:89
+msgid "Invalid username or password"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:116
+msgid "Is"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:121
+msgid "Is empty"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:116
+msgid "Is not"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:121
+msgid "Is not empty"
+msgstr ""
+
+#: obox/web/grid.py:44
+msgid "Is not on"
+msgstr ""
+
+#: obox/web/grid.py:43
+msgid "Is on"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:25
+msgid "Join conditions"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:119
+msgid "Less than"
+msgstr ""
+
+#: obox/web/templates/obox/rows.html:24
+msgid "Load more records"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:15
+msgid "Load records"
+msgstr ""
+
+#: obox/web/grid.py:35
+msgid "Low → high"
+msgstr ""
+
+#: obox/web/http.py:24
+msgid "Malformed JSON body"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:137
+msgid "Match this group"
+msgstr ""
+
+#: obox/web/grid.py:56
+msgid "Match unavailable"
+msgstr ""
+
+#: obox/web/grid.py:61
+msgid "Max"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:169
+msgid "Maximum"
+msgstr ""
+
+#: obox/web/grid.py:60
+msgid "Min"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:169
+msgid "Minimum"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:25
+msgid "New password"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:75
+msgid "New record"
+msgstr ""
+
+#: obox/web/grid.py:38
+msgid "Newest → oldest"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:38
+msgid "Next groups"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:180
+msgid "Next match"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:180
+msgid "Next match (Enter)"
+msgstr ""
+
+#: obox/web/i18n.py:61 obox/web/templates/obox/grid.html:125
+#: obox/web/templates/obox/inline_form.html:14
+msgid "No"
+msgstr ""
+
+#: obox/web/templates/obox/index.html:19
+msgid "No applications installed."
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:138
+msgid "No conditions match"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:50 obox/web/templates/obox/grid.html:89
+msgid "No fields found"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:41
+msgid "No matching groups."
+msgstr ""
+
+#: obox/web/templates/obox/rows.html:20
+msgid "No matching records."
+msgstr ""
+
+#: obox/web/templates/obox/inline_form.html:67
+msgid "No records."
+msgstr ""
+
+#: obox/web/templates/obox/home.html:8
+msgid "No resources available."
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:195
+msgid "No views found"
+msgstr ""
+
+#: obox/web/grid.py:37
+msgid "Oldest → newest"
+msgstr ""
+
+#: obox/web/grid.py:48
+msgid "On or after"
+msgstr ""
+
+#: obox/web/grid.py:46
+msgid "On or before"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:166
+msgid "Operation"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:115
+msgid "Operator"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:8 obox/web/templates/obox/login.html:6
+msgid "Password"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:45
+msgid "Permissions"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:32
+msgid "Previous groups"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:179
+msgid "Previous match"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:179
+msgid "Previous match (Shift+Enter)"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:32 obox/web/templates/obox/rows.html:3
+msgid "Previous records"
+msgstr ""
+
+#: obox/query/state.py:33
+msgid "Query exceeds the complexity limit"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:28
+msgid "Record"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:15
+msgid "Record actions"
+msgstr ""
+
+#: obox/core/errors.py:24
+msgid "Record not found"
+msgstr ""
+
+#: obox/resource/service.py:440
+msgid "Record violates a database constraint"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:21
+msgid "Records"
+msgstr ""
+
+#: obox/resource/service.py:288
+msgid "Relation is read-only"
+msgstr ""
+
+#: obox/web/templates/obox/inline_form.html:33
+#: obox/web/templates/obox/inline_form.html:52
+msgid "Remove"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:127
+msgid "Remove condition"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:141
+msgid "Remove condition group"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:60
+msgid "Remove group"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:60
+msgid "Remove sort"
+msgstr ""
+
+#: obox/web/templates/obox/inline_form.html:36
+#, python-brace-format
+msgid "Remove unsaved {model}"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:128
+msgid "Reorder condition"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:142
+msgid "Reorder condition group"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:61
+msgid "Reorder group"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:61
+msgid "Reorder sort"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:85
+#, python-brace-format
+msgid "Reorder {field}"
+msgstr ""
+
+#: obox/web/application.py:163
+msgid "Request failed"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:26
+msgid "Reset password"
+msgstr ""
+
+#: obox/web/templates/obox/home.html:2 obox/web/templates/obox/page.html:31
+msgid "Resources"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:36 obox/web/templates/obox/admin.html:44
+msgid "Role name"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:17 obox/web/templates/obox/admin.html:33
+#: obox/web/templates/obox/index.html:6
+msgid "Roles"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:26
+msgid "Row number"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:25
+msgid "Save"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:27
+msgid "Save and add another"
+msgstr ""
+
+#: obox/web/templates/obox/record.html:30
+msgid "Save and continue editing"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:48
+msgid "Save role"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:20
+msgid "Save roles"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:175
+msgid "Search"
+msgstr ""
+
+#: obox/web/grid.py:54
+msgid "Search unavailable"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:92
+msgid "Show all"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:99
+msgid "Show records when these conditions match"
+msgstr ""
+
+#: obox/web/auth.py:75 obox/web/auth.py:115
+#: obox/web/templates/obox/login.html:9 obox/web/templates/obox/page.html:26
+msgid "Sign in"
+msgstr ""
+
+#: obox/core/errors.py:16
+msgid "Sign in to continue"
+msgstr ""
+
+#: obox/web/templates/obox/page.html:21
+msgid "Sign out"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:155
+msgid "Sort"
+msgstr ""
+
+#: obox/web/grid.py:53 obox/web/templates/obox/grid.html:155
+msgid "Sort by"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:57
+msgid "Sort direction"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:54
+msgid "Sort field"
+msgstr ""
+
+#: obox/web/grid.py:52
+msgid "Sort within groups by"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:117
+msgid "Starts with"
+msgstr ""
+
+#: obox/web/grid.py:63 obox/web/templates/obox/grid.html:168
+msgid "Sum"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:159
+msgid "Summaries"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:159
+msgid "Summarize a field"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:13
+msgid "Superuser"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:71
+msgid "Toggle views"
+msgstr ""
+
+#: obox/web/auth.py:196
+msgid "Unknown administration action"
+msgstr ""
+
+#: obox/web/auth.py:182
+msgid "Unknown permission"
+msgstr ""
+
+#: obox/web/forms.py:61
+#, python-brace-format
+msgid "Update {resource}"
+msgstr ""
+
+#: obox/web/auth.py:142
+msgid "Use the CLI to manage superusers"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:7 obox/web/templates/obox/login.html:5
+msgid "Username"
+msgstr ""
+
+#: obox/web/auth.py:108
+msgid "Username and password are required"
+msgstr ""
+
+#: obox/web/templates/obox/admin.html:3 obox/web/templates/obox/index.html:5
+msgid "Users"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:123 obox/web/templates/obox/grid.html:124
+msgid "Value"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:123
+msgid "Value…"
+msgstr ""
+
+#: obox/web/templates/obox/rows.html:13
+msgid "View"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:190
+msgid "Views"
+msgstr ""
+
+#: obox/web/grid.py:49 obox/web/templates/obox/grid.html:24
+msgid "Where"
+msgstr ""
+
+#: obox/web/i18n.py:61 obox/web/templates/obox/grid.html:125
+#: obox/web/templates/obox/inline_form.html:13
+msgid "Yes"
+msgstr ""
+
+#: obox/core/errors.py:20
+msgid "You do not have permission for this action"
+msgstr ""
+
+#: obox/web/grid.py:34
+msgid "Z → A"
+msgstr ""
+
+#: obox/web/grid.py:50 obox/web/templates/obox/grid.html:26
+msgid "and"
+msgstr ""
+
+#: obox/web/grid.py:51 obox/web/templates/obox/grid.html:26
+msgid "or"
+msgstr ""
+
+#: obox/web/templates/obox/results.html:8
+#: obox/web/templates/obox/results.html:47
+#, python-brace-format
+msgid "{count} record"
+msgid_plural "{count} records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: obox/web/templates/obox/inline_form.html:5
+#, python-brace-format
+msgid "{model} {field}"
+msgstr ""
+
+#: obox/web/templates/obox/inline_form.html:47
+#, python-brace-format
+msgid "{title} will also be deleted."
+msgstr ""
+
+#: obox/web/templates/obox/widgets.html:16
+msgid "— Select —"
+msgstr ""
+

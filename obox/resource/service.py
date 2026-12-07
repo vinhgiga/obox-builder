@@ -10,6 +10,7 @@ from sqlalchemy.orm import Load, aliased, undefer
 from sqlalchemy.sql.util import ClauseAdapter
 
 from obox.core.errors import RequestError, forbidden, not_found
+from obox.core.i18n import gettext_noop
 from obox.db import Base
 from obox.query.compiler import Compiler, kind_of
 from obox.query.fields import Fields
@@ -393,8 +394,11 @@ class Records:
                 validated = schema.model_validate(raw, by_name=by_name)
             except ValidationError as error:
                 first = error.errors()[0]
+                message = (
+                    gettext_noop("Field required") if first["type"] == "missing" else first["msg"]
+                )
                 raise RequestError(
-                    422, "INVALID_INPUT", first["msg"], ".".join(map(str, first["loc"]))
+                    422, "INVALID_INPUT", message, ".".join(map(str, first["loc"]))
                 ) from error
             supplied = validated.model_fields_set
             for foreign, relation in resource.foreign_relations.items():

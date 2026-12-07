@@ -2,7 +2,7 @@
   {% set model_name = inline.target.model.__name__ %}
   <tr data-inline-row>
     {% for field in inline.fields %}
-      {% set label = model_name ~ ' ' ~ field.replace('_', ' ') %}
+      {% set label = _('{model} {field}', model=_(model_name), field=_(field.replace('_', ' '))) %}
       {% set kind = inline.input_kind(field) %}
       {% set value = values.get(field, '') %}
       <td>
@@ -10,11 +10,11 @@
           <select class="form-select" aria-label="{{ label }}" name="{{ inline.prefix }}.{{ field }}">
             {% if not key or inline.allows("update") %}
               <option value="" {% if value == '' or value is none %}selected{% endif %}>—</option>
-              <option value="true" {% if value is sameas true or value == 'true' %}selected{% endif %}>Yes</option>
-              <option value="false" {% if value is sameas false or value == 'false' %}selected{% endif %}>No</option>
+              <option value="true" {% if value is sameas true or value == 'true' %}selected{% endif %}>{{ _('Yes') }}</option>
+              <option value="false" {% if value is sameas false or value == 'false' %}selected{% endif %}>{{ _('No') }}</option>
             {% else %}
               {% set selected = value|lower if value is not none else '' %}
-              <option value="{{ selected }}">{{ {'true': 'Yes', 'false': 'No'}.get(selected, '—') }}</option>
+              <option value="{{ selected }}">{{ _({'true': 'Yes', 'false': 'No'}.get(selected, '—')) }}</option>
             {% endif %}
           </select>
         {% else %}
@@ -30,10 +30,10 @@
       {% if key and inline.allows("delete") %}
         <label class="form-check mb-0">
           <input class="form-check-input" type="checkbox" name="{{ inline.prefix }}.delete" value="{{ key }}" {% if remove %}checked{% endif %}>
-          <span class="form-check-label">Remove</span>
+          <span class="form-check-label">{{ _('Remove') }}</span>
         </label>
       {% elif not key %}
-        <button class="btn btn-outline-secondary btn-icon" type="button" data-inline-remove aria-label="Remove unsaved {{ model_name|lower }}">
+        <button class="btn btn-outline-secondary btn-icon" type="button" data-inline-remove aria-label="{{ _('Remove unsaved {model}', model=_(model_name|lower)) }}">
           <i class="ti ti-x" aria-hidden="true"></i>
         </button>
       {% endif %}
@@ -41,15 +41,15 @@
   </tr>
 {% endmacro %}
 
-{% macro inline_section(title, columns, rows, editor=none, deleting=false) %}
+{% macro inline_section(title, columns, rows, editor=none, deleting=false, kinds=none) %}
   <fieldset class="inline-choices"{% if editor %} data-inline{% endif %}>
-    <legend>{{ title }}</legend>
-    {% if deleting and rows %}<p>{{ title }} will also be deleted.</p>{% endif %}
+    <legend>{{ _(title) }}</legend>
+    {% if deleting and rows %}<p>{{ _('{title} will also be deleted.', title=_(title)) }}</p>{% endif %}
     <div class="table-responsive">
-      <table class="table table-striped table-vcenter mb-0" aria-label="{{ title }}">
+      <table class="table table-striped table-vcenter mb-0" aria-label="{{ _(title) }}">
         <thead><tr>
-          {% for label in columns.values() %}<th scope="col">{{ label }}</th>{% endfor %}
-          {% if editor %}<th scope="col">Remove</th>{% endif %}
+          {% for label in columns.values() %}<th scope="col">{{ _(label) }}</th>{% endfor %}
+          {% if editor %}<th scope="col">{{ _('Remove') }}</th>{% endif %}
         </tr></thead>
         <tbody{% if editor %} data-inline-rows{% endif %}>
           {% for row in rows %}
@@ -59,19 +59,19 @@
               <tr>
                 {% for field in columns %}
                   {% set value = row.get(field) %}
-                  <td class="record-value">{{ 'Yes' if value is sameas true else 'No' if value is sameas false else value if value is not none else '—' }}</td>
+                  <td class="record-value">{{ localize(value, kinds.get(field) if kinds else none) if value is not none else '—' }}</td>
                 {% endfor %}
               </tr>
             {% endif %}
           {% else %}
-            {% if not editor %}<tr><td colspan="{{ columns|length }}" class="text-secondary">No records.</td></tr>{% endif %}
+            {% if not editor %}<tr><td colspan="{{ columns|length }}" class="text-secondary">{{ _('No records.') }}</td></tr>{% endif %}
           {% endfor %}
         </tbody>
       </table>
     </div>
     {% if editor and editor.allows('create') %}
       <button class="btn btn-outline-primary mt-3" type="button" data-inline-add>
-        <i class="ti ti-plus" aria-hidden="true"></i> Add another {{ editor.target.model.__name__ }}
+        <i class="ti ti-plus" aria-hidden="true"></i> {{ _('Add another {model}', model=_(editor.target.model.__name__)) }}
       </button>
       <template>{{ inline_row(editor, '', editor.initial) }}</template>
     {% endif %}
@@ -79,12 +79,12 @@
 {% endmacro %}
 
 {% for title, columns, rows in inline_tables %}
-  {{ inline_section(title, columns, rows) }}
+  {{ inline_section(title, columns, rows, kinds=inline_kinds[loop.index0] if inline_kinds is defined else none) }}
 {% endfor %}
 {% if operation != 'read' %}
   {% for inline, rows in inlines %}
     {% if operation == 'delete' %}
-      {{ inline_section(inline.title, inline.labels, rows|map(attribute='values')|list, deleting=true) }}
+      {{ inline_section(inline.title, inline.labels, rows|map(attribute='values')|list, deleting=true, kinds=inline.kinds) }}
     {% elif rows or inline.allows('create') %}
       {{ inline_section(inline.title, inline.labels, rows, editor=inline) }}
     {% endif %}

@@ -95,9 +95,10 @@ async function scanView(grid, page, signal) {
 }
 
 export class GridFind {
-  constructor(grid, syncColumns) {
+  constructor(grid, syncColumns, translate = (message) => message) {
     this.grid = grid;
     this.syncColumns = syncColumns;
+    this.translate = translate;
     this.menu = grid.querySelector("[data-menu=search]");
     this.input = this.menu.querySelector("[data-search]");
     this.count = this.menu.querySelector("[data-find-count]");
@@ -153,7 +154,7 @@ export class GridFind {
       });
     }
     if (!this.scan.rows) {
-      this.paint(this.scan.failed ? "Search unavailable" : "Finding…");
+      this.paint(this.translate(this.scan.failed ? "Search unavailable" : "Finding…"));
       return;
     }
 
@@ -250,7 +251,7 @@ export class GridFind {
       }
       cell.scrollIntoView({ block: "nearest", inline: "nearest" });
     } catch {
-      if (!signal.aborted && this.grid.isConnected) this.paint("Match unavailable");
+      if (!signal.aborted && this.grid.isConnected) this.paint(this.translate("Match unavailable"));
     }
   }
 }

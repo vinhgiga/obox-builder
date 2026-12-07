@@ -1,9 +1,9 @@
 {% if resources %}
-  <nav class="list-group" aria-label="Resources">
+  <nav class="list-group" aria-label="{{ _('Resources') }}">
     {% for name, url, api in resources %}
       <a class="list-group-item list-group-item-action" href="{{ url }}"{% if api %} hx-boost="false"{% endif %}>{{ name }}</a>
     {% endfor %}
   </nav>
 {% else %}
-  <p>No resources available.</p>
+  <p>{{ _('No resources available.') }}</p>
 {% endif %}

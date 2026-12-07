@@ -1,19 +1,19 @@
 {% if read_only %}
   <dl class="mb-0">
-    <dt class="form-label">{{ field.label }}</dt>
-    <dd class="form-control record-value">{{ 'Yes' if field.value is sameas true else 'No' if field.value is sameas false else field.value if field.value is not none else '—' }}</dd>
+    <dt class="form-label">{{ _(field.label) }}</dt>
+    <dd class="form-control record-value">{{ localize(field.value, field.value_type|default(none)) if field.value is not none else '—' }}</dd>
   </dl>
 {% elif field.kind == 'checkbox' %}
   <label class="form-check mb-0">
     <input class="form-check-input" type="checkbox" name="{{ field.name }}" value="true" {% if field.value is sameas true %}checked{% endif %}>
-    <span class="form-check-label">{{ field.label }}</span>
+    <span class="form-check-label">{{ _(field.label) }}</span>
   </label>
 {% else %}
   <label>
-    <span class="form-label">{{ field.label }}</span>
+    <span class="form-label">{{ _(field.label) }}</span>
     {% if field.kind == 'select' %}
       <select class="form-select" name="{{ field.name }}" {% if field.multiple %}multiple{% endif %} {% if field.required %}required{% endif %}>
-        {% if not field.multiple %}<option value="">— Select —</option>{% endif %}
+        {% if not field.multiple %}<option value="">{{ _('— Select —') }}</option>{% endif %}
         {% for key, label in field.options %}<option value="{{ key }}" {% if key|string in field.selected %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     {% else %}

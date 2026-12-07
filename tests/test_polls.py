@@ -21,7 +21,8 @@ CHOICE = "/v0/polls/choice"
 @pytest.fixture
 async def polls(tmp_path, monkeypatch, request):
     monkeypatch.syspath_prepend(str(PROJECT))
-    if getattr(request, "param", None) == "read_schema_only":
+    variant = getattr(request, "param", None)
+    if variant == "read_schema_only":
         from polls.views import QuestionResource
 
         monkeypatch.setattr(QuestionResource, "read_schema", QuestionResource.schema)
@@ -31,6 +32,8 @@ async def polls(tmp_path, monkeypatch, request):
         Settings(
             apps=["polls"],
             secure_cookies=False,
+            supported_locales=["vi", "vi-VN"] if variant == "localized" else [],
+            timezone="Asia/Ho_Chi_Minh" if variant == "localized" else "UTC",
             database_url=f"sqlite+aiosqlite:///{tmp_path}/polls.sqlite3",
             _env_file=None,
         )
@@ -54,6 +57,62 @@ async def polls(tmp_path, monkeypatch, request):
         yield app
     finally:
         await app.engine.dispose()
+
+
+@pytest.mark.parametrize("polls", ["localized"], indirect=True)
+async def test_localized_polls_html(polls):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=mount_obox(polls)), base_url="http://test"
+    ) as client:
+        vi = {"Accept-Language": "en;q=0.2, vi-VN;q=0.9"}
+        signin = await client.get("/_obox/auth/login", headers=vi)
+        assert signin.status_code == 200
+        assert signin.headers["Content-Language"] == "vi-VN"
+        assert "Accept-Language" in signin.headers["Vary"]
+        assert '<html lang="vi-VN" dir="ltr">' in signin.text
+        assert "Đăng nhập" in signin.text
+        fallback = await client.get("/_obox", headers={"Accept-Language": "fr, vi;q=0"})
+        assert fallback.headers["Content-Language"] == "en"
+        assert "Applications" in fallback.text
+
+        headers = await login(client)
+        created = await client.post(
+            f"/v0{QUESTION}",
+            headers=headers | vi,
+            json={
+                "text": "Favorite season?",
+                "pubDate": "2026-12-06T23:00:00",
+                "choices": [{"text": "Winter", "votes": 1234}],
+            },
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["pubDate"] == "2026-12-06T23:00:00"
+        assert "Content-Language" not in created.headers
+        item = f"{QUESTION}/{created.json()['id']}"
+        detail = await client.get(item, headers=vi)
+        assert detail.status_code == 200, detail.text
+        assert "Ngày đăng" in detail.text
+        assert "06:00:00" in detail.text
+        assert "7 thg 12, 2026" in detail.text
+        assert "1.234" in detail.text
+        assert "Favorite season?" in detail.text
+
+        edit = await client.get(f"{item}/_edit", headers=vi)
+        assert "Cập nhật câu hỏi" in edit.text
+        assert 'value="2026-12-06T23:00:00"' in edit.text
+        assert 'value="1234"' in edit.text
+        rows = await client.post(
+            f"{QUESTION}:query",
+            headers=vi | {"HX-Request": "true"},
+            data={"q": "{}", "partial": "rows"},
+        )
+        assert rows.status_code == 200, rows.text
+        assert rows.headers["Content-Language"] == "vi-VN"
+        assert "7 thg 12, 2026" in rows.text
+        assert "Chỉnh sửa" in rows.text
+        english = await client.get(item)
+        assert english.headers["Content-Language"] == "en"
+        assert "Back to records" in english.text
 
 
 @pytest.mark.parametrize("polls", ["read_schema_only"], indirect=True)
