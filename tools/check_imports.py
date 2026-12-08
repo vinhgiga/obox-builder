@@ -27,6 +27,7 @@ LAYER.update(
         "contrib.history.models": 2,
         "contrib.history.service": 3,
         "contrib.history.web": 6,
+        "contrib.jobs.models": 2,
     }
 )
 WEB_ONLY = {"fastapi", "httpx", "jinja2", "starlette", "uvicorn"}

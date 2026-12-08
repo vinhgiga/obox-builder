@@ -6,22 +6,20 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from alembic.util import CommandError
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from obox.apps.registry import Registry
-from obox.conf import settings
 from obox.contrib.auth import create_user
 from obox.contrib.files.service import collect_files
-from obox.core.errors import RequestError
 from obox.db.engine import make_engine
 from obox.migrations import Migrations
 
+from ._common import registry_for, run_operation
+from .jobs import jobs
 from .scaffold import startapp as generate_app
 from .scaffold import startproject as generate_project
 
 cli = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
+cli.add_typer(jobs, name="jobs")
 
 
 @cli.callback()
@@ -29,26 +27,6 @@ def configure(
     ctx: typer.Context, module: Annotated[str | None, typer.Option("--settings")] = None
 ) -> None:
     ctx.obj = module
-
-
-def registry_for(ctx: typer.Context) -> Registry:
-    return Registry(settings.get(ctx.obj))
-
-
-def run_operation(operation: Callable[[], object]) -> None:
-    try:
-        operation()
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        ImportError,
-        CommandError,
-        SQLAlchemyError,
-        RequestError,
-    ) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
 
 
 def migrate_operation(
