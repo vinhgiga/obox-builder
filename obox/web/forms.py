@@ -4,6 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from types import UnionType
 from typing import Annotated, TypeAliasType, Union, get_args, get_origin
+from urllib.parse import quote
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -111,6 +112,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     record_id = str(getattr(item, resource.pk.name)) if item is not None else None
     if operation == "read":
         assert item is not None
+        assert record_id is not None
         assert route.page is not None
         record = (await records.serialize(resource, [item]))[0]
         tables, inline_kinds = read_inline_tables(records, record)
@@ -126,7 +128,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             inline_tables=tables,
             inline_kinds=inline_kinds,
             display_value=display_value,
-            actions=links(renderer, route, ctx, ctx.request.path_params["item_id"]),
+            actions=links(renderer, route, ctx, quote(record_id, safe="")),
         )
 
     title = ctx.locale.gettext(route.action.title())

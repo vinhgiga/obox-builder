@@ -30,8 +30,21 @@ ANALYTICS_APP = "obox.contrib.analytics"
 AUTH_APP = "obox.contrib.auth"
 HISTORY_APP = "obox.contrib.history"
 FILES_APP = "obox.contrib.files"
-ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete", "history"})
-PUBLIC = ACTIONS - {"update", "delete", "history"}
+COMMENTS_APP = "obox.contrib.comments"
+ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete", "history", "comments"})
+PUBLIC = ACTIONS - {"update", "delete", "history", "comments"}
+COMMENT_ROUTES = [
+    ("GET", "/comments", "comments"),
+    ("GET", "/comments/mentions", "comment_mentions"),
+    ("POST", "/comments", "comment_create"),
+    ("PATCH", "/comments/{comment_id}", "comment_edit"),
+    ("DELETE", "/comments/{comment_id}", "comment_delete"),
+    ("PUT", "/comments/{comment_id}/reactions/{emoji}", "comment_reaction"),
+    ("DELETE", "/comments/{comment_id}/reactions/{emoji}", "comment_reaction"),
+    ("PUT", "/comments/{comment_id}/resolved", "comment_resolved"),
+    ("DELETE", "/comments/{comment_id}/resolved", "comment_resolved"),
+    ("PUT", "/following", "comment_follow"),
+]
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
 SLUG = re.compile(r"[a-z][a-z0-9_-]*")
 
@@ -84,6 +97,7 @@ class Route:
     app: InstalledApp | None = None
     index_view: type[IndexView] = IndexView
     dashboard: "DashboardPage | None" = None
+    authenticated_only: bool = False
 
 
 INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True)
@@ -116,6 +130,7 @@ class Registry:
         self.auth_enabled = AUTH_APP in installed
         self.history_enabled = HISTORY_APP in installed
         self.files_enabled = FILES_APP in installed
+        self.comments_enabled = COMMENTS_APP in installed
         if settings.admin_enabled and not self.auth_enabled:
             raise ValueError(f"admin_enabled requires {AUTH_APP} in Settings.apps")
         self.pages: list[ModelPage] = []
@@ -147,6 +162,10 @@ class Registry:
             if page.resource.history and not self.history_enabled:
                 message = f"{page.resource.key}: history requires {HISTORY_APP} in Settings.apps"
                 raise ValueError(message)
+            if page.resource.config.comments and not self.comments_enabled:
+                raise ValueError(
+                    f"{page.resource.key}: comments require {COMMENTS_APP} in Settings.apps"
+                )
             self.add_page_routes(page)
             operations = {route.action for route in self.routes if route.page is page}
             for operation in operations & {"create", "update", "delete"}:
@@ -221,8 +240,12 @@ class Registry:
         shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))
         if shape in self._route_shapes:
             raise ValueError(f"Duplicate route {route.method} {route.path}")
-        if not route.permission and not route.public:
+        if not route.permission and not route.public and not route.authenticated_only:
             raise ValueError(f"Route {route.path} requires a permission or explicit public access")
+        if route.authenticated_only and (
+            route.public or route.permission or route.page is not None
+        ):
+            raise ValueError(f"Route {route.path}: invalid authenticated-only route")
         if route.permission and not valid_permission(route.permission):
             raise ValueError(
                 f"Invalid permission {route.permission!r}: expected app.resource.action"
@@ -459,9 +482,27 @@ class Registry:
                 )
             )
 
+        def add_comments(base: str, surface: str, public: bool) -> None:
+            if public:
+                raise ValueError(f"{resource.key}: comments cannot be public")
+            if not resource.config.comments:
+                raise ValueError(f"{resource.key}: comments route requires comments = True")
+            if self.files_enabled and any(
+                resource.aliases.get(name) == "comments" for name in resource.attachments
+            ):
+                raise ValueError(
+                    f"{resource.key}: attachment alias 'comments' is reserved for comments"
+                )
+            for method, suffix, action in COMMENT_ROUTES:
+                permission = "comments" if action in {"comments", "comment_follow"} else "comment"
+                add(method, f"{base}/{{item_id}}{suffix}", surface, action, permission=permission)
+
         for name in view.apis:
             if name not in ACTIONS:
                 raise ValueError(f"{resource.key}: unknown API action {name}")
+            if name == "comments":
+                add_comments(api, "api", name in view.public_apis)
+                continue
             method, suffix = {
                 "list": ("GET", ""),
                 "query": ("POST", ":query"),
@@ -474,6 +515,9 @@ class Registry:
             add(method, api + suffix, "api", name, name in view.public_apis)
         for declaration in view.views:
             public = declaration in view.public_views
+            if declaration == "comments":
+                add_comments(html, "html", public)
+                continue
             if declaration == "history":
                 add("GET", f"{html}/{{item_id}}/history", "html", "history", public)
                 continue
@@ -524,6 +568,10 @@ class Registry:
         custom_permissions = set(ACTIONS)
         if "history" not in view.apis and "history" not in view.views:
             custom_permissions.remove("history")
+        if "comments" in view.apis or "comments" in view.views:
+            custom_permissions.add("comment")
+        else:
+            custom_permissions.remove("comments")
         for name in dir(view):
             spec = getattr(getattr(view, name), "__obox_action__", None)
             if not isinstance(spec, Action):

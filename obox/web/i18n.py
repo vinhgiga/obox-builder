@@ -1,7 +1,7 @@
 import re
 from copy import copy
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from gettext import GNUTranslations, NullTranslations
 from io import BytesIO
@@ -9,12 +9,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from babel import Locale, UnknownLocaleError
-from babel.dates import format_date, format_datetime, format_time
+from babel.dates import format_date, format_datetime, format_time, format_timedelta
 from babel.messages.mofile import write_mo
 from babel.messages.pofile import read_po
 from babel.numbers import format_decimal
 
 from obox.apps.registry import Registry
+from obox.core.i18n import gettext_noop
 
 LANGUAGE_RANGE = re.compile(r"\*|[a-z]{1,8}(?:-[a-z0-9]{1,8})*", re.ASCII)
 
@@ -43,6 +44,12 @@ class Localizer:
 
     def ngettext(self, singular: str, plural: str, count: int) -> str:
         return self.messages.ngettext(singular, plural, count).format(count=self.format(count))
+
+    def relative_time(self, value: datetime) -> str:
+        delta = (value.replace(tzinfo=UTC) if value.tzinfo is None else value) - datetime.now(UTC)
+        if abs(delta.total_seconds()) < 1:
+            return self.gettext(gettext_noop("Just now"))
+        return format_timedelta(delta, format="short", add_direction=True, locale=self.locale)
 
     def format(self, value: object, kind: type[object] | None = None) -> object:
         if isinstance(value, str):

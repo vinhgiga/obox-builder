@@ -9,6 +9,7 @@ from pydantic.alias_generators import to_camel
 from starlette.responses import JSONResponse
 
 from obox.apps.registry import Route
+from obox.contrib.comments.web import comment_contract, comments_route
 from obox.contrib.history.service import HistoryPage
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError
@@ -118,6 +119,8 @@ class Listed[T](BaseModel):
 
 
 def api_contract(route: Route) -> tuple[Any, dict[str, Any]]:
+    if route.surface == "api" and comments_route(route):
+        return comment_contract(route)
     if route.page is None or route.surface != "api":
         return None, {}
 

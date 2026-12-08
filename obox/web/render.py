@@ -191,6 +191,7 @@ class Renderer:
             resource_tabs=tabs,
             is_grid=is_grid,
             auth_enabled=self.registry.auth_enabled,
+            comments_enabled=self.registry.comments_enabled,
             admin=self.can_admin(ctx),
         )
         return self.html(html, ctx.locale, status=status)

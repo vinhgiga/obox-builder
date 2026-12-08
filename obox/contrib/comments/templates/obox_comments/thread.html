@@ -1,0 +1,153 @@
+{% macro editor(id, text='', parent='', editing=false) %}
+  <form class="comment-editor" method="post" data-comment-form data-method="{{ 'PATCH' if editing else 'POST' }}"
+        data-url="{{ base }}/comments{% if editing %}/{{ id }}{% endif %}" data-parent="{{ parent }}">
+    <label class="form-label" for="comment-text-{{ 'edit-' if editing else 'post-' }}{{ id }}">
+      {{ _('Edit comment') if editing else (_('Write a reply') if parent else _('Write a comment')) }}
+    </label>
+    <textarea class="form-control" name="text" rows="3" data-comment-text
+              id="comment-text-{{ 'edit-' if editing else 'post-' }}{{ id }}" aria-autocomplete="list"
+              aria-controls="comment-mentions-{{ 'edit-' if editing else 'post-' }}{{ id }}">{{ text }}</textarea>
+    <div class="comment-mentions" id="comment-mentions-{{ 'edit-' if editing else 'post-' }}{{ id }}" role="group"
+         aria-label="{{ _('Mention suggestions') }}" data-mention-options hidden></div>
+    {% if upload and not editing %}
+      {% with field=upload, read_only=false %}{% include "obox_files/widget.html" %}{% endwith %}
+    {% endif %}
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit" class="btn btn-primary btn-sm">{{ _('Save') if editing else (_('Reply') if parent else _('Post comment')) }}</button>
+  </form>
+{% endmacro %}
+
+{% macro text_segments(text, people) %}
+  {%- for kind, value in segments(text, people) -%}
+    {% if kind == 'mention' %}<span class="comment-mention">{{ value }}</span>{% elif kind == 'link' %}<a href="{{ value }}" hx-boost="false" rel="nofollow">{{ value }}</a>{% else %}{{ value }}{% endif %}
+  {%- endfor -%}
+{% endmacro %}
+
+{% macro body(comment) %}
+  <p class="comment-text mb-0">{{ text_segments(comment.text, comment.mentioned) }}</p>
+{% endmacro %}
+
+{% macro item(comment, root=false) %}
+  {% set author = comment.author.id == ctx.user.id|string %}
+  {% set path = base ~ '/comments/' ~ comment.id %}
+  <li class="comment-entry" data-comment-id="{{ comment.id }}">
+    <div class="comment-byline">
+      <strong>{{ _('Deleted user') if comment.author.label == 'Deleted user' else comment.author.label }}</strong>
+      <time datetime="{{ comment.created_at.isoformat() }}" title="{{ localize(comment.created_at) }}">{{ ctx.locale.relative_time(comment.created_at) }}</time>
+      {% if not comment.deleted and comment.edited_at %}<span title="{{ localize(comment.edited_at) }}">{{ _('Edited') }}</span>{% endif %}
+      {% if root and comment.resolved_at %}<span class="badge bg-success-lt">{{ _('Resolved') }}</span>{% endif %}
+    </div>
+    {% if comment.deleted %}
+      <p class="mb-0 text-secondary fst-italic">{{ _('This comment was deleted.') }}</p>
+    {% else %}
+      {% if comment.text.splitlines()|length > 12 %}
+        <details class="comment-long-text">
+          <summary><span class="comment-short">{{ text_segments(comment.text.splitlines()[:12]|join('\n'), comment.mentioned) }}</span>
+            <span class="comment-expand">{{ _('Show more') }}</span><span class="comment-collapse">{{ _('Show less') }}</span></summary>
+          {{ body(comment) }}
+        </details>
+      {% elif comment.text %}{{ body(comment) }}{% endif %}
+      {% if comment.attachments %}
+        <ul role="list" class="comment-files list-unstyled mb-0">
+          {% for file in comment.attachments %}
+          <li>
+            {% set url = files_url ~ '/' ~ file.id %}
+            {% if file.content_type in preview_types %}
+              {% if file.content_type.startswith('video/') %}<video controls preload="none" src="{{ url }}?preview=1" aria-label="{{ file.filename }}"></video>
+              {% else %}<img loading="lazy" src="{{ url }}?preview=1" alt="{{ file.filename }}">{% endif %}
+            {% endif %}
+            <a href="{{ url }}" hx-boost="false">{{ file.filename }}</a>
+            <small class="text-secondary">{{ file.content_type }}</small>
+          </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if comment.reactions or (can_post and reactions) %}
+        <div class="comment-reactions">
+          {% for reaction in comment.reactions %}
+            {% set names = reactors.get(comment.id, {}).get(reaction.emoji, [])|join(', ') %}
+            {% if can_post %}
+              <button class="btn btn-sm" type="button" title="{{ names }}" aria-pressed="{{ 'true' if reaction.reacted else 'false' }}"
+                      data-comment-action="{{ path }}/reactions/{{ reaction.emoji|urlencode }}" data-method="{{ 'DELETE' if reaction.reacted else 'PUT' }}">{{ reaction.emoji }} {{ localize(reaction.count) }}</button>
+            {% else %}<span class="badge" title="{{ names }}">{{ reaction.emoji }} {{ localize(reaction.count) }}</span>{% endif %}
+          {% endfor %}
+          {% set present = comment.reactions|map(attribute='emoji')|list %}
+          {% if can_post and reactions|reject('in', present)|list %}
+            <details class="comment-add-reaction">
+              <summary class="btn btn-sm" aria-label="{{ _('Add reaction') }}"><i class="ti ti-mood-smile" aria-hidden="true"></i></summary>
+              <div class="comment-reaction-options" role="group" aria-label="{{ _('Reactions') }}">
+                {% for emoji in reactions if emoji not in present %}
+                  <button class="btn btn-sm" type="button" data-comment-action="{{ path }}/reactions/{{ emoji|urlencode }}" data-method="PUT">{{ emoji }}</button>
+                {% endfor %}
+              </div>
+            </details>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endif %}
+    {% if can_post %}
+      <div class="comment-actions">
+        {% if root %}
+          <button type="button" class="btn btn-sm" data-comment-action="{{ path }}/resolved" data-method="{{ 'DELETE' if comment.resolved_at else 'PUT' }}">{{ _('Reopen') if comment.resolved_at else _('Resolve') }}</button>
+        {% endif %}
+        {% if not comment.deleted and (author or ctx.user.is_superuser) %}
+          <button type="button" class="btn btn-sm" data-comment-action="{{ path }}" data-method="DELETE"
+                  data-confirm="{{ _('Delete this comment?') }}">{{ _('Delete') }}</button>
+        {% endif %}
+      </div>
+      {% if not comment.deleted and author %}
+        <details class="comment-editor-details">
+          <summary>{{ _('Edit comment') }}</summary>
+          {{ editor(comment.id, comment.text, editing=true) }}
+        </details>
+      {% endif %}
+      {% if root and not comment.resolved_at %}
+        <details class="comment-editor-details">
+          <summary>{{ _('Reply') }}</summary>
+          {{ editor(comment.id, parent=comment.id) }}
+        </details>
+      {% endif %}
+    {% endif %}
+    {% if comment.replies %}
+      <ol class="comment-replies list-unstyled mb-0" role="list">
+        {% for reply in comment.replies %}{{ item(reply) }}{% endfor %}
+      </ol>
+    {% endif %}
+  </li>
+{% endmacro %}
+
+<section class="comment-thread" hx-boost="false" data-comment-thread data-url="{{ thread_url }}" data-base="{{ base }}" data-csrf="{{ csrf }}"
+         data-load-error="{{ _('Could not load comments. Try again.') }}" data-action-error="{{ _('Could not save the comment change. Try again.') }}">
+  <header class="comment-thread-header">
+    <form class="comment-filters" action="{{ base }}/comments" method="get" data-comment-filter>
+      <input class="form-control form-control-sm" type="search" name="q" value="{{ query.q }}" placeholder="{{ _('Search comments') }}" aria-label="{{ _('Search comments') }}">
+      <select class="form-select form-select-sm" name="status" aria-label="{{ _('Discussion status') }}">
+        {% for value, label in [('open', _('Open')), ('resolved', _('Resolved')), ('all', _('All'))] %}
+          <option value="{{ value }}"{% if value == query.status %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-sm" type="submit" aria-label="{{ _('Search') }}"><i class="ti ti-search" aria-hidden="true"></i></button>
+    </form>
+    <div class="comment-followers">
+      <div class="comment-follower-avatars" aria-label="{{ _('Followers') }} {{ localize(page.meta.followers.count) }}">
+        {% for user in page.meta.followers.users %}<span class="app-avatar" title="{{ user.username }}" aria-hidden="true">{{ user.username[:2]|upper }}</span>{% endfor %}
+        <span aria-hidden="true">{{ localize(page.meta.followers.count) }}</span>
+      </div>
+      <label><span class="visually-hidden">{{ _('Follow comments') }}</span>
+        <select class="form-select form-select-sm" data-comment-follow>
+          {% if page.meta.following is none %}<option value="" disabled selected>{{ _('Follow comments') }}</option>{% endif %}
+          {% for value, label in [('all', _('All comments')), ('mentions', _('Mentions only')), ('none', _('None'))] %}
+            <option value="{{ value }}"{% if value == page.meta.following %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+  </header>
+  <p class="text-danger mb-0" role="alert" data-comments-error hidden></p>
+  {% if can_post %}{{ editor('new') }}{% endif %}
+  <ol role="list" class="comment-entries list-unstyled mb-0" data-comment-entries>
+    {% for comment in page.data %}{{ item(comment, root=true) }}
+    {% else %}<li class="text-secondary">{{ _('No comments found.') }}</li>{% endfor %}
+  </ol>
+  {% if next_url %}<a class="btn btn-sm comment-load-earlier" href="{{ next_url }}" data-comments-more>{{ _('Load earlier') }}</a>{% endif %}
+</section>

@@ -16,13 +16,17 @@ from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.conf import Settings, settings
 from obox.contrib.auth import csrf_check
 from obox.contrib.auth.web import administration, auth_route, authenticate_request, new_session
+from obox.contrib.comments.inbox import run_inbox
+from obox.contrib.comments.service import remove_discussions
+from obox.contrib.comments.web import FRAGMENT, comments_route, run_comments
 from obox.contrib.files.web import serve_file
 from obox.contrib.history.service import HistoryOrigin, prepare_history
 from obox.contrib.history.web import history_route, records_history
 from obox.core.errors import RequestError, forbidden, not_found, unauthorized
+from obox.db.base import Base
 from obox.db.engine import make_engine
 from obox.query.fields import Fields
-from obox.resource.service import Records
+from obox.resource.service import FinishWrite, Records
 from obox.views import IndexView
 from obox.web.api import api_contract, run_api
 from obox.web.context import HOME_ROUTE, Context, router_prefix
@@ -64,8 +68,16 @@ class Obox:
             response_model, extra = api_contract(route)
             api = route.surface == "api"
             status = (
-                {"create": 201, "file_create": 201, "delete": 204}.get(route.action, 200)
-                if api
+                {
+                    "create": 201,
+                    "file_create": 201,
+                    "delete": 204,
+                    "comment_create": 201,
+                    "comment_delete": 204,
+                    "comment_reaction": 204,
+                    "comment_resolved": 204,
+                }.get(route.action, 200)
+                if api and not route.custom
                 else 200
             )
             self.router.add_api_route(
@@ -129,7 +141,27 @@ class Obox:
                     and route.method != "GET"
                 )
                 if self.engine.dialect.name == "sqlite" and (
-                    writes_attachments or records_history(self.registry, route)
+                    writes_attachments
+                    or records_history(self.registry, route)
+                    or (
+                        self.registry.comments_enabled
+                        and route.method != "GET"
+                        and not route.custom
+                        and (
+                            comments_route(route)
+                            or route.action.startswith("notification_")
+                            or route.action == "delete"
+                            or (
+                                route.page is not None
+                                and route.action in {"create", "update"}
+                                and bool(route.page.resource.inlines(route.action))
+                            )
+                            or (
+                                route.action.startswith("file_")
+                                and request.path_params.get("field") == "comments"
+                            )
+                        )
+                    )
                 ):
                     await session.execute(text("BEGIN IMMEDIATE"))
                 ctx = Context(
@@ -140,7 +172,7 @@ class Obox:
                 if not route.public:
                     if ctx.user is None:
                         raise unauthorized()
-                    if not ctx.allows(route.permission):
+                    if not route.authenticated_only and not ctx.allows(route.permission):
                         raise forbidden()
                 response = await self.dispatch(route, ctx, request_id)
                 await session.commit()
@@ -178,6 +210,12 @@ class Obox:
     ) -> Response:
         if route.surface == "api":
             return JSONResponse(error.payload(), status_code=error.status)
+        if request.headers.get(FRAGMENT) == "true" and (
+            comments_route(route) or route.action.startswith("notification_")
+        ):
+            payload = error.payload()
+            payload["error"]["message"] = locale.gettext(str(error))
+            return JSONResponse(payload, status_code=error.status)
         if error.status == 401 and self.registry.auth_enabled:
             return navigate(request, f"{router_prefix(request)}/_obox/auth/login")
         if route.dashboard is not None and route.action == "dashboard_panel" and ctx is not None:
@@ -212,6 +250,10 @@ class Obox:
         return FileResponse(file)
 
     async def dispatch(self, route: Route, ctx: Context, request_id: str) -> Response:
+        if comments_route(route):
+            return await run_comments(route, ctx, self.renderer)
+        if route.page is None and route.action.startswith("notification_"):
+            return await run_inbox(route, ctx, self.renderer)
         if route.dashboard is not None:
             from obox.contrib.analytics.web import dashboard_route
 
@@ -232,11 +274,8 @@ class Obox:
             return await history_route(route, ctx, self.renderer)
         resolve_relation = partial(self.registry.resolve_relation, ctx=ctx, surface=route.surface)
         prepare_write = None
-        if self.registry.history_enabled:
-            origin = HistoryOrigin(
-                request_id, "public" if route.public else "api" if route.surface == "api" else "ui"
-            )
-            prepare_write = partial(prepare_history, origin=origin)
+        if self.registry.history_enabled or self.registry.comments_enabled:
+            prepare_write = partial(self.prepare_record_write, route, request_id)
         records = Records(
             Fields(ctx, resolve_relation, public=route.public), route.page.resource, prepare_write
         )
@@ -260,3 +299,21 @@ class Obox:
             response.headers["Set-Cookie"] = cookie.headers["Set-Cookie"]
             return response
         return await form_route(route, ctx, self.renderer, records)
+
+    async def prepare_record_write(
+        self, route: Route, request_id: str, records: Records, action: str, item: Base | None
+    ) -> tuple[Base | None, FinishWrite | None]:
+        if action == "delete" and self.registry.comments_enabled:
+            assert item is not None
+            record = str(getattr(item, records.resource.pk.name))
+            if self.engine.dialect.name == "postgresql":
+                item = await records.get(record, lock=True)
+            await remove_discussions(
+                records.ctx, records.resource, record, files=self.registry.files_enabled
+            )
+        if self.registry.history_enabled:
+            origin = HistoryOrigin(
+                request_id, "public" if route.public else "api" if route.surface == "api" else "ui"
+            )
+            return await prepare_history(records, action, item, origin=origin)
+        return item, None

@@ -9,6 +9,7 @@ import typer
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from obox.contrib.auth import create_user
+from obox.contrib.comments.service import collect_notifications
 from obox.contrib.files.service import collect_files
 from obox.db.engine import make_engine
 from obox.migrations import Migrations
@@ -154,6 +155,29 @@ def collect_files_command(
             cutoff = datetime.now(UTC) - timedelta(hours=older_than_hours)
             removed = await collect_files(sessions, registry.settings.media_root, cutoff)
             typer.echo(f"Removed {removed} file(s).")
+        finally:
+            await engine.dispose()
+
+    run_operation(lambda: asyncio.run(operation()))
+
+
+@cli.command("collect-notifications")
+def collect_notifications_command(
+    ctx: typer.Context, older_than_days: Annotated[int, typer.Option(min=1)] = 180
+) -> None:
+    async def operation() -> None:
+        registry = registry_for(ctx)
+        if not registry.comments_enabled:
+            raise ValueError(
+                "Install obox.contrib.comments in Settings.apps before collecting notifications"
+            )
+        engine = make_engine(registry.settings.database_url)
+        try:
+            sessions = async_sessionmaker(engine)
+            async with sessions.begin() as session:
+                cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
+                removed = await collect_notifications(session, cutoff)
+            typer.echo(f"Removed {removed} notification(s).")
         finally:
             await engine.dispose()
 

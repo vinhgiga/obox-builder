@@ -848,3 +848,210 @@ msgstr "{actor} đã sửa bản ghi này"
 
 msgid "Clear dashboard filter"
 msgstr "Xóa bộ lọc dashboard"
+
+msgid "A comment upload needs a record ID"
+msgstr "Tải tệp cho bình luận cần ID bản ghi"
+
+msgid "A mentioned user is unavailable for this record"
+msgstr "Có người được nhắc tên không thể truy cập bản ghi này"
+
+msgid "Add reaction"
+msgstr "Thêm biểu cảm"
+
+msgid "All"
+msgstr "Tất cả"
+
+msgid "All comments"
+msgstr "Mọi bình luận"
+
+msgid "Attachment count is outside the allowed range"
+msgstr "Số lượng tệp đính kèm vượt giới hạn cho phép"
+
+msgid "Attachments"
+msgstr "Tệp đính kèm"
+
+msgid "Chunk exceeds the upload limit"
+msgstr "Phần dữ liệu vượt giới hạn tải lên"
+
+msgid "Close comments"
+msgstr "Đóng phần bình luận"
+
+msgid "Comment attachments require the Files app"
+msgstr "Đính kèm tệp vào bình luận cần ứng dụng Files"
+
+msgid "Comment text contains invalid characters"
+msgstr "Bình luận chứa ký tự không hợp lệ"
+
+msgid "Comments"
+msgstr "Bình luận"
+
+msgid "Could not load comments. Try again."
+msgstr "Không thể tải bình luận. Hãy thử lại."
+
+msgid "Could not save the comment change. Try again."
+msgstr "Không thể lưu thay đổi. Hãy thử lại."
+
+msgid "Could not update notifications. Try again."
+msgstr "Không thể cập nhật thông báo. Hãy thử lại."
+
+msgid "Delete this comment?"
+msgstr "Xóa bình luận này?"
+
+msgid "Deleted user"
+msgstr "Người dùng đã bị xóa"
+
+msgid "Discussion status"
+msgstr "Trạng thái thảo luận"
+
+msgid "Edit comment"
+msgstr "Sửa bình luận"
+
+msgid "Edited"
+msgstr "Đã sửa"
+
+msgid "Enter a comment or attach a file"
+msgstr "Nhập bình luận hoặc đính kèm tệp"
+
+msgid "File exceeds the upload limit"
+msgstr "Tệp vượt quá giới hạn tải lên"
+
+msgid "File is unavailable for this record"
+msgstr "Không thể dùng tệp này cho bản ghi"
+
+msgid "File name"
+msgstr "Tên tệp"
+
+msgid "File name is not allowed"
+msgstr "Tên tệp không hợp lệ"
+
+msgid "Follow comments"
+msgstr "Theo dõi bình luận"
+
+msgid "Followers"
+msgstr "Người theo dõi"
+
+msgid "Keep the original file type"
+msgstr "Giữ nguyên loại tệp"
+
+msgid "Load earlier"
+msgstr "Tải bình luận trước đó"
+
+msgid "Loading comments…"
+msgstr "Đang tải bình luận…"
+
+msgid "Mark all read"
+msgstr "Đánh dấu tất cả đã đọc"
+
+msgid "Mark read"
+msgstr "Đánh dấu đã đọc"
+
+msgid "Mention at most 20 people"
+msgstr "Chỉ được nhắc tên tối đa 20 người"
+
+msgid "Mention suggestions"
+msgstr "Gợi ý người để nhắc tên"
+
+msgid "Mentions only"
+msgstr "Chỉ khi được nhắc tên"
+
+msgid "Move down"
+msgstr "Chuyển xuống"
+
+msgid "Move up"
+msgstr "Chuyển lên"
+
+msgid "No comments found."
+msgstr "Không tìm thấy bình luận."
+
+msgid "No notifications yet."
+msgstr "Chưa có thông báo."
+
+msgid "Notifications"
+msgstr "Thông báo"
+
+msgid "Open"
+msgstr "Đang mở"
+
+msgid "Open comments"
+msgstr "Mở bình luận"
+
+msgid "Post comment"
+msgstr "Đăng bình luận"
+
+msgid "Posted an attachment."
+msgstr "Đã đăng tệp đính kèm."
+
+msgid "Reactions"
+msgstr "Biểu cảm"
+
+msgid "Rename"
+msgstr "Đổi tên"
+
+msgid "Reopen"
+msgstr "Mở lại"
+
+msgid "Reopen the discussion before replying"
+msgstr "Hãy mở lại cuộc thảo luận trước khi trả lời"
+
+msgid "Reply"
+msgstr "Trả lời"
+
+msgid "Reply to a top-level comment"
+msgstr "Hãy trả lời bình luận gốc"
+
+msgid "Resolve"
+msgstr "Đánh dấu đã giải quyết"
+
+msgid "Resolved"
+msgstr "Đã giải quyết"
+
+msgid "Search comments"
+msgstr "Tìm bình luận"
+
+msgid "Send a nonempty chunk"
+msgstr "Gửi một phần dữ liệu có nội dung"
+
+msgid "Send a nonnegative byte offset"
+msgstr "Gửi vị trí byte không âm"
+
+msgid "Show less"
+msgstr "Thu gọn"
+
+msgid "Show more"
+msgstr "Xem thêm"
+
+msgid "This comment was deleted."
+msgstr "Bình luận đã bị xóa."
+
+msgid "This reaction is not allowed"
+msgstr "Biểu cảm này không được hỗ trợ"
+
+msgid "This record is unavailable."
+msgstr "Không thể truy cập bản ghi này."
+
+msgid "Upload failed. Select the file again to retry."
+msgstr "Tải lên thất bại. Chọn lại tệp để thử lại."
+
+msgid "Upload offset or status has changed"
+msgstr "Vị trí hoặc trạng thái tải lên đã thay đổi"
+
+msgid "Upload progress"
+msgstr "Tiến độ tải lên"
+
+msgid "Uploaded content does not match the file type"
+msgstr "Nội dung tải lên không khớp với loại tệp"
+
+msgid "Use application/offset+octet-stream"
+msgstr "Dùng kiểu nội dung application/offset+octet-stream"
+
+msgid "Use unique file IDs"
+msgstr "Các ID tệp phải khác nhau"
+
+msgid "Wait for the upload to finish."
+msgstr "Hãy đợi tải tệp xong."
+
+msgid "Write a comment"
+msgstr "Viết bình luận"
+
+msgid "Write a reply"
+msgstr "Viết phản hồi"

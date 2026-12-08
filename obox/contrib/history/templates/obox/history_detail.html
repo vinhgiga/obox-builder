@@ -1,21 +1,9 @@
-<div class="record-detail">
-  <div class="record-detail-toolbar">
-    <a class="grid-tool text-decoration-none" href="{{ actions.history }}" hx-get="{{ actions.history }}"
-       hx-target="#record-history" hx-swap="innerHTML" hx-push-url="false"
-       aria-controls="record-history-panel" aria-expanded="false" data-history-open>
-      <span class="history-icon" aria-hidden="true"></span> {{ _('History') }}
-    </a>
-  </div>
-  <div class="record-detail-layout">
-    {% include "obox/record.html" %}
-    <aside id="record-history-panel" class="record-history" aria-labelledby="record-history-title" tabindex="-1" hidden>
-      <header class="record-history-header">
-        <h2 id="record-history-title">{{ _('Revision history') }}</h2>
-        <button type="button" class="grid-tool grid-icon-button" aria-label="{{ _('Close history') }}" data-history-close>
-          <i class="ti ti-x" aria-hidden="true"></i>
-        </button>
-      </header>
-      <div id="record-history" class="record-history-body"></div>
-    </aside>
-  </div>
-</div>
+<aside id="record-history-panel" class="record-history" aria-labelledby="record-history-title" tabindex="-1" hidden>
+  <header class="record-history-header">
+    <h2 id="record-history-title">{{ _('Revision history') }}</h2>
+    <button type="button" class="grid-tool grid-icon-button" aria-label="{{ _('Close history') }}" data-history-close>
+      <i class="ti ti-x" aria-hidden="true"></i>
+    </button>
+  </header>
+  <div id="record-history" class="record-history-body"></div>
+</aside>

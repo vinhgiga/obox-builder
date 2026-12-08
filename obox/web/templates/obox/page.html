@@ -12,6 +12,7 @@
     {% elif app_name %}<a class="app-name" href="{{ app_url }}">{{ app_name }}</a>{% endif %}
     <div class="app-account">
       {% if ctx.user %}
+        {% if comments_enabled %}{% include "obox_comments/bell.html" %}{% endif %}
         <details class="app-menu">
           <summary><span class="app-avatar" aria-hidden="true">{{ ctx.user.username[:2]|upper }}</span>{{ ctx.user.username }}</summary>
           <div class="app-menu-panel">

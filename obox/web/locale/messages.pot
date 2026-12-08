@@ -889,3 +889,210 @@ msgstr ""
 msgid "View data table"
 msgstr ""
 
+msgid "A comment upload needs a record ID"
+msgstr ""
+
+msgid "A mentioned user is unavailable for this record"
+msgstr ""
+
+msgid "Add reaction"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "All comments"
+msgstr ""
+
+msgid "Attachment count is outside the allowed range"
+msgstr ""
+
+msgid "Attachments"
+msgstr ""
+
+msgid "Chunk exceeds the upload limit"
+msgstr ""
+
+msgid "Close comments"
+msgstr ""
+
+msgid "Comment attachments require the Files app"
+msgstr ""
+
+msgid "Comment text contains invalid characters"
+msgstr ""
+
+msgid "Comments"
+msgstr ""
+
+msgid "Could not load comments. Try again."
+msgstr ""
+
+msgid "Could not save the comment change. Try again."
+msgstr ""
+
+msgid "Could not update notifications. Try again."
+msgstr ""
+
+msgid "Delete this comment?"
+msgstr ""
+
+msgid "Deleted user"
+msgstr ""
+
+msgid "Discussion status"
+msgstr ""
+
+msgid "Edit comment"
+msgstr ""
+
+msgid "Edited"
+msgstr ""
+
+msgid "Enter a comment or attach a file"
+msgstr ""
+
+msgid "File exceeds the upload limit"
+msgstr ""
+
+msgid "File is unavailable for this record"
+msgstr ""
+
+msgid "File name"
+msgstr ""
+
+msgid "File name is not allowed"
+msgstr ""
+
+msgid "Follow comments"
+msgstr ""
+
+msgid "Followers"
+msgstr ""
+
+msgid "Keep the original file type"
+msgstr ""
+
+msgid "Load earlier"
+msgstr ""
+
+msgid "Loading comments…"
+msgstr ""
+
+msgid "Mark all read"
+msgstr ""
+
+msgid "Mark read"
+msgstr ""
+
+msgid "Mention at most 20 people"
+msgstr ""
+
+msgid "Mention suggestions"
+msgstr ""
+
+msgid "Mentions only"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "No comments found."
+msgstr ""
+
+msgid "No notifications yet."
+msgstr ""
+
+msgid "Notifications"
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "Open comments"
+msgstr ""
+
+msgid "Post comment"
+msgstr ""
+
+msgid "Posted an attachment."
+msgstr ""
+
+msgid "Reactions"
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
+msgid "Reopen"
+msgstr ""
+
+msgid "Reopen the discussion before replying"
+msgstr ""
+
+msgid "Reply"
+msgstr ""
+
+msgid "Reply to a top-level comment"
+msgstr ""
+
+msgid "Resolve"
+msgstr ""
+
+msgid "Resolved"
+msgstr ""
+
+msgid "Search comments"
+msgstr ""
+
+msgid "Send a nonempty chunk"
+msgstr ""
+
+msgid "Send a nonnegative byte offset"
+msgstr ""
+
+msgid "Show less"
+msgstr ""
+
+msgid "Show more"
+msgstr ""
+
+msgid "This comment was deleted."
+msgstr ""
+
+msgid "This reaction is not allowed"
+msgstr ""
+
+msgid "This record is unavailable."
+msgstr ""
+
+msgid "Upload failed. Select the file again to retry."
+msgstr ""
+
+msgid "Upload offset or status has changed"
+msgstr ""
+
+msgid "Upload progress"
+msgstr ""
+
+msgid "Uploaded content does not match the file type"
+msgstr ""
+
+msgid "Use application/offset+octet-stream"
+msgstr ""
+
+msgid "Use unique file IDs"
+msgstr ""
+
+msgid "Wait for the upload to finish."
+msgstr ""
+
+msgid "Write a comment"
+msgstr ""
+
+msgid "Write a reply"
+msgstr ""
+

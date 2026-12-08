@@ -1,5 +1,6 @@
 import os
 from datetime import UTC, datetime
+from mimetypes import guess_type
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 from uuid import UUID, uuid4
@@ -12,6 +13,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 
 from obox.apps.registry import Registry, Route
 from obox.contrib.auth import csrf_check
+from obox.contrib.comments.models import Comment, Discussion
+from obox.contrib.comments.service import FILE_FIELD, UPLOAD_RULE, record_key
 from obox.contrib.files.fields import ACCESS, IMAGES, UPLOAD_PATH, VIDEOS, AttachmentList
 from obox.contrib.files.models import File
 from obox.contrib.files.service import IDS, blob_path
@@ -99,7 +102,7 @@ async def display_files(
     return [indexed[file_id] for file_id in dict.fromkeys(ids) if file_id in indexed]
 
 
-def file_type(filename: str, rule: AttachmentList) -> str:
+def file_type(filename: str, rule: AttachmentList, *, allow_other: bool = False) -> str:
     if (
         not filename.strip()
         or len(filename) > 255
@@ -113,9 +116,9 @@ def file_type(filename: str, rule: AttachmentList) -> str:
     if not rule.types:
         return OCTETS
     result = dict(rule.types).get(PurePosixPath(filename).suffix.lower())
-    if result is None:
+    if result is None and not allow_other:
         raise RequestError(422, "INVALID_INPUT", "File extension is not allowed", "filename")
-    return result
+    return result or guess_type(filename)[0] or OCTETS
 
 
 def matches_preview(head: bytes, mime: str) -> bool:
@@ -263,25 +266,70 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
     if page is None or ctx.user is None:
         raise not_found()
     resource = page.resource
+    comments = (
+        params["field"] == "comments"
+        and registry.comments_enabled
+        and resource.config.comments
+        and any(
+            candidate.page is page and candidate.action == "comments" and not candidate.custom
+            for candidate in registry.routes
+        )
+    )
     name = next(
         (name for name in resource.attachments if resource.aliases.get(name) == params["field"]), ""
     )
-    if not name:
+    if comments:
+        name = FILE_FIELD + resource.key
+        rule = UPLOAD_RULE
+    elif name:
+        rule = resource.attachments[name]
+    else:
         raise not_found()
-    rule = resource.attachments[name]
     if route.method != "GET":
         csrf_check(ctx.csrf_token, ctx.request.headers.get("X-CSRF-Token", ""))
+
+    async def authorize_comment(target: str | None, file: File | None = None) -> str:
+        if target is None:
+            raise RequestError(
+                422, "INVALID_INPUT", "A comment upload needs a record ID", "recordId"
+            )
+        if not ctx.allows(f"{resource.key}.comments"):
+            raise forbidden()
+        if file is None or file.owner_id is None:
+            if not ctx.allows(f"{resource.key}.comment"):
+                raise forbidden()
+        else:
+            if route.method != "GET":
+                raise not_found()
+            comment = await ctx.session.scalar(
+                select(Comment)
+                .join(Discussion)
+                .where(
+                    Comment.id == int(file.owner_id),
+                    ~Comment.deleted,
+                    Discussion.resource == resource.key,
+                    Discussion.record_id == target,
+                )
+            )
+            if comment is None or str(file.id) not in comment.attachments:
+                raise not_found()
+        return await record_key(ctx, resource, target, lock=route.method != "GET")
+
     if route.action == "file_create":
         raw = NewUpload.model_validate(await body(ctx.request))
-        target = await authorize(
-            ctx,
-            registry,
-            resource,
-            name,
-            "create" if raw.record_id is None else "update",
-            raw.record_id,
+        target = (
+            await authorize_comment(raw.record_id)
+            if comments
+            else await authorize(
+                ctx,
+                registry,
+                resource,
+                name,
+                "create" if raw.record_id is None else "update",
+                raw.record_id,
+            )
         )
-        mime = file_type(raw.filename, rule)
+        mime = file_type(raw.filename, rule, allow_other=comments)
         if raw.size > rule.max_size:
             raise RequestError(422, "INVALID_INPUT", "File exceeds the upload limit", "size")
         file = File(
@@ -312,7 +360,11 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
         or file.status in {"retired", "deleting"}
     ):
         raise not_found()
-    if file.owner_id is None:
+    if comments:
+        if file.owner_id is None and file.uploader != ctx.user.id:
+            raise not_found()
+        await authorize_comment(file.target_id, file)
+    elif file.owner_id is None:
         if file.uploader != ctx.user.id:
             raise not_found()
         await authorize(
@@ -341,7 +393,7 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
         raise not_found()
     if route.action == "file_rename":
         raw = RenameUpload.model_validate(await body(ctx.request))
-        if file_type(raw.filename, rule) != file.content_type:
+        if file_type(raw.filename, rule, allow_other=comments) != file.content_type:
             raise RequestError(422, "INVALID_INPUT", "Keep the original file type", "filename")
         saved = await ctx.session.scalar(
             update(File)

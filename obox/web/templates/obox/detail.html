@@ -1,5 +1,40 @@
-{% if actions.history %}
-  {% include "obox/history_detail.html" %}
+{% if actions.history or actions.comments %}
+  <div class="record-detail">
+    <div class="record-detail-toolbar">
+      {% if actions.history %}
+      <a class="grid-tool text-decoration-none" href="{{ actions.history }}" hx-get="{{ actions.history }}"
+         hx-target="#record-history" hx-swap="innerHTML" hx-push-url="false"
+         aria-controls="record-history-panel" aria-expanded="false" data-history-open>
+        <span class="history-icon" aria-hidden="true"></span> {{ _('History') }}
+      </a>
+      {% endif %}
+      {% if actions.comments %}
+      <a class="grid-tool text-decoration-none" href="{{ actions.comments }}" hx-boost="false"
+         aria-controls="record-comments-panel" aria-expanded="false" data-comments-open
+         {% if 'comments' in ctx.request.query_params %}data-comments-auto data-status="{{ ctx.request.query_params.get('status', 'open') }}"{% endif %}>
+        <i class="ti ti-message-circle" aria-hidden="true"></i> {{ _('Comments') }}
+      </a>
+      {% endif %}
+    </div>
+    <div class="record-detail-layout">
+      {% include "obox/record.html" %}
+      {% if actions.history %}{% include "obox/history_detail.html" %}{% endif %}
+      {% if actions.comments %}
+      <aside id="record-comments-panel" class="record-comments" aria-labelledby="record-comments-title" tabindex="-1" hidden>
+        <header class="record-comments-header">
+          <h2 id="record-comments-title">{{ _('Comments') }}</h2>
+          <button type="button" class="grid-tool grid-icon-button" aria-label="{{ _('Close comments') }}" data-comments-close>
+            <i class="ti ti-x" aria-hidden="true"></i>
+          </button>
+        </header>
+        <div id="record-comments" data-comments-content>
+          <p class="p-3" role="status">{{ _('Loading comments…') }}</p>
+        </div>
+        <p class="text-danger px-3" role="alert" data-comments-load-error hidden>{{ _('Could not load comments. Try again.') }}</p>
+      </aside>
+      {% endif %}
+    </div>
+  </div>
 {% else %}
   {% include "obox/record.html" %}
 {% endif %}
