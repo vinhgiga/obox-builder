@@ -124,6 +124,14 @@ class Renderer:
             resources=[
                 (ctx.locale.gettext(label(name)), url, api)
                 for name, (url, api) in resources.items()
+            ]
+            + [
+                (ctx.locale.gettext(item.dashboard.title), ctx.url(item.path), False)
+                for item in self.registry.routes
+                if item.app is app
+                and item.action == "dashboard"
+                and item.dashboard is not None
+                and ctx.allows(item.permission)
             ],
         )
 

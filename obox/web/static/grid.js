@@ -86,7 +86,7 @@ function syncColumns(grid) {
 
 function columnPreference(grid, preference) {
   try {
-    const key = "obox:grid:fields:" + grid.dataset.path;
+    const key = "obox:grid:fields:" + grid.dataset.path.split("?", 1)[0];
     if (preference) sessionStorage.setItem(key, JSON.stringify(preference));
     else {
       const saved = JSON.parse(sessionStorage.getItem(key) ?? "{}");

@@ -1,0 +1,12 @@
+.dashboard { display: grid; gap: 1rem; }
+.dashboard-row { display: grid; grid-template-columns: repeat(var(--dashboard-columns), minmax(0, 1fr)); gap: 1rem; }
+.dashboard-panel { min-width: 0; }
+.dashboard-panel-title { font-size: 1rem; font-weight: 600; margin-bottom: .75rem; }
+.dashboard-number { font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: 1.2; overflow-wrap: anywhere; }
+.dashboard-plot { position: relative; height: clamp(14rem, 30vw, 20rem); }
+.dashboard-chart-table { margin-top: .75rem; }
+.dashboard-table { overflow-x: auto; }
+.dashboard-table .table { margin: 0; white-space: nowrap; }
+.dashboard-table tr > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--tblr-bg-surface, #fff); }
+.dashboard-table tfoot { font-weight: 600; }
+@media (max-width: 767px) { .dashboard-row { grid-template-columns: minmax(0, 1fr); } }

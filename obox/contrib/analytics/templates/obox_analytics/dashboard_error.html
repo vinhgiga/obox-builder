@@ -1,0 +1,6 @@
+<div class="card-body" role="alert">
+  <h2 class="dashboard-panel-title">{{ _(title) }}</h2>
+  <p>{{ _(message) }}</p>
+  <p class="text-secondary small">{{ _('Request ID') }} <code>{{ request_id }}</code></p>
+  {% if retry %}<button type="button" class="btn btn-sm" data-dashboard-retry>{{ _('Try again') }}</button>{% endif %}
+</div>

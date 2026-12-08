@@ -1,0 +1,27 @@
+<div class="dashboard" data-dashboard>
+  {% for lane in range(lanes) %}<span id="dashboard-lane-{{ lane }}" hidden></span>{% endfor %}
+  {% set count = namespace(value=0) %}
+  {% for row in dashboard.layout %}
+    <div class="dashboard-row" style="--dashboard-columns: {{ row|length }}">
+      {% for name in row %}
+        <article class="card dashboard-panel" data-dashboard-panel="{{ name }}"
+                 hx-get="{{ ctx.url(dashboard.path ~ '/_panel/' ~ name) }}"
+                 hx-trigger="dashboard:load, dashboard:retry" hx-target="this" hx-swap="innerHTML"
+                 hx-sync="#dashboard-lane-{{ count.value % lanes }}:queue all"
+                 hx-request='{"timeout":{{ client_timeout }}}' aria-live="polite">
+          <div class="card-body" aria-busy="true">
+            <h2 class="dashboard-panel-title">{{ _(dashboard.panels[name].panel.title or label(name)) }}</h2>
+            <div class="placeholder-glow" aria-label="{{ _('Loading panel…') }}"><span class="placeholder col-6"></span></div>
+          </div>
+        </article>
+        {% set count.value = count.value + 1 %}
+      {% endfor %}
+    </div>
+  {% endfor %}
+  <template data-dashboard-network-error>
+    <div class="card-body" role="alert">
+      <p>{{ _('Could not load the panel.') }}</p>
+      <button type="button" class="btn btn-sm" data-dashboard-retry>{{ _('Try again') }}</button>
+    </div>
+  </template>
+</div>

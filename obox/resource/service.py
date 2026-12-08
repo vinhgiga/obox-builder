@@ -251,7 +251,12 @@ class Records:
         return result
 
     async def query(
-        self, state: QueryState, *, grid: bool = False, group_path: Json | None = None
+        self,
+        state: QueryState,
+        *,
+        grid: bool = False,
+        group_path: Json | None = None,
+        base_where: Json | None = None,
     ) -> tuple[Json, list[Base], bool]:
         resource = self.resource
         dialect = self.ctx.session.get_bind().dialect.name
@@ -259,6 +264,8 @@ class Records:
             raise invalid("The grid supports up to three grouping dimensions", "by")
         compiler = Compiler(self.fields, resource, dialect, depth=4 if grid else 5)
         criteria = await compiler.conditions_for(state)
+        if base_where:
+            criteria.append(await compiler.where(resource, base_where))
         for name, value in (group_path or {}).items():
             path = f"group_path.{name}"
             expr = await self.fields.expression(resource, name, "group", path)

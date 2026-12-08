@@ -48,6 +48,11 @@ async def serve(app: FastAPI | Obox) -> AsyncIterator[str]:
 POSTGRES = os.getenv("OBOX_TEST_DATABASE_URL")
 
 
+@pytest.fixture
+def extra_apps() -> list[str]:
+    return []
+
+
 @pytest.fixture(
     params=[
         "sqlite",
@@ -57,7 +62,7 @@ POSTGRES = os.getenv("OBOX_TEST_DATABASE_URL")
         ),
     ]
 )
-async def framework(tmp_path: Path, request):
+async def framework(tmp_path: Path, request, extra_apps):
     url = (
         POSTGRES
         if request.param == "postgresql"
@@ -65,7 +70,7 @@ async def framework(tmp_path: Path, request):
     )
     app = Obox(
         Settings(
-            apps=["obox.contrib.auth", "obox.contrib.history", "tests.fixture_app"],
+            apps=["obox.contrib.auth", "obox.contrib.history", "tests.fixture_app", *extra_apps],
             database_url=url,
             secure_cookies=False,
             admin_enabled=True,

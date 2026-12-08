@@ -1,0 +1,43 @@
+msgid ""
+msgstr ""
+"Language: vi\n"
+"Content-Type: text/plain; charset=utf-8\n"
+
+msgid "(Empty)"
+msgstr "(Trống)"
+
+msgid "Could not load the panel."
+msgstr "Không tải được dữ liệu của khung này."
+
+msgid "Donut charts require non-negative values."
+msgstr "Biểu đồ vành khuyên yêu cầu giá trị không âm."
+
+msgid "Loading panel…"
+msgstr "Đang tải dữ liệu…"
+
+msgid "No data."
+msgstr "Không có dữ liệu."
+
+msgid "Panel not found."
+msgstr "Không tìm thấy khung dữ liệu."
+
+msgid "Request ID"
+msgstr "Mã yêu cầu"
+
+msgid "The chart contains a non-finite value."
+msgstr "Biểu đồ chứa giá trị không hữu hạn."
+
+msgid "The panel took too long to load."
+msgstr "Quá thời gian tải dữ liệu."
+
+msgid "Too many groups. Narrow the panel's source data."
+msgstr "Có quá nhiều nhóm. Hãy thu hẹp dữ liệu nguồn của khung này."
+
+msgid "Total"
+msgstr "Tổng"
+
+msgid "Try again"
+msgstr "Thử lại"
+
+msgid "View data table"
+msgstr "Xem bảng dữ liệu"

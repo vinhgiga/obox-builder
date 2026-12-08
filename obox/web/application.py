@@ -90,6 +90,7 @@ class Obox:
             request_id = uuid4().hex
             nonce = uuid4().hex
             request.state.obox_script_nonce = nonce
+            request.state.obox_request_id = request_id
             response = await self.handle_request(route, request, request_id)
             response.headers["X-Request-ID"] = request_id
             response.headers["X-Content-Type-Options"] = "nosniff"
@@ -179,6 +180,10 @@ class Obox:
             return JSONResponse(error.payload(), status_code=error.status)
         if error.status == 401 and self.registry.auth_enabled:
             return navigate(request, f"{router_prefix(request)}/_obox/auth/login")
+        if route.dashboard is not None and route.action == "dashboard_panel" and ctx is not None:
+            from obox.contrib.analytics.web import dashboard_error
+
+            return await dashboard_error(route, ctx, self.renderer, error.status)
         if ctx is not None:
             return await self.renderer.page(
                 ctx,
@@ -207,6 +212,10 @@ class Obox:
         return FileResponse(file)
 
     async def dispatch(self, route: Route, ctx: Context, request_id: str) -> Response:
+        if route.dashboard is not None:
+            from obox.contrib.analytics.web import dashboard_route
+
+            return await dashboard_route(route, ctx, self.renderer, self.registry)
         if route.page is None:
             if route.action.startswith("file_"):
                 return await serve_file(route, ctx, self.registry)

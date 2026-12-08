@@ -846,3 +846,5 @@ msgstr "{actor} đã xóa bản ghi này"
 msgid "{actor} edited this record"
 msgstr "{actor} đã sửa bản ghi này"
 
+msgid "Clear dashboard filter"
+msgstr "Xóa bộ lọc dashboard"

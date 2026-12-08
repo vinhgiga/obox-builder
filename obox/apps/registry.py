@@ -5,7 +5,7 @@ from importlib import import_module
 from importlib.util import find_spec, resolve_name
 from pathlib import Path
 from types import ModuleType
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy.orm import configure_mappers
 
@@ -22,7 +22,11 @@ from obox.resource.meta import Resource
 from obox.schema import Schema
 from obox.views import Action, FormView, GridView, HomeView, IndexView, ModelView, Slot
 
+if TYPE_CHECKING:
+    from obox.contrib.analytics.registry import DashboardPage
+
 HOME_PATH = "/_obox"
+ANALYTICS_APP = "obox.contrib.analytics"
 AUTH_APP = "obox.contrib.auth"
 HISTORY_APP = "obox.contrib.history"
 FILES_APP = "obox.contrib.files"
@@ -79,6 +83,7 @@ class Route:
     custom: str = ""
     app: InstalledApp | None = None
     index_view: type[IndexView] = IndexView
+    dashboard: "DashboardPage | None" = None
 
 
 INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True)
@@ -153,6 +158,13 @@ class Registry:
         for app in self.apps:
             for name, form in app.config.forms:
                 self.add_form_routes(app, name, form)
+            if app.config.pages:
+                if ANALYTICS_APP not in installed:
+                    raise ValueError(f"{app.name}: pages requires {ANALYTICS_APP} in Settings.apps")
+                from obox.contrib.analytics.registry import add_dashboard
+
+                for dashboard in app.config.pages:
+                    add_dashboard(self, app, dashboard)
         self.add_framework_routes()
 
     @staticmethod

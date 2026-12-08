@@ -11,6 +11,7 @@ from obox.views import FormView
 if TYPE_CHECKING:
     from obox.apps.registry import Route
     from obox.conf import Settings
+    from obox.contrib.analytics.views import Dashboard
 
 SettingsT = TypeVar("SettingsT", bound=BaseSettings, default=BaseSettings)
 
@@ -25,6 +26,7 @@ class AppConfig(Generic[SettingsT]):
     depends_on: ClassVar[list[str]] = []
     migration_metadata: ClassVar[MetaData | None] = None
     forms: ClassVar[list[tuple[str, type[FormView[Any]]]]] = []
+    pages: ClassVar[list[type["Dashboard"]]] = []
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
 

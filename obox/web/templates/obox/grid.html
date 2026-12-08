@@ -70,6 +70,7 @@
     <div class="grid-view-title">
       <button type="button" class="grid-tool grid-icon-button" data-views-toggle aria-label="{{ _('Toggle views') }}" aria-expanded="true" aria-controls="grid-views"><span class="grid-views-icon" aria-hidden="true"></span></button>
       <h1>{{ view_name }}</h1>
+      {% if clear_drill %}<a class="grid-tool" href="{{ clear_drill }}">{{ _('Clear dashboard filter') }}</a>{% endif %}
     </div>
     <div class="grid-tools">
       {% if actions.create %}<a class="grid-tool grid-create" hx-boost="true" href="{{ actions.create }}">{{ grid_icon('plus') }} {{ _('New record') }}</a>{% endif %}

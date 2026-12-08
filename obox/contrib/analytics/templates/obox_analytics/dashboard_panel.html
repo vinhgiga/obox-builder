@@ -1,0 +1,49 @@
+{% macro table() %}
+  <div class="dashboard-table" tabindex="0" aria-label="{{ title }}">
+    <table class="table table-sm" aria-label="{{ title }}">
+      <thead><tr>
+        <th scope="col">{{ heading }}</th>
+        {% for column in columns %}<th scope="col" class="text-end">{{ column }}</th>{% endfor %}
+        {% if row_totals is defined %}<th scope="col" class="text-end">{{ _('Total') }}</th>{% endif %}
+      </tr></thead>
+      <tbody>
+        {% for heading, cells in rows %}{% set row = loop.index0 %}
+          <tr>
+            <th scope="row">{{ heading }}</th>
+            {% for cell in cells %}
+              <td class="text-end">
+                {% if cell.href %}<a href="{{ cell.href }}" hx-target="#shell" hx-swap="outerHTML" hx-sync="this:replace"
+                                    data-mark="{{ row }}-{{ loop.index0 }}">{{ cell.text }}</a>{% else %}{{ cell.text }}{% endif %}
+              </td>
+            {% endfor %}
+            {% if row_totals is defined %}<td class="text-end">{{ row_totals[row] }}</td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+      {% if grand_total is defined %}
+        <tfoot><tr>
+          <th scope="row">{{ _('Total') }}</th>
+          {% for value in column_totals %}<td class="text-end">{{ value }}</td>{% endfor %}
+          <td class="text-end">{{ grand_total }}</td>
+        </tr></tfoot>
+      {% endif %}
+    </table>
+  </div>
+{% endmacro %}
+<div class="card-body">
+  <h2 class="dashboard-panel-title">{{ title }}</h2>
+  {% if number is defined %}
+    <div class="dashboard-number">{{ number }}</div>
+  {% elif notice is defined %}
+    <p class="text-secondary mb-0">{{ _(notice) }}</p>
+  {% elif chart is defined %}
+    <div class="dashboard-plot" hidden><canvas aria-hidden="true" data-dashboard-chart='{{ chart|tojson }}'></canvas></div>
+    <details class="dashboard-chart-table" open>
+      <summary>{{ _('View data table') }}</summary>
+      {{ table() }}
+    </details>
+  {% else %}
+    {% if chart_notice is defined %}<p class="text-secondary">{{ _(chart_notice) }}</p>{% endif %}
+    {{ table() }}
+  {% endif %}
+</div>

@@ -5,13 +5,14 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi.encoders import jsonable_encoder
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Route
 from obox.core.callbacks import invoke
-from obox.core.errors import RequestError
+from obox.core.errors import RequestError, forbidden, unauthorized
 from obox.core.i18n import gettext_noop
 from obox.db.types import field_name
 from obox.query.compiler import NUMERIC, kind_of
@@ -220,6 +221,20 @@ async def grid_route(
     assert page is not None
     resource = page.resource
     grid = page.grids[route.grid]
+    drill = ctx.request.query_params.get("where")
+    drill_where: Json | None = None
+    if drill is not None:
+        if ctx.user is None:
+            raise unauthorized()
+        if not ctx.allows(route.permission):
+            raise forbidden()
+        try:
+            if len(drill.encode()) > 100_000:
+                raise ValueError
+            drill_where = parse_query({"where": json.loads(drill)}).where
+        except (ValueError, RecursionError) as error:
+            raise invalid("Invalid drill-down filter", "where") from error
+
     declared = page.slots[route.grid]
     selected = [field_name(name) for name in grid.fields] or list(resource.aliases)
     left, right = set(map(field_name, grid.pin_left)), set(map(field_name, grid.pin_right))
@@ -260,7 +275,7 @@ async def grid_route(
     ]
     if ctx.request.method == "GET":
         raw: Json = {"take": 100, "orderBy": row_sort}
-        if grid.group:
+        if grid.group and drill_where is None:
             dimensions = [resource.public_name(field_name(name)) for name in grid.group]
             raw = {"by": dimensions, "orderBy": [{name: "asc"} for name in dimensions]}
     elif "application/json" in ctx.request.headers.get("content-type", ""):
@@ -320,9 +335,13 @@ async def grid_route(
     query = parse_query(raw)
     if query.by is not None and group_path:
         raise invalid("Group paths require a record query", "group_path")
-    result, items, more = await records.query(query, grid=True, group_path=group_path)
+    result, items, more = await records.query(
+        query, grid=True, group_path=group_path, base_where=drill_where
+    )
     rows = result["data"]
     query_path = ctx.url(route.path if route.method == "POST" else f"{route.path}:query")
+    if drill is not None:
+        query_path += "?" + urlencode({"where": drill})
     previous_query = (
         dump({**raw, "skip": max(0, query.skip - query.take), "take": query.take})
         if query.skip and (partial != "rows")
@@ -359,7 +378,7 @@ async def grid_route(
                 **{key: raw[key] for key in ("where", "search") if key in raw},
             }
         )
-        total_result, _, _ = await records.query(total_state, grid=True)
+        total_result, _, _ = await records.query(total_state, grid=True, base_where=drill_where)
         if total_result["data"]:
             totals = total_result["data"][0]
             record_count = totals["_count"].pop("_all")
@@ -424,6 +443,7 @@ async def grid_route(
         sorts=field_options(records.fields, resource, "sort"),
         groups=groups,
         initial=dump(raw),
+        clear_drill=ctx.url(route.path) if drill_where is not None else "",
         messages={message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
         group_labels=[
             ctx.locale.gettext("Group"),
