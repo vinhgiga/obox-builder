@@ -608,7 +608,7 @@ wheels = [
 
 [[package]]
 name = "obox"
-version = "0.2.0"
+version = "0.8.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
