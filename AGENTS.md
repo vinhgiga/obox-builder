@@ -59,7 +59,7 @@ table.
 | Layer | Modules |
 |---|---|
 | 1. Core | `obox.core` and the Python standard library |
-| 2. SQLAlchemy and Pydantic | `obox.db`, `obox.schema`, contrib models |
+| 2. SQLAlchemy, Pydantic, and widgets | `obox.db`, `obox.schema`, `obox.widgets`, contrib models |
 | 3. Model resources | `obox.resource`, `obox.query`, `obox.contrib.history.service` |
 | 4. Model views | `obox.views` |
 | 5. Apps | `obox.apps`, `obox.conf`, `obox.auth`, `obox.migrations`, `obox.cli`, contrib app configuration and auth services |

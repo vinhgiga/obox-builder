@@ -8,7 +8,7 @@ from pathlib import Path
 
 LAYERS = (
     ("core",),
-    ("db", "schema"),
+    ("db", "schema", "widgets"),
     ("query", "resource"),
     ("views",),
     ("apps", "auth", "cli", "conf", "migrations"),

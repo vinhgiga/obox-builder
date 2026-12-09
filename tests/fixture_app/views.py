@@ -1,10 +1,21 @@
 from typing import Literal
 
-from obox import Context, FormView, GridView, ModelResource, ModelView, Schema, action, computed
+from obox import (
+    Autocomplete,
+    Context,
+    FormView,
+    GridView,
+    ModelResource,
+    ModelView,
+    Schema,
+    Select,
+    action,
+    computed,
+)
 from pydantic import Field
 from sqlalchemy import func, select
 
-from .models import Article, Author, Notice, Tag, article_tags
+from .models import Article, Author, Kit, Notice, Tag, article_tags
 
 
 class AuthorResource(ModelResource[Author]):
@@ -86,6 +97,39 @@ class NoticeView(ModelView[Notice]):
     public_apis = ["query", "read", "create"]
     views = ["list", "read", "create", "update"]
     public_views = ["read"]
+
+
+class KitResource(ModelResource[Kit]):
+    def scope(self):
+        return Kit.code != "KIT-H"
+
+
+KIT_STATUS_OPTIONS = {"OK": "Good", "NG": "Faulty", "STOPPED": "Stopped"}
+
+
+async def custom_kit_categories(ctx: Context) -> list[str]:
+    return ["Async category"]
+
+
+class KitCreateForm(FormView[Kit]):
+    fields = ["category", "location", "code", "status"]
+    widgets = {
+        "category": Autocomplete(),
+        "status": Select(KIT_STATUS_OPTIONS),
+    }
+
+
+class KitUpdateForm(KitCreateForm):
+    action = "update"
+    widgets = {
+        "category": Autocomplete(custom_kit_categories),
+        "status": Select(KIT_STATUS_OPTIONS),
+    }
+
+
+class KitView(ModelView[Kit]):
+    resource = KitResource
+    views = ["list", "read", KitCreateForm, KitUpdateForm, "delete"]
 
 
 type CcRecipients = list[Literal["engineering", "qa"]]

@@ -39,3 +39,10 @@ class Tag(Base):
 class Notice(Base):
     title_text: Mapped[str]
     internal_text: Mapped[str] = mapped_column(default="private")
+
+
+class Kit(Base):
+    category: Mapped[str | None] = mapped_column(nullable=True)
+    code: Mapped[str] = mapped_column(unique=True)
+    location: Mapped[str]
+    status: Mapped[str] = mapped_column(default="OK")

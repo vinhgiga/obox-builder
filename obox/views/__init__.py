@@ -9,6 +9,7 @@ from obox.db.types import FieldName
 from obox.resource import ModelResource
 from obox.resource.context import ResourceContext
 from obox.schema import Schema
+from obox.widgets import Widget
 
 Html = Markup
 
@@ -118,6 +119,7 @@ class GridView[T: Base]:
 class FormView[T: Base | Schema]:
     action: ClassVar[Literal["create", "update", "delete"]] = "create"
     fields: ClassVar[Sequence[FieldName]] = []
+    widgets: ClassVar[dict[str, Widget]] = {}
     template: ClassVar[str] = "obox/form.html"
     schema: type[T]
     success_url: ClassVar[str]

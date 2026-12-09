@@ -25,6 +25,7 @@ from obox.resource.service import InlineChanges, Records
 from obox.schema import Schema
 from obox.schema.registry import field_type_for, widgets
 from obox.web.context import Context
+from obox.widgets import Autocomplete, Select
 
 from .grid import display_value, field_kind, field_label, links
 from .http import navigate
@@ -224,6 +225,18 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     else:
                         data[name] = value
             try:
+                if route.form is not None:
+                    for name, widget in route.form.widgets.items():
+                        value = form_data.get(name)
+                        if isinstance(widget, Select) and (
+                            not isinstance(value, str) or value not in widget.options
+                        ):
+                            raise RequestError(
+                                422,
+                                "INVALID_INPUT",
+                                gettext_noop("Select a valid option"),
+                                name,
+                            )
                 if inlines or resource.attachments:
                     changes: dict[str, InlineChanges] = {}
                     if operation != "delete":
@@ -371,6 +384,27 @@ async def form_fields(
         relation_name = resource.foreign_relations.get(name, name)
         relation = resource.relations.get(relation_name)
         kind, options, multiple = "text", [], False
+        widget = route.form.widgets.get(name) if route.form is not None else None
+        if isinstance(widget, Select):
+            kind = "select"
+            options = list(widget.options.items())
+            if value not in (None, "") and str(value) not in widget.options:
+                options.append((str(value), str(value)))
+        elif isinstance(widget, Autocomplete):
+            kind = "autocomplete"
+            if widget.options is not None:
+                options = list(await invoke(widget.options, ctx))
+            else:
+                assert column is not None
+                choices = await ctx.session.scalars(
+                    select(column.attribute)
+                    .distinct()
+                    .where(*await resource.scope(ctx))
+                    .where(column.attribute.is_not(None))
+                    .order_by(column.attribute)
+                    .limit(200)
+                )
+                options = list(map(str, choices))
         if relation is not None and relation.relation is not None:
             kind = "select"
             multiple = bool(relation.relation.uselist)
@@ -417,6 +451,10 @@ async def form_fields(
                 value = value.isoformat()[:19]
             if isinstance(value, (list, dict)):
                 value = json.dumps(value, ensure_ascii=False)
+        if isinstance(widget, Select):
+            kind = "select"
+        elif isinstance(widget, Autocomplete):
+            kind = "autocomplete"
         result.append(
             {
                 "name": name,

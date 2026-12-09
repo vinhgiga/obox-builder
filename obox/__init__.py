@@ -18,9 +18,11 @@ if TYPE_CHECKING:
     )
     from obox.web.application import Obox
     from obox.web.context import Context
+    from obox.widgets import Autocomplete, Select
 
 __all__ = [
     "AppConfig",
+    "Autocomplete",
     "Context",
     "FormView",
     "GridView",
@@ -31,6 +33,7 @@ __all__ = [
     "ModelView",
     "Obox",
     "Schema",
+    "Select",
     "action",
     "computed",
     "slot",
@@ -42,6 +45,7 @@ _EXPORT_MODULE = {
     "ModelResource": "obox.resource",
     "Obox": "obox.web.application",
     "Schema": "obox.schema",
+    "Select": "obox.widgets",
     **dict.fromkeys(
         (
             "FormView",
@@ -56,6 +60,7 @@ _EXPORT_MODULE = {
         ),
         "obox.views",
     ),
+    "Autocomplete": "obox.widgets",
 }
 
 

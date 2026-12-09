@@ -20,7 +20,15 @@ from obox.resource import ModelResource
 from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
 from obox.schema import Schema
-from obox.views import Action, FormView, GridView, HomeView, IndexView, ModelView, Slot
+from obox.views import (
+    Action,
+    FormView,
+    GridView,
+    HomeView,
+    IndexView,
+    ModelView,
+    Slot,
+)
 
 if TYPE_CHECKING:
     from obox.contrib.analytics.registry import DashboardPage
@@ -546,6 +554,22 @@ class Registry:
             if name not in ("read", "create", "update", "delete"):
                 raise ValueError(f"{resource.key}: unknown HTML action {name}")
             if form:
+                widget_fields = set(map(field_name, form.widgets))
+                declared_fields = set(map(field_name, form.fields))
+                if invalid_widgets := widget_fields - declared_fields:
+                    raise ValueError(
+                        f"{resource.key}: invalid form widget fields {sorted(invalid_widgets)}"
+                    )
+                unsupported = widget_fields & (
+                    resource.relations.keys()
+                    | resource.foreign_relations.keys()
+                    | resource.attachments.keys()
+                )
+                unsupported |= widget_fields - resource.columns.keys()
+                if unsupported:
+                    raise ValueError(
+                        f"{resource.key}: widgets require scalar model fields {sorted(unsupported)}"
+                    )
                 invalid: set[str] = (
                     set(map(field_name, form.fields)) - resource.schemas[name].model_fields.keys()
                     if name != "delete"
@@ -607,7 +631,9 @@ class Registry:
             ]:
                 if not path.is_file():
                     continue
-                for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+                for node in ast.walk(
+                    ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                ):
                     imports: list[str] = []
                     if isinstance(node, ast.Import):
                         imports = [alias.name for alias in node.names]

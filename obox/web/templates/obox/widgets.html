@@ -16,6 +16,13 @@
         {% if not field.multiple %}<option value="">{{ _('— Select —') }}</option>{% endif %}
         {% for key, label in field.options %}<option value="{{ key }}" {% if key|string in field.selected %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
+    {% elif field.kind == 'autocomplete' %}
+      {% set list_id = 'datalist-' ~ field.name %}
+      <input class="form-control" type="text" name="{{ field.name }}" value="{{ field.value if field.value is not none else '' }}"
+             list="{{ list_id }}" {% if field.required %}required{% endif %}>
+      <datalist id="{{ list_id }}">
+        {% for option in field.options %}<option value="{{ option }}"></option>{% endfor %}
+      </datalist>
     {% else %}
       <input class="form-control" type="{{ field.kind }}" name="{{ field.name }}" value="{{ field.value if field.value is not none else '' }}"
              {% if field.kind == 'number' %}step="any"{% endif %} {% if field.required %}required{% endif %}>

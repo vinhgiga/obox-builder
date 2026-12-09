@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Obox VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 11:46+0700\n"
+"POT-Creation-Date: 2026-12-09 12:01+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,11 +17,23 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: obox/web/grid.py:33
+#: obox/contrib/analytics/web.py:120
+msgid "(Empty)"
+msgstr ""
+
+#: obox/contrib/files/web.py:294
+msgid "A comment upload needs a record ID"
+msgstr ""
+
+#: obox/contrib/comments/service.py:148 obox/contrib/comments/service.py:167
+msgid "A mentioned user is unavailable for this record"
+msgstr ""
+
+#: obox/web/grid.py:34
 msgid "A → Z"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:13
+#: obox/contrib/auth/templates/obox/admin.html:13
 msgid "Active"
 msgstr ""
 
@@ -30,40 +42,56 @@ msgstr ""
 msgid "Add another {model}"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:102 obox/web/templates/obox/grid.html:140
+#: obox/web/templates/obox/grid.html:103 obox/web/templates/obox/grid.html:141
 msgid "Add condition"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:103 obox/web/templates/obox/grid.html:145
+#: obox/web/templates/obox/grid.html:104 obox/web/templates/obox/grid.html:146
 msgid "Add condition group"
 msgstr ""
 
-#: obox/web/grid.py:42 obox/web/templates/obox/grid.html:43
+#: obox/web/grid.py:43 obox/web/templates/obox/grid.html:43
 msgid "Add group field"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:77
+msgid "Add reaction"
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:43
 msgid "Add sort field"
 msgstr ""
 
-#: obox/web/grid.py:41
+#: obox/web/grid.py:42
 msgid "Add subgroup"
 msgstr ""
 
-#: obox/web/auth.py:206 obox/web/render.py:195
-#: obox/web/templates/obox/index.html:3 obox/web/templates/obox/page.html:18
+#: obox/contrib/auth/web.py:198 obox/web/render.py:214
+#: obox/web/templates/obox/index.html:3 obox/web/templates/obox/page.html:19
 msgid "Administration"
 msgstr ""
 
-#: obox/web/grid.py:47
+#: obox/web/grid.py:48
 msgid "After"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:138
+#: obox/contrib/comments/templates/obox_comments/thread.html:125
+msgid "All"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:139
+msgid "All comments"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:139
 msgid "All conditions match"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:138
+#: obox/contrib/history/templates/obox/history.html:8
+msgid "Anonymous"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:139
 msgid "Any condition matches"
 msgstr ""
 
@@ -71,23 +99,36 @@ msgstr ""
 msgid "Applications"
 msgstr ""
 
-#: obox/web/grid.py:39 obox/web/templates/obox/grid.html:58
+#: obox/web/grid.py:40 obox/web/templates/obox/grid.html:58
 msgid "Ascending"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:120
+#: obox/web/templates/obox/grid.html:121
 msgid "At least"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:119
+#: obox/web/templates/obox/grid.html:120
 msgid "At most"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:168
+#: obox/resource/service.py:455
+msgid "Attach at least one file"
+msgstr ""
+
+#: obox/contrib/files/service.py:33
+#: obox/contrib/files/templates/obox_files/widget.html:13
+msgid "Attachment count is outside the allowed range"
+msgstr ""
+
+#: obox/contrib/comments/web.py:132
+msgid "Attachments"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:169
 msgid "Average"
 msgstr ""
 
-#: obox/web/grid.py:62
+#: obox/web/grid.py:63
 msgid "Avg"
 msgstr ""
 
@@ -95,7 +136,7 @@ msgstr ""
 msgid "Back to records"
 msgstr ""
 
-#: obox/web/grid.py:45
+#: obox/web/grid.py:46
 msgid "Before"
 msgstr ""
 
@@ -103,7 +144,7 @@ msgstr ""
 msgid "Body exceeds 100 KB"
 msgstr ""
 
-#: obox/auth/__init__.py:77
+#: obox/contrib/auth/__init__.py:77
 msgid "CSRF token missing or invalid"
 msgstr ""
 
@@ -111,86 +152,155 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:162
+#: obox/web/templates/obox/grid.html:163
 msgid "Choose a field"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:125
+#: obox/web/templates/obox/grid.html:126
 msgid "Choose a value"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:181
+#: obox/contrib/files/web.py:223
+msgid "Chunk exceeds the upload limit"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:73
+msgid "Clear dashboard filter"
+msgstr ""
+
+#: obox/web/templates/obox/detail.html:26
+msgid "Close comments"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:182
 msgid "Close find bar"
+msgstr ""
+
+#: obox/contrib/history/templates/obox/history_detail.html:4
+msgid "Close history"
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:36
 msgid "Collapse all"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:117
+#: obox/contrib/comments/web.py:203
+msgid "Comment attachments require the Files app"
+msgstr ""
+
+#: obox/contrib/comments/service.py:143
+msgid "Comment text contains invalid characters"
+msgstr ""
+
+#: obox/contrib/comments/web.py:145 obox/web/templates/obox/detail.html:15
+#: obox/web/templates/obox/detail.html:25
+msgid "Comments"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:118
 msgid "Contains"
 msgstr ""
 
-#: obox/web/grid.py:31
-msgid "Could not load records."
+#: obox/contrib/comments/templates/obox_comments/thread.html:120
+#: obox/web/templates/obox/detail.html:33
+msgid "Could not load comments. Try again."
 msgstr ""
 
 #: obox/web/grid.py:32
+msgid "Could not load records."
+msgstr ""
+
+#: obox/web/grid.py:33
 msgid "Could not load records. Try again."
 msgstr ""
 
-#: obox/web/grid.py:59 obox/web/templates/obox/grid.html:168
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:23
+#: obox/contrib/analytics/web.py:201
+msgid "Could not load the panel."
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:120
+msgid "Could not save the comment change. Try again."
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/inbox.html:11
+msgid "Could not update notifications. Try again."
+msgstr ""
+
+#: obox/web/grid.py:60 obox/web/templates/obox/grid.html:169
 msgid "Count"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:37
+#: obox/contrib/analytics/web.py:117
+msgid "Count_countSum"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:37
 msgid "Create role"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:9
+#: obox/contrib/auth/templates/obox/admin.html:9
 msgid "Create user"
 msgstr ""
 
-#: obox/web/forms.py:60
+#: obox/web/forms.py:138
 #, python-brace-format
 msgid "Create {resource}"
 msgstr ""
 
+#: obox/contrib/comments/templates/obox_comments/thread.html:95
 #: obox/web/templates/obox/record.html:18
 #: obox/web/templates/obox/record.html:23 obox/web/templates/obox/rows.html:15
 msgid "Delete"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:48
+#: obox/contrib/auth/templates/obox/admin.html:48
 msgid "Delete role"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:95
+msgid "Delete this comment?"
 msgstr ""
 
 #: obox/web/templates/obox/record.html:10
 msgid "Delete this record?"
 msgstr ""
 
-#: obox/web/forms.py:62
+#: obox/web/forms.py:140
 #, python-brace-format
 msgid "Delete {resource}"
 msgstr ""
 
-#: obox/web/grid.py:40 obox/web/templates/obox/grid.html:58
+#: obox/contrib/comments/inbox.py:116
+#: obox/contrib/comments/templates/obox_comments/thread.html:35
+msgid "Deleted user"
+msgstr ""
+
+#: obox/web/grid.py:41 obox/web/templates/obox/grid.html:58
 msgid "Descending"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:21
+#: obox/contrib/auth/templates/obox/admin.html:21
 msgid "Disable user"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:13
+#: obox/contrib/auth/templates/obox/admin.html:13
 msgid "Disabled"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:124
+msgid "Discussion status"
+msgstr ""
+
+#: obox/contrib/analytics/web.py:164
+msgid "Donut charts require non-negative values."
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:20
 msgid "Drag to reorder or use the up and down arrow keys"
 msgstr ""
 
-#: obox/web/application.py:134
+#: obox/web/application.py:190
 msgid "Duplicate or invalid entry"
 msgstr ""
 
@@ -198,27 +308,40 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
+#: obox/contrib/comments/templates/obox_comments/thread.html:5
+#: obox/contrib/comments/templates/obox_comments/thread.html:100
+msgid "Edit comment"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:37
+msgid "Edited"
+msgstr ""
+
 #: obox/web/templates/obox/results.html:7
 msgid "Empty"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:21
+#: obox/contrib/auth/templates/obox/admin.html:21
 msgid "Enable user"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:118
+#: obox/web/templates/obox/grid.html:119
 msgid "Ends with"
 msgstr ""
 
-#: obox/web/auth.py:168
+#: obox/contrib/comments/service.py:290 obox/contrib/comments/service.py:330
+msgid "Enter a comment or attach a file"
+msgstr ""
+
+#: obox/contrib/auth/web.py:160
 msgid "Enter a password of 8-1024 characters"
 msgstr ""
 
-#: obox/web/auth.py:178
+#: obox/contrib/auth/web.py:170
 msgid "Enter a role name of 1-150 characters"
 msgstr ""
 
-#: obox/auth/__init__.py:105
+#: obox/contrib/auth/__init__.py:105
 msgid "Enter a username and a password of 8-1024 characters"
 msgstr ""
 
@@ -226,35 +349,59 @@ msgstr ""
 msgid "Expand all"
 msgstr ""
 
-#: obox/resource/service.py:292
+#: obox/resource/service.py:316
 msgid "Expected a list of IDs"
 msgstr ""
 
-#: obox/web/auth.py:87
+#: obox/contrib/files/service.py:28
+msgid "Expected a list of file IDs"
+msgstr ""
+
+#: obox/contrib/auth/web.py:79
 msgid "Expected an object"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:160
+#: obox/web/templates/obox/grid.html:161
 msgid "Field"
 msgstr ""
 
-#: obox/resource/service.py:398
+#: obox/resource/service.py:436
 msgid "Field required"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:96 obox/web/templates/obox/grid.html:97
+#: obox/contrib/files/web.py:334
+msgid "File exceeds the upload limit"
+msgstr ""
+
+#: obox/contrib/files/web.py:120
+msgid "File extension is not allowed"
+msgstr ""
+
+#: obox/contrib/comments/service.py:281 obox/contrib/files/service.py:74
+msgid "File is unavailable for this record"
+msgstr ""
+
+#: obox/contrib/files/templates/obox_files/widget.html:13
+msgid "File name"
+msgstr ""
+
+#: obox/contrib/files/web.py:115
+msgid "File name is not allowed"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:97 obox/web/templates/obox/grid.html:98
 msgid "Filter"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:110
+#: obox/web/templates/obox/grid.html:111
 msgid "Filter field"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:77
+#: obox/web/templates/obox/grid.html:78
 msgid "Find a field"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:46 obox/web/templates/obox/grid.html:77
+#: obox/web/templates/obox/grid.html:46 obox/web/templates/obox/grid.html:78
 msgid "Find a field…"
 msgstr ""
 
@@ -266,27 +413,36 @@ msgstr ""
 msgid "Find a sort field"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:189
+#: obox/web/templates/obox/grid.html:190
 msgid "Find a view"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:189
+#: obox/web/templates/obox/grid.html:190
 msgid "Find a view…"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:176 obox/web/templates/obox/grid.html:177
+#: obox/web/templates/obox/grid.html:177 obox/web/templates/obox/grid.html:178
 msgid "Find in grid"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:177
+#: obox/web/templates/obox/grid.html:178
 msgid "Find in grid…"
 msgstr ""
 
-#: obox/web/grid.py:55
+#: obox/web/grid.py:56
 msgid "Finding…"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:120
+#: obox/contrib/comments/templates/obox_comments/thread.html:136
+#: obox/contrib/comments/templates/obox_comments/thread.html:138
+msgid "Follow comments"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:132
+msgid "Followers"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:121
 msgid "Greater than"
 msgstr ""
 
@@ -298,15 +454,15 @@ msgstr ""
 msgid "Grid summary"
 msgstr ""
 
-#: obox/web/render.py:218
+#: obox/web/render.py:237
 msgid "Grid view"
 msgstr ""
 
-#: obox/web/grid.py:427 obox/web/templates/obox/grid.html:152
+#: obox/web/grid.py:449 obox/web/templates/obox/grid.html:153
 msgid "Group"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:152
+#: obox/web/templates/obox/grid.html:153
 msgid "Group by"
 msgstr ""
 
@@ -318,58 +474,63 @@ msgstr ""
 msgid "Group field"
 msgstr ""
 
-#: obox/web/grid.py:429
+#: obox/web/grid.py:451
 #, python-brace-format
 msgid "Grouped by {count} field"
 msgid_plural "Grouped by {count} fields"
 msgstr[0] ""
 msgstr[1] ""
 
-#: obox/web/templates/obox/grid.html:91
+#: obox/web/templates/obox/grid.html:92
 msgid "Hide all"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:76
+#: obox/web/templates/obox/grid.html:77
 msgid "Hide fields"
 msgstr ""
 
-#: obox/web/grid.py:36
+#: obox/web/grid.py:37
 msgid "High → low"
 msgstr ""
 
-#: obox/web/application.py:144
+#: obox/web/templates/obox/detail.html:8
+msgid "History"
+msgstr ""
+
+#: obox/web/application.py:200
 msgid "Internal server error"
 msgstr ""
 
-#: obox/resource/service.py:299
+#: obox/resource/service.py:323
 msgid "Invalid or duplicate relation ID"
 msgstr ""
 
-#: obox/auth/__init__.py:82 obox/auth/__init__.py:86 obox/auth/__init__.py:89
+#: obox/contrib/auth/__init__.py:82 obox/contrib/auth/__init__.py:86
+#: obox/contrib/auth/__init__.py:89
 msgid "Invalid username or password"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:116
+#: obox/web/templates/obox/grid.html:117
 msgid "Is"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:121
+#: obox/web/templates/obox/grid.html:122
 msgid "Is empty"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:116
+#: obox/web/templates/obox/grid.html:117
 msgid "Is not"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:121
+#: obox/web/templates/obox/grid.html:122
 msgid "Is not empty"
 msgstr ""
 
-#: obox/web/grid.py:44
+#: obox/web/grid.py:45
 msgid "Is not on"
 msgstr ""
 
-#: obox/web/grid.py:43
+#: obox/web/grid.py:44
 msgid "Is on"
 msgstr ""
 
@@ -377,8 +538,25 @@ msgstr ""
 msgid "Join conditions"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:119
+#: obox/web/i18n.py:51
+msgid "Just now"
+msgstr ""
+
+#: obox/contrib/files/web.py:397
+msgid "Keep the original file type"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:120
 msgid "Less than"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:152
+msgid "Load earlier"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/inbox.html:30
+#: obox/contrib/history/templates/obox/history.html:38
+msgid "Load more"
 msgstr ""
 
 #: obox/web/templates/obox/rows.html:24
@@ -389,7 +567,15 @@ msgstr ""
 msgid "Load records"
 msgstr ""
 
-#: obox/web/grid.py:35
+#: obox/web/templates/obox/detail.html:31
+msgid "Loading comments…"
+msgstr ""
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:14
+msgid "Loading panel…"
+msgstr ""
+
+#: obox/web/grid.py:36
 msgid "Low → high"
 msgstr ""
 
@@ -397,39 +583,67 @@ msgstr ""
 msgid "Malformed JSON body"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:137
+#: obox/contrib/comments/templates/obox_comments/inbox.html:7
+msgid "Mark all read"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/inbox.html:22
+msgid "Mark read"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:138
 msgid "Match this group"
 msgstr ""
 
-#: obox/web/grid.py:56
+#: obox/web/grid.py:57
 msgid "Match unavailable"
 msgstr ""
 
-#: obox/web/grid.py:61
+#: obox/web/grid.py:62
 msgid "Max"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:169
+#: obox/web/templates/obox/grid.html:170
 msgid "Maximum"
 msgstr ""
 
-#: obox/web/grid.py:60
+#: obox/contrib/comments/service.py:151
+msgid "Mention at most 20 people"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:11
+msgid "Mention suggestions"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:139
+msgid "Mentions only"
+msgstr ""
+
+#: obox/web/grid.py:61
 msgid "Min"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:169
+#: obox/web/templates/obox/grid.html:170
 msgid "Minimum"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:25
+#: obox/contrib/files/templates/obox_files/widget.html:13
+msgid "Move down"
+msgstr ""
+
+#: obox/contrib/files/templates/obox_files/widget.html:13
+msgid "Move up"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:25
 msgid "New password"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:75
+#: obox/web/templates/obox/grid.html:76
 msgid "New record"
 msgstr ""
 
-#: obox/web/grid.py:38
+#: obox/web/grid.py:39
 msgid "Newest → oldest"
 msgstr ""
 
@@ -437,15 +651,15 @@ msgstr ""
 msgid "Next groups"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:180
+#: obox/web/templates/obox/grid.html:181
 msgid "Next match"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:180
+#: obox/web/templates/obox/grid.html:181
 msgid "Next match (Enter)"
 msgstr ""
 
-#: obox/web/i18n.py:61 obox/web/templates/obox/grid.html:125
+#: obox/web/i18n.py:68 obox/web/templates/obox/grid.html:126
 #: obox/web/templates/obox/inline_form.html:14
 msgid "No"
 msgstr ""
@@ -454,12 +668,24 @@ msgstr ""
 msgid "No applications installed."
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:138
+#: obox/contrib/comments/templates/obox_comments/thread.html:150
+msgid "No comments found."
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:139
 msgid "No conditions match"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:50 obox/web/templates/obox/grid.html:89
+#: obox/contrib/analytics/web.py:107 obox/contrib/analytics/web.py:166
+msgid "No data."
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:50 obox/web/templates/obox/grid.html:90
 msgid "No fields found"
+msgstr ""
+
+#: obox/contrib/history/templates/obox/history.html:35
+msgid "No history yet."
 msgstr ""
 
 #: obox/web/templates/obox/results.html:41
@@ -470,6 +696,10 @@ msgstr ""
 msgid "No matching records."
 msgstr ""
 
+#: obox/contrib/comments/templates/obox_comments/inbox.html:27
+msgid "No notifications yet."
+msgstr ""
+
 #: obox/web/templates/obox/inline_form.html:67
 msgid "No records."
 msgstr ""
@@ -478,47 +708,80 @@ msgstr ""
 msgid "No resources available."
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:195
+#: obox/web/templates/obox/grid.html:196
 msgid "No views found"
 msgstr ""
 
-#: obox/web/grid.py:37
+#: obox/contrib/comments/templates/obox_comments/thread.html:139
+#: obox/contrib/history/templates/obox/history.html:2
+msgid "None"
+msgstr ""
+
+#: obox/contrib/comments/inbox.py:203
+#: obox/contrib/comments/templates/obox_comments/bell.html:2
+#: obox/contrib/comments/templates/obox_comments/bell.html:7
+#: obox/contrib/comments/templates/obox_comments/inbox.html:3
+msgid "Notifications"
+msgstr ""
+
+#: obox/web/grid.py:38
 msgid "Oldest → newest"
 msgstr ""
 
-#: obox/web/grid.py:48
+#: obox/web/grid.py:49
 msgid "On or after"
 msgstr ""
 
-#: obox/web/grid.py:46
+#: obox/web/grid.py:47
 msgid "On or before"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:166
+#: obox/contrib/comments/templates/obox_comments/thread.html:125
+msgid "Open"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/inbox.html:22
+msgid "Open comments"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:167
 msgid "Operation"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:115
+#: obox/web/templates/obox/grid.html:116
 msgid "Operator"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:8 obox/web/templates/obox/login.html:6
+#: obox/contrib/analytics/web.py:199
+msgid "Panel not found."
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:8
+#: obox/contrib/auth/templates/obox/login.html:6
 msgid "Password"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:45
+#: obox/contrib/auth/templates/obox/admin.html:45
 msgid "Permissions"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:16
+msgid "Post comment"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/inbox.html:18
+msgid "Posted an attachment."
 msgstr ""
 
 #: obox/web/templates/obox/results.html:32
 msgid "Previous groups"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:179
+#: obox/web/templates/obox/grid.html:180
 msgid "Previous match"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:179
+#: obox/web/templates/obox/grid.html:180
 msgid "Previous match (Shift+Enter)"
 msgstr ""
 
@@ -528,6 +791,10 @@ msgstr ""
 
 #: obox/query/state.py:33
 msgid "Query exceeds the complexity limit"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:78
+msgid "Reactions"
 msgstr ""
 
 #: obox/web/templates/obox/results.html:28
@@ -542,7 +809,7 @@ msgstr ""
 msgid "Record not found"
 msgstr ""
 
-#: obox/resource/service.py:440
+#: obox/resource/service.py:496
 msgid "Record violates a database constraint"
 msgstr ""
 
@@ -550,20 +817,21 @@ msgstr ""
 msgid "Records"
 msgstr ""
 
-#: obox/resource/service.py:288
+#: obox/resource/service.py:312
 msgid "Relation is read-only"
 msgstr ""
 
+#: obox/contrib/files/templates/obox_files/widget.html:13
 #: obox/web/templates/obox/inline_form.html:33
 #: obox/web/templates/obox/inline_form.html:52
 msgid "Remove"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:127
+#: obox/web/templates/obox/grid.html:128
 msgid "Remove condition"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:141
+#: obox/web/templates/obox/grid.html:142
 msgid "Remove condition group"
 msgstr ""
 
@@ -580,11 +848,23 @@ msgstr ""
 msgid "Remove unsaved {model}"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:128
+#: obox/contrib/files/templates/obox_files/widget.html:13
+msgid "Rename"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:91
+msgid "Reopen"
+msgstr ""
+
+#: obox/contrib/comments/service.py:297
+msgid "Reopen the discussion before replying"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:129
 msgid "Reorder condition"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:142
+#: obox/web/templates/obox/grid.html:143
 msgid "Reorder condition group"
 msgstr ""
 
@@ -596,28 +876,57 @@ msgstr ""
 msgid "Reorder sort"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:85
+#: obox/web/templates/obox/grid.html:86
 #, python-brace-format
 msgid "Reorder {field}"
 msgstr ""
 
-#: obox/web/application.py:163
+#: obox/contrib/comments/templates/obox_comments/thread.html:16
+#: obox/contrib/comments/templates/obox_comments/thread.html:106
+msgid "Reply"
+msgstr ""
+
+#: obox/contrib/comments/service.py:295
+msgid "Reply to a top-level comment"
+msgstr ""
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard_error.html:4
+msgid "Request ID"
+msgstr ""
+
+#: obox/web/application.py:229
 msgid "Request failed"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:26
+#: obox/contrib/auth/templates/obox/admin.html:26
 msgid "Reset password"
 msgstr ""
 
-#: obox/web/templates/obox/home.html:2 obox/web/templates/obox/page.html:31
+#: obox/contrib/comments/templates/obox_comments/thread.html:91
+msgid "Resolve"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:38
+#: obox/contrib/comments/templates/obox_comments/thread.html:125
+msgid "Resolved"
+msgstr ""
+
+#: obox/web/templates/obox/home.html:2 obox/web/templates/obox/page.html:32
 msgid "Resources"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:36 obox/web/templates/obox/admin.html:44
+#: obox/contrib/history/templates/obox/history_detail.html:3
+#: obox/contrib/history/web.py:62
+msgid "Revision history"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:36
+#: obox/contrib/auth/templates/obox/admin.html:44
 msgid "Role name"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:17 obox/web/templates/obox/admin.html:33
+#: obox/contrib/auth/templates/obox/admin.html:17
+#: obox/contrib/auth/templates/obox/admin.html:33
 #: obox/web/templates/obox/index.html:6
 msgid "Roles"
 msgstr ""
@@ -626,6 +935,7 @@ msgstr ""
 msgid "Row number"
 msgstr ""
 
+#: obox/contrib/comments/templates/obox_comments/thread.html:16
 #: obox/web/templates/obox/record.html:25
 msgid "Save"
 msgstr ""
@@ -638,32 +948,57 @@ msgstr ""
 msgid "Save and continue editing"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:48
+#: obox/contrib/auth/templates/obox/admin.html:48
 msgid "Save role"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:20
+#: obox/contrib/auth/templates/obox/admin.html:20
 msgid "Save roles"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:175
+#: obox/contrib/comments/templates/obox_comments/thread.html:129
+#: obox/web/templates/obox/grid.html:176
 msgid "Search"
 msgstr ""
 
-#: obox/web/grid.py:54
+#: obox/contrib/comments/templates/obox_comments/thread.html:123
+msgid "Search comments"
+msgstr ""
+
+#: obox/web/grid.py:55
 msgid "Search unavailable"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:92
+#: obox/web/forms.py:237
+msgid "Select a valid option"
+msgstr ""
+
+#: obox/contrib/files/web.py:228
+msgid "Send a nonempty chunk"
+msgstr ""
+
+#: obox/contrib/files/web.py:213
+msgid "Send a nonnegative byte offset"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:93
 msgid "Show all"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:99
+#: obox/contrib/comments/templates/obox_comments/thread.html:46
+msgid "Show less"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:46
+msgid "Show more"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:100
 msgid "Show records when these conditions match"
 msgstr ""
 
-#: obox/web/auth.py:75 obox/web/auth.py:115
-#: obox/web/templates/obox/login.html:9 obox/web/templates/obox/page.html:26
+#: obox/contrib/auth/templates/obox/login.html:9 obox/contrib/auth/web.py:67
+#: obox/contrib/auth/web.py:107 obox/web/templates/obox/page.html:27
 msgid "Sign in"
 msgstr ""
 
@@ -671,15 +1006,15 @@ msgstr ""
 msgid "Sign in to continue"
 msgstr ""
 
-#: obox/web/templates/obox/page.html:21
+#: obox/web/templates/obox/page.html:22
 msgid "Sign out"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:155
+#: obox/web/templates/obox/grid.html:156
 msgid "Sort"
 msgstr ""
 
-#: obox/web/grid.py:53 obox/web/templates/obox/grid.html:155
+#: obox/web/grid.py:54 obox/web/templates/obox/grid.html:156
 msgid "Sort by"
 msgstr ""
 
@@ -691,68 +1026,129 @@ msgstr ""
 msgid "Sort field"
 msgstr ""
 
-#: obox/web/grid.py:52
+#: obox/web/grid.py:53
 msgid "Sort within groups by"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:117
+#: obox/web/templates/obox/grid.html:118
 msgid "Starts with"
 msgstr ""
 
-#: obox/web/grid.py:63 obox/web/templates/obox/grid.html:168
+#: obox/web/grid.py:64 obox/web/templates/obox/grid.html:169
 msgid "Sum"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:159
+#: obox/web/templates/obox/grid.html:160
 msgid "Summaries"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:159
+#: obox/web/templates/obox/grid.html:160
 msgid "Summarize a field"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:13
+#: obox/contrib/auth/templates/obox/admin.html:13
 msgid "Superuser"
+msgstr ""
+
+#: obox/contrib/analytics/web.py:162
+msgid "The chart contains a non-finite value."
+msgstr ""
+
+#: obox/contrib/analytics/web.py:27
+msgid "The panel took too long to load."
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/inbox.html:18
+#: obox/contrib/comments/templates/obox_comments/thread.html:41
+msgid "This comment was deleted."
+msgstr ""
+
+#: obox/contrib/comments/web.py:219
+msgid "This reaction is not allowed"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/inbox.html:18
+msgid "This record is unavailable."
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:71
 msgid "Toggle views"
 msgstr ""
 
-#: obox/web/auth.py:196
+#: obox/contrib/analytics/web.py:28
+msgid "Too many groups. Narrow the panel's source data."
+msgstr ""
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard_panel.html:7
+#: obox/contrib/analytics/templates/obox_analytics/dashboard_panel.html:25
+msgid "Total"
+msgstr ""
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:24
+#: obox/contrib/analytics/templates/obox_analytics/dashboard_error.html:5
+msgid "Try again"
+msgstr ""
+
+#: obox/contrib/auth/web.py:188
 msgid "Unknown administration action"
 msgstr ""
 
-#: obox/web/auth.py:182
+#: obox/contrib/auth/web.py:174
 msgid "Unknown permission"
 msgstr ""
 
-#: obox/web/forms.py:61
+#: obox/web/forms.py:139
 #, python-brace-format
 msgid "Update {resource}"
 msgstr ""
 
-#: obox/web/auth.py:142
+#: obox/contrib/files/templates/obox_files/widget.html:13
+msgid "Upload failed. Select the file again to retry."
+msgstr ""
+
+#: obox/contrib/files/web.py:215
+msgid "Upload offset or status has changed"
+msgstr ""
+
+#: obox/contrib/files/templates/obox_files/widget.html:20
+msgid "Upload progress"
+msgstr ""
+
+#: obox/contrib/files/web.py:256
+msgid "Uploaded content does not match the file type"
+msgstr ""
+
+#: obox/contrib/files/web.py:210
+msgid "Use application/offset+octet-stream"
+msgstr ""
+
+#: obox/contrib/auth/web.py:134
 msgid "Use the CLI to manage superusers"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:7 obox/web/templates/obox/login.html:5
+#: obox/contrib/comments/service.py:264 obox/contrib/files/service.py:30
+msgid "Use unique file IDs"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:7
+#: obox/contrib/auth/templates/obox/login.html:5
 msgid "Username"
 msgstr ""
 
-#: obox/web/auth.py:108
+#: obox/contrib/auth/web.py:100
 msgid "Username and password are required"
 msgstr ""
 
-#: obox/web/templates/obox/admin.html:3 obox/web/templates/obox/index.html:5
+#: obox/contrib/auth/templates/obox/admin.html:3
+#: obox/web/templates/obox/index.html:5
 msgid "Users"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:123 obox/web/templates/obox/grid.html:124
+#: obox/web/templates/obox/grid.html:124 obox/web/templates/obox/grid.html:125
 msgid "Value"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:123
+#: obox/web/templates/obox/grid.html:124
 msgid "Value…"
 msgstr ""
 
@@ -760,15 +1156,31 @@ msgstr ""
 msgid "View"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:190
+#: obox/contrib/analytics/templates/obox_analytics/dashboard_panel.html:42
+msgid "View data table"
+msgstr ""
+
+#: obox/web/templates/obox/grid.html:191
 msgid "Views"
 msgstr ""
 
-#: obox/web/grid.py:49 obox/web/templates/obox/grid.html:24
+#: obox/contrib/files/templates/obox_files/widget.html:13
+msgid "Wait for the upload to finish."
+msgstr ""
+
+#: obox/web/grid.py:50 obox/web/templates/obox/grid.html:24
 msgid "Where"
 msgstr ""
 
-#: obox/web/i18n.py:61 obox/web/templates/obox/grid.html:125
+#: obox/contrib/comments/templates/obox_comments/thread.html:5
+msgid "Write a comment"
+msgstr ""
+
+#: obox/contrib/comments/templates/obox_comments/thread.html:5
+msgid "Write a reply"
+msgstr ""
+
+#: obox/web/i18n.py:68 obox/web/templates/obox/grid.html:126
 #: obox/web/templates/obox/inline_form.html:13
 msgid "Yes"
 msgstr ""
@@ -777,16 +1189,31 @@ msgstr ""
 msgid "You do not have permission for this action"
 msgstr ""
 
-#: obox/web/grid.py:34
+#: obox/web/grid.py:35
 msgid "Z → A"
 msgstr ""
 
-#: obox/web/grid.py:50 obox/web/templates/obox/grid.html:26
+#: obox/web/grid.py:51 obox/web/templates/obox/grid.html:26
 msgid "and"
 msgstr ""
 
-#: obox/web/grid.py:51 obox/web/templates/obox/grid.html:26
+#: obox/web/grid.py:52 obox/web/templates/obox/grid.html:26
 msgid "or"
+msgstr ""
+
+#: obox/contrib/history/templates/obox/history.html:13
+#, python-brace-format
+msgid "{actor} created this record"
+msgstr ""
+
+#: obox/contrib/history/templates/obox/history.html:15
+#, python-brace-format
+msgid "{actor} deleted this record"
+msgstr ""
+
+#: obox/contrib/history/templates/obox/history.html:14
+#, python-brace-format
+msgid "{actor} edited this record"
 msgstr ""
 
 #: obox/web/templates/obox/results.html:8
@@ -809,290 +1236,5 @@ msgstr ""
 
 #: obox/web/templates/obox/widgets.html:16
 msgid "— Select —"
-msgstr ""
-
-msgid "Anonymous"
-msgstr ""
-
-msgid "Close history"
-msgstr ""
-
-msgid "History"
-msgstr ""
-
-msgid "Just now"
-msgstr ""
-
-msgid "Load more"
-msgstr ""
-
-msgid "No history yet."
-msgstr ""
-
-msgid "None"
-msgstr ""
-
-msgid "Revision history"
-msgstr ""
-
-#, python-brace-format
-msgid "{actor} created this record"
-msgstr ""
-
-#, python-brace-format
-msgid "{actor} deleted this record"
-msgstr ""
-
-#, python-brace-format
-msgid "{actor} edited this record"
-msgstr ""
-
-msgid "(Empty)"
-msgstr ""
-
-msgid "Clear dashboard filter"
-msgstr ""
-
-msgid "Could not load the panel."
-msgstr ""
-
-msgid "Donut charts require non-negative values."
-msgstr ""
-
-msgid "Loading panel…"
-msgstr ""
-
-msgid "No data."
-msgstr ""
-
-msgid "Panel not found."
-msgstr ""
-
-msgid "Request ID"
-msgstr ""
-
-msgid "The chart contains a non-finite value."
-msgstr ""
-
-msgid "The panel took too long to load."
-msgstr ""
-
-msgid "Too many groups. Narrow the panel's source data."
-msgstr ""
-
-msgid "Total"
-msgstr ""
-
-msgid "Try again"
-msgstr ""
-
-msgid "View data table"
-msgstr ""
-
-msgid "A comment upload needs a record ID"
-msgstr ""
-
-msgid "A mentioned user is unavailable for this record"
-msgstr ""
-
-msgid "Add reaction"
-msgstr ""
-
-msgid "All"
-msgstr ""
-
-msgid "All comments"
-msgstr ""
-
-msgid "Attachment count is outside the allowed range"
-msgstr ""
-
-msgid "Attachments"
-msgstr ""
-
-msgid "Chunk exceeds the upload limit"
-msgstr ""
-
-msgid "Close comments"
-msgstr ""
-
-msgid "Comment attachments require the Files app"
-msgstr ""
-
-msgid "Comment text contains invalid characters"
-msgstr ""
-
-msgid "Comments"
-msgstr ""
-
-msgid "Could not load comments. Try again."
-msgstr ""
-
-msgid "Could not save the comment change. Try again."
-msgstr ""
-
-msgid "Could not update notifications. Try again."
-msgstr ""
-
-msgid "Delete this comment?"
-msgstr ""
-
-msgid "Deleted user"
-msgstr ""
-
-msgid "Discussion status"
-msgstr ""
-
-msgid "Edit comment"
-msgstr ""
-
-msgid "Edited"
-msgstr ""
-
-msgid "Enter a comment or attach a file"
-msgstr ""
-
-msgid "File exceeds the upload limit"
-msgstr ""
-
-msgid "File is unavailable for this record"
-msgstr ""
-
-msgid "File name"
-msgstr ""
-
-msgid "File name is not allowed"
-msgstr ""
-
-msgid "Follow comments"
-msgstr ""
-
-msgid "Followers"
-msgstr ""
-
-msgid "Keep the original file type"
-msgstr ""
-
-msgid "Load earlier"
-msgstr ""
-
-msgid "Loading comments…"
-msgstr ""
-
-msgid "Mark all read"
-msgstr ""
-
-msgid "Mark read"
-msgstr ""
-
-msgid "Mention at most 20 people"
-msgstr ""
-
-msgid "Mention suggestions"
-msgstr ""
-
-msgid "Mentions only"
-msgstr ""
-
-msgid "Move down"
-msgstr ""
-
-msgid "Move up"
-msgstr ""
-
-msgid "No comments found."
-msgstr ""
-
-msgid "No notifications yet."
-msgstr ""
-
-msgid "Notifications"
-msgstr ""
-
-msgid "Open"
-msgstr ""
-
-msgid "Open comments"
-msgstr ""
-
-msgid "Post comment"
-msgstr ""
-
-msgid "Posted an attachment."
-msgstr ""
-
-msgid "Reactions"
-msgstr ""
-
-msgid "Rename"
-msgstr ""
-
-msgid "Reopen"
-msgstr ""
-
-msgid "Reopen the discussion before replying"
-msgstr ""
-
-msgid "Reply"
-msgstr ""
-
-msgid "Reply to a top-level comment"
-msgstr ""
-
-msgid "Resolve"
-msgstr ""
-
-msgid "Resolved"
-msgstr ""
-
-msgid "Search comments"
-msgstr ""
-
-msgid "Send a nonempty chunk"
-msgstr ""
-
-msgid "Send a nonnegative byte offset"
-msgstr ""
-
-msgid "Show less"
-msgstr ""
-
-msgid "Show more"
-msgstr ""
-
-msgid "This comment was deleted."
-msgstr ""
-
-msgid "This reaction is not allowed"
-msgstr ""
-
-msgid "This record is unavailable."
-msgstr ""
-
-msgid "Upload failed. Select the file again to retry."
-msgstr ""
-
-msgid "Upload offset or status has changed"
-msgstr ""
-
-msgid "Upload progress"
-msgstr ""
-
-msgid "Uploaded content does not match the file type"
-msgstr ""
-
-msgid "Use application/offset+octet-stream"
-msgstr ""
-
-msgid "Use unique file IDs"
-msgstr ""
-
-msgid "Wait for the upload to finish."
-msgstr ""
-
-msgid "Write a comment"
-msgstr ""
-
-msgid "Write a reply"
 msgstr ""
 

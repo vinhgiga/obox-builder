@@ -22,6 +22,7 @@ widgets: dict[str, str] = {
     "number": "obox/widgets.html",
     "checkbox": "obox/widgets.html",
     "select": "obox/widgets.html",
+    "autocomplete": "obox/widgets.html",
     "date": "obox/widgets.html",
     "datetime-local": "obox/widgets.html",
 }

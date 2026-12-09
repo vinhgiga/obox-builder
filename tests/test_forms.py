@@ -2,12 +2,18 @@ import os
 
 import httpx
 import pytest
+from obox import Autocomplete
+from obox.apps.registry import Registry
+from sqlalchemy import select
 
 from tests.conftest import serve
+from tests.fixture_app.models import Kit
+from tests.fixture_app.views import KitCreateForm
 from tests.test_foundation import PASSWORD, login
 
 FORM_URL = "/fixture_app/send_email"
 APP_HOME = "/_obox/apps/fixture_app"
+KIT_URL = "/fixture_app/kit"
 
 
 async def test_standalone_form_submission(framework_app):
@@ -44,6 +50,89 @@ async def test_standalone_form_submission(framework_app):
             "cc": ["engineering"],
             "subject": "Hello",
         }
+
+
+async def test_model_form_widgets(framework, framework_app):
+    async with framework.sessions.begin() as session:
+        session.add_all(
+            [
+                Kit(category="Electrical", code="KIT-1", location="North", status="OK"),
+                Kit(category="Electrical", code="KIT-2", location="South", status="NG"),
+                Kit(category="Safety", code="KIT-3", location="East", status="STOPPED"),
+                Kit(category="Hidden", code="KIT-H", location="West", status="OK"),
+                Kit(category=None, code="KIT-NULL", location="North", status="OK"),
+                *[
+                    Kit(
+                        category=f"ZCategory {index:03}",
+                        code=f"KIT-Z{index:03}",
+                        location="North",
+                        status="OK",
+                    )
+                    for index in range(199)
+                ],
+            ]
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
+    ) as client:
+        csrf = (await login(client))["X-CSRF-Token"]
+        form = await client.get(f"{KIT_URL}/_new")
+        assert form.status_code == 200
+        assert '<datalist id="datalist-category">' in form.text
+        assert form.text.count('<option value="Electrical"></option>') == 1
+        assert '<option value="Safety"></option>' in form.text
+        assert 'value="Hidden"' not in form.text
+        assert 'value="None"' not in form.text
+        datalist = form.text.split('<datalist id="datalist-category">')[1].split(
+            "</datalist>", 1
+        )[0]
+        assert datalist.count('<option value="') == 200
+        assert '<option value="OK" >Good</option>' in form.text
+
+        invalid = await client.post(
+            f"{KIT_URL}/_new",
+            data={
+                "_csrf": csrf,
+                "category": "Custom category",
+                "location": "North",
+                "code": "KIT-BAD",
+                "status": "UNKNOWN",
+            },
+        )
+        assert invalid.status_code == 422
+        assert "Select a valid option" in invalid.text
+        assert 'value="Custom category"' in invalid.text
+        assert '<option value="UNKNOWN" selected>UNKNOWN</option>' in invalid.text
+
+        created = await client.post(
+            f"{KIT_URL}/_new",
+            data={
+                "_csrf": csrf,
+                "category": "Custom category",
+                "location": "North",
+                "code": "KIT-4",
+                "status": "NG",
+            },
+        )
+        assert created.status_code == 303
+        async with framework.sessions() as session:
+            saved = await session.scalar(select(Kit).where(Kit.code == "KIT-4"))
+            assert saved is not None
+            assert saved.category == "Custom category"
+            assert saved.status == "NG"
+
+        update = await client.get(f"{KIT_URL}/1/_edit")
+        assert update.status_code == 200
+        assert 'value="Async category"></option>' in update.text
+        assert '<option value="OK" selected>Good</option>' in update.text
+
+
+def test_form_widgets_must_reference_declared_fields(framework, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(KitCreateForm, "widgets", {"missing": Autocomplete()})
+        with pytest.raises(ValueError, match="invalid form widget fields"):
+            Registry(framework.registry.settings)
 
 
 @pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER=1")
