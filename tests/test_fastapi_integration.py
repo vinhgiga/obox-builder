@@ -71,7 +71,7 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
         assert "/backoffice/_obox" not in schema["paths"]
         request = schema["paths"][f"{api}/article/preview-sync"]["post"]["requestBody"]
         payload_schema = request["content"]["application/json"]["schema"]
-        assert payload_schema["$id"].startswith("urn:obox:")
+        assert payload_schema["$id"].startswith("https://obox.invalid/schemas/")
         ref = payload_schema["properties"]["options"]["$ref"].rsplit("/", 1)[-1]
         assert "daysBack" in payload_schema["$defs"][ref]["properties"]
         assert events == ["host startup", "obox startup"]

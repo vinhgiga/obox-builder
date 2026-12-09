@@ -1,6 +1,7 @@
 import contextlib
 from inspect import Parameter, signature
 from typing import Any, get_type_hints
+from urllib.parse import quote
 
 from fastapi import Response
 from fastapi.encoders import jsonable_encoder
@@ -176,8 +177,9 @@ def api_contract(route: Route) -> tuple[Any, dict[str, Any]]:
     if model is not None and model.model_fields and route.method != "GET":
         schema = model.model_json_schema()
         if "$defs" in schema:
-            # Give nested request references a schema resource independent of the router prefix.
-            schema["$id"] = f"urn:obox:{resource.key}:{route.action}:request"
+            # Keep nested refs independent of the router prefix with a URL-compatible base.
+            schema_id = quote(f"{route.method}:{route.path}", safe="")
+            schema["$id"] = f"https://obox.invalid/schemas/{schema_id}"
         extra["requestBody"] = {
             "required": True,
             "content": {"application/json": {"schema": schema}},
