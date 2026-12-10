@@ -9,12 +9,12 @@
     </div>
   </details>
 {% endmacro %}
-{% macro grid_icon(name) %}<i class="ti ti-{{ name }}" aria-hidden="true"></i>{% endmacro %}
+{% macro grid_icon(name) %}<i class="ti {{ name }}" aria-hidden="true"></i>{% endmacro %}
 {% macro add_button(kind, label) %}
-  <button class="grid-tool grid-add" type="button" data-add="{{ kind }}">{{ grid_icon('plus') }} {{ label }}</button>
+  <button class="grid-tool grid-add" type="button" data-add="{{ kind }}">{{ grid_icon('ti-plus') }} {{ label }}</button>
 {% endmacro %}
 {% macro remove_button(label) %}
-  <button class="grid-tool grid-icon-button" type="button" data-remove aria-label="{{ label }}" title="{{ label }}">{{ grid_icon('trash') }}</button>
+  <button class="grid-tool grid-icon-button" type="button" data-remove aria-label="{{ label }}" title="{{ label }}">{{ grid_icon('ti-trash') }}</button>
 {% endmacro %}
 {% macro reorder_handle(label) %}
   <button class="grid-tool grid-grip" type="button" data-grip draggable="true" aria-label="{{ label }}" title="{{ _('Drag to reorder or use the up and down arrow keys') }}"><span aria-hidden="true"></span></button>
@@ -40,7 +40,7 @@
     </div>
     <div class="grid-rules" data-order-rules="{{ kind }}"></div>
     <button class="grid-tool grid-add" type="button" data-order-add="{{ kind }}" aria-expanded="false">
-      {{ grid_icon('plus') }} <span>{{ _('Add sort field') if kind == 'sort' else _('Add group field') }}</span>
+      {{ grid_icon('ti-plus') }} <span>{{ _('Add sort field') if kind == 'sort' else _('Add group field') }}</span>
     </button>
     <div class="grid-order-picker" data-order-picker hidden>
       <input class="form-control form-control-sm" type="search" data-order-search aria-label="{{ _('Find a sort field') if kind == 'sort' else _('Find a group field') }}" placeholder="{{ _('Find a field…') }}">
@@ -73,8 +73,8 @@
       {% if clear_drill %}<a class="grid-tool" href="{{ clear_drill }}">{{ _('Clear dashboard filter') }}</a>{% endif %}
     </div>
     <div class="grid-tools">
-      {% if actions.create %}<a class="grid-tool grid-create" hx-boost="true" href="{{ actions.create }}">{{ grid_icon('plus') }} {{ _('New record') }}</a>{% endif %}
-      {% call menu('fields', _('Hide fields'), '', grid_icon('eye')) %}
+      {% if actions.create %}<a class="grid-tool grid-create" hx-boost="true" href="{{ actions.create }}">{{ grid_icon('ti-plus') }} {{ _('New record') }}</a>{% endif %}
+      {% call menu('fields', _('Hide fields'), '', grid_icon('ti-eye')) %}
         <input class="form-control form-control-sm" type="search" placeholder="{{ _('Find a field…') }}" aria-label="{{ _('Find a field') }}" data-field-search>
         <div class="grid-field-list">
           {% for column in columns %}
@@ -83,6 +83,11 @@
                 <input class="form-check-input" type="checkbox" data-column-toggle="{{ column.name }}" checked>
                 <span class="form-check-label">{{ _(column.label) }}</span>
               </label>
+              {% set pin_label = _('Pin {field} to the left', field=_(column.label)) %}
+              <button class="grid-tool grid-icon-button" type="button" data-column-pin="{{ column.name }}"
+                      aria-pressed="{{ 'true' if column.pin else 'false' }}" aria-label="{{ pin_label }}" title="{{ pin_label }}">
+                {{ grid_icon('ti-pin') }}
+              </button>
               {{ reorder_handle(_('Reorder {field}', field=_(column.label))) }}
             </div>
           {% endfor %}
@@ -94,7 +99,7 @@
         </div>
       {% endcall %}
       {% if filters %}
-        {% call menu('filter', _('Filter'), '', grid_icon('filter')) %}
+        {% call menu('filter', _('Filter'), '', grid_icon('ti-filter')) %}
           <div class="grid-editor-heading"><h2 class="grid-panel-title">{{ _('Filter') }}</h2></div>
           <div data-filter-group data-depth="0" data-logic="AND">
             <div class="grid-filter-intro">{{ _('Show records when these conditions match') }}</div>
@@ -138,7 +143,7 @@
                   <select class="form-select form-select-sm me-auto" aria-label="{{ _('Match this group') }}" data-group-logic>
                     <option value="AND">{{ _('All conditions match') }}</option><option value="OR">{{ _('Any condition matches') }}</option><option value="NOT">{{ _('No conditions match') }}</option>
                   </select>
-                  <button class="grid-tool grid-icon-button" type="button" data-add="condition" aria-label="{{ _('Add condition') }}" title="{{ _('Add condition') }}">{{ grid_icon('plus') }}</button>
+                  <button class="grid-tool grid-icon-button" type="button" data-add="condition" aria-label="{{ _('Add condition') }}" title="{{ _('Add condition') }}">{{ grid_icon('ti-plus') }}</button>
                   {{ remove_button(_('Remove condition group')) }}
                   {{ reorder_handle(_('Reorder condition group')) }}
                 </div>
@@ -179,7 +184,7 @@
             <output data-find-count aria-live="polite"></output>
             <button class="grid-tool grid-icon-button" type="button" data-find-step="-1" aria-label="{{ _('Previous match') }}" title="{{ _('Previous match (Shift+Enter)') }}" disabled><span aria-hidden="true">↑</span></button>
             <button class="grid-tool grid-icon-button" type="button" data-find-step="1" aria-label="{{ _('Next match') }}" title="{{ _('Next match (Enter)') }}" disabled><span aria-hidden="true">↓</span></button>
-            <button class="grid-tool grid-icon-button" type="button" data-find-close aria-label="{{ _('Close find bar') }}" title="{{ _('Close find bar') }}">{{ grid_icon('x') }}</button>
+            <button class="grid-tool grid-icon-button" type="button" data-find-close aria-label="{{ _('Close find bar') }}" title="{{ _('Close find bar') }}">{{ grid_icon('ti-x') }}</button>
           </div>
         {% endcall %}
       {% endif %}

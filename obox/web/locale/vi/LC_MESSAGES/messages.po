@@ -816,6 +816,11 @@ msgstr "Mật khẩu xác nhận không khớp"
 msgid "Permissions"
 msgstr "Quyền"
 
+#: obox/web/templates/obox/grid.html:86
+#, python-brace-format
+msgid "Pin {field} to the left"
+msgstr "Ghim {field} sang trái"
+
 #: obox/contrib/comments/templates/obox_comments/thread.html:16
 msgid "Post comment"
 msgstr "Đăng bình luận"

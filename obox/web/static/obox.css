@@ -59,9 +59,12 @@
 [data-menu=fields] .grid-panel { width: min(18rem, calc(100vw - 1rem)); }
 [data-menu=group] .grid-panel, [data-menu=sort] .grid-panel { width: min(30rem, calc(100vw - 1rem)); }
 [data-menu=filter] .grid-panel { width: min(46rem, calc(100vw - 1rem)); }
-.grid-field { display: flex; align-items: center; justify-content: space-between; padding: .125rem .25rem; }
+.grid-field { display: flex; align-items: center; gap: .125rem; padding: .125rem .25rem; }
 .grid-field:hover { background: var(--tblr-bg-surface-secondary); }
-.grid-field-list label { margin: 0; min-height: 1.75rem; cursor: pointer; }
+.grid-field-list label { flex: 1; min-width: 0; margin: 0; min-height: 1.75rem; cursor: pointer; }
+.grid-field .form-check-label { overflow-wrap: anywhere; }
+[data-column-pin] { color: var(--tblr-secondary); }
+[data-column-pin][aria-pressed="true"] { color: var(--tblr-primary); background: rgba(var(--tblr-primary-rgb), .1); }
 .grid-panel-empty { color: var(--tblr-secondary); padding: .25rem; }
 .grid-panel-footer { display: flex; gap: .5rem; padding-top: .5rem; border-top: 1px solid var(--tblr-border-color); }
 .grid-panel-footer > button { flex: 1; border: 1px solid var(--tblr-border-color); }
@@ -123,9 +126,7 @@
 ::highlight(obox-grid-find-text) { background-color: #f3b73f; color: #211705; }
 .grid-head { position: sticky; top: 0; z-index: 2; }
 .grid-head > div { background: var(--tblr-bg-surface-secondary); font-weight: 600; }
-.grid-row .pin-left, .grid-row .pin-right { position: sticky; z-index: 1; }
-.pin-left { left: calc(var(--grid-index-width) + var(--pin-index, 0) * var(--grid-column-width)); }
-.pin-right { right: calc(var(--pin-index, 0) * var(--grid-column-width)); }
+.grid-row > .pin-left { position: sticky; left: calc(var(--grid-index-width) + var(--pin-index, 0) * var(--grid-column-width)); z-index: 1; }
 .grid-next, .grid-empty { margin: .5rem; }
 .grid-next.htmx-request { opacity: .6; pointer-events: none; }
 .grid-group-header { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-height: 2.375rem; padding: .375rem .625rem; border-bottom: 1px solid var(--tblr-border-color); background: var(--tblr-bg-surface-secondary); cursor: pointer; }

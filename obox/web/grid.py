@@ -237,7 +237,7 @@ async def grid_route(
 
     declared = page.slots[route.grid]
     selected = [field_name(name) for name in grid.fields] or list(resource.aliases)
-    left, right = set(map(field_name, grid.pin_left)), set(map(field_name, grid.pin_right))
+    pinned = set(map(field_name, grid.pin_left))
     cols: list[Json] = []
     for name in selected:
         metadata = resource.columns.get(name)
@@ -255,7 +255,7 @@ async def grid_route(
                     if name in declared and declared[name].label
                     else field_label(resource, name)
                 ),
-                "pin": "left" if name in left else "right" if name in right else "",
+                "pin": "left" if name in pinned else "",
                 "template": spec.cell if spec is not None else "",
                 "numeric": value_type in NUMERIC,
                 "value_type": value_type,

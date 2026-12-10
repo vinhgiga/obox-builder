@@ -209,7 +209,6 @@ class QuestionGrid(GridView[Question]):
     name = "recent"
     fields = ["text", "pub_date", "choice_count", "actions"]
     pin_left = ["text"]
-    pin_right = ["actions"]
     sort = ["-pub_date"]
     summaries = {"choice_count": "sum"}
 

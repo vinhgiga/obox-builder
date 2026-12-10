@@ -25,6 +25,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
     class RecentArticles(GridView[Article]):
         name = "recent_articles"
         fields = ["title"]
+        pin_left = ["title"]
 
     with patch.object(ArticleView, "views", [*ArticleView.views, RecentArticles]):
         app = Obox(
@@ -102,6 +103,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await views.get_by_role("link", name="Recent Articles").click()
         await expect(page).to_have_url(url + "/fixture-app/article/grid/recent-articles")
         await expect(page.get_by_role("heading", name="Recent Articles")).to_be_visible()
+        await expect(first_field).to_have_css("position", "sticky")
         await expect(tabs.get_by_role("link", name="Article")).to_have_attribute(
             "aria-current", "page"
         )
@@ -193,15 +195,36 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         )
         await expect(first_field).to_have_text("Score")
         await expect(footer.locator("[data-column]").first).to_have_text("Sum 11,175")
+        score_pin = page.get_by_role("button", name="Pin Score to the left")
+        date_pin = page.get_by_role("button", name="Pin Created At to the left")
+        await date_pin.click()
+        await expect(first_field).to_have_text("Created At")
+        await score_pin.click()
+        await expect(score_pin).to_have_attribute("aria-pressed", "true")
+        await expect(first_field).to_have_text("Score")
         assert await page.locator("#grid-scroll").evaluate(
             """grid => {
+                const x = (selector) => grid.querySelector(selector).getBoundingClientRect().x;
+                const header = '.grid-head [data-column="score"]';
+                const scoreBefore = x(header);
+                const title = '.grid-head [data-column="title"]';
+                const titleBefore = x(title);
                 grid.scrollLeft = 35;
-                const header = grid.querySelector('.grid-head [data-column="score"]');
-                const summary = grid.querySelector('.grid-footer [data-column="score"]');
-                return grid.scrollLeft > 0 && header.getBoundingClientRect().x ===
-                    summary.getBoundingClientRect().x;
+                return x(title) < titleBefore && x(header) === scoreBefore &&
+                    x('.grid-footer [data-column="score"]') === scoreBefore &&
+                    x('[data-grid-row] [data-column="score"]') === scoreBefore;
             }"""
         )
+        date_header = page.get_by_role("columnheader", name="Created At")
+        original_offset = await date_header.evaluate("cell => getComputedStyle(cell).left")
+        await page.get_by_role("checkbox", name="Score").uncheck()
+        assert await date_header.evaluate("cell => getComputedStyle(cell).left") != original_offset
+        await expect(score_pin).to_have_attribute("aria-pressed", "true")
+        await page.get_by_role("checkbox", name="Score").check()
+        await expect(date_header).to_have_css("left", original_offset)
+        await date_pin.press("Space")
+        await expect(date_pin).to_have_attribute("aria-pressed", "false")
+        await expect(date_header).to_have_css("position", "static")
         await page.locator("#grid-scroll").evaluate("(grid) => grid.scrollLeft = 0")
         await field_search.press("Escape")
 
@@ -229,6 +252,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await nested.get_by_role("spinbutton", name="Value").nth(1).fill("123")
         await expect(nested.locator("[data-filter-join]").last).to_have_text("or")
         await expect(page.get_by_role("row")).to_have_count(4)
+        await expect(first_field).to_have_css("position", "sticky")
         join = page.get_by_role("combobox", name="Join conditions")
         await join.select_option("OR")
         await expect(page.get_by_role("row")).to_have_count(101)
@@ -308,12 +332,17 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await page.go_back()
         await expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
         assert await page.evaluate("window.documentSentinel") == sentinel
+        await page.goto(f"{url}/fixture-app/article")
+        await expect(first_field).to_have_text("Score")
+        await expect(first_field).to_have_css("position", "sticky")
 
         vi = await browser.new_page(locale="vi", storage_state=await page.context.storage_state())
         await vi.goto(f"{url}/fixture-app/article")
         await expect(vi.locator("html")).to_have_attribute("lang", "vi")
         await expect(vi.get_by_role("link", name="Bản ghi mới")).to_be_visible()
         await expect(vi.locator('[data-column="score"].grid-metric')).to_have_text("Tổng 11.175")
+        await vi.locator("[data-menu=fields] summary").click()
+        await expect(vi.get_by_role("button", name="Ghim Score sang trái")).to_be_visible()
         await vi.locator("[data-menu=group] summary").click()
         await vi.get_by_role("button", name="Thêm trường phân nhóm").click()
         await vi.get_by_role("button", name="Score", exact=True).click()

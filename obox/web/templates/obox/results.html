@@ -24,7 +24,7 @@
     <div role="table" class="data-grid">
       <div role="row" class="grid-head grid-row">
         <div role="columnheader" class="grid-index" aria-label="{{ _('Row number') }}">#</div>
-        {% for column in columns %}<div role="columnheader" data-column="{{ column.name }}" class="pin-{{ column.pin }}">{{ _(column.label) }}</div>{% endfor %}
+        {% for column in columns %}<div role="columnheader" data-column="{{ column.name }}"{% if column.pin %} class="pin-left"{% endif %}>{{ _(column.label) }}</div>{% endfor %}
         {% if actions.read or actions.get("update") or actions.delete %}<div role="columnheader">{{ _('Record') }}</div>{% endif %}
       </div>
       {% if previous_query %}
@@ -47,7 +47,7 @@
       {% set count_label = ngettext('{count} record', '{count} records', record_count) %}
       <div class="grid-index grid-count" data-record-count title="{{ count_label }}">{{ count_label }}</div>
       {% for column in columns %}
-        <div data-column="{{ column.name }}" class="grid-metric pin-{{ column.pin }}">
+        <div data-column="{{ column.name }}" class="grid-metric{% if column.pin %} pin-left{% endif %}">
           {% for metric, metrics in totals.items() if column.name in metrics %}
             <span>{{ _(metric_labels[metric]) }} <strong>{{ localize(metrics[column.name]) if metrics[column.name] is not none else '—' }}</strong></span>
           {% endfor %}

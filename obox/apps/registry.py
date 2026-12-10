@@ -413,7 +413,7 @@ class Registry:
                     if last in metadata.hidden or last not in queryable:
                         raise ValueError(f"{resource.key}: unknown {op} field {configured_field!r}")
             for grid_name, grid in page.grids.items():
-                fields = set(map(field_name, [*grid.fields, *grid.pin_left, *grid.pin_right]))
+                fields = set(map(field_name, [*grid.fields, *grid.pin_left]))
                 if fields - available - page.slots[grid_name].keys() or fields & resource.hidden:
                     raise ValueError(f"{resource.key}: invalid grid fields {sorted(fields)}")
                 if {field_name(item).removeprefix("-") for item in grid.sort} - resource.allowed[

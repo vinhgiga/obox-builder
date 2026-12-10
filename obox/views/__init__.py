@@ -107,7 +107,6 @@ class GridView[T: Base]:
     name: ClassVar[str] = ""
     fields: ClassVar[Sequence[FieldName]] = []
     pin_left: ClassVar[Sequence[FieldName]] = []
-    pin_right: ClassVar[Sequence[FieldName]] = []
     sort: ClassVar[Sequence[FieldName]] = []
     group: ClassVar[Sequence[FieldName]] = []
     summaries: ClassVar[dict[str, str]] = {}

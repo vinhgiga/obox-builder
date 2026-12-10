@@ -158,8 +158,8 @@ export class GridFind {
       return;
     }
 
-    const columns = [...this.grid.querySelectorAll("[data-column-toggle]:checked")]
-      .map((field) => field.dataset.columnToggle);
+    const columns = [...this.grid.querySelectorAll(".grid-head > [data-column]:not([hidden])")]
+      .map((cell) => cell.dataset.column);
     const signature = JSON.stringify([needle, columns]);
     if (this.signature !== signature) {
       this.signature = signature;

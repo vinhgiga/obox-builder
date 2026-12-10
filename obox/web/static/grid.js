@@ -58,30 +58,32 @@ function syncColumns(grid) {
   const fields = [...grid.querySelectorAll("[data-column-toggle]")];
   const order = fields.map((field) => field.dataset.columnToggle);
   const hidden = new Set(fields.filter((field) => !field.checked).map((field) => field.dataset.columnToggle));
+  const pinned = new Set([...grid.querySelectorAll('[data-column-pin][aria-pressed="true"]')]
+    .map((button) => button.dataset.columnPin));
+  const displayOrder = [...pinned, ...order.filter((name) => !pinned.has(name))];
   const view = grid.querySelector("[data-view]");
   const grouped = new Set(view ? JSON.parse(JSON.parse(view.dataset.view).q).by ?? [] : []);
   for (const row of grid.querySelectorAll(".grid-row")) {
     const cells = new Map([...row.children].map((cell) => [cell.dataset.column, cell]));
     let next = row.querySelector(":scope > .grid-index")?.nextElementSibling ?? row.firstElementChild;
-    for (const name of order) {
+    let pinIndex = 0;
+    for (const name of displayOrder) {
       const cell = cells.get(name);
       if (!cell) continue;
       cell.hidden = hidden.has(name);
       cell.classList.toggle("grid-grouped-column", grouped.has(name));
+      const pin = cell.classList.toggle("pin-left", pinned.has(name));
+      if (pin && !cell.hidden) cell.style.setProperty("--pin-index", pinIndex++);
+      else cell.style.removeProperty("--pin-index");
       if (cell !== next) row.insertBefore(cell, next);
       next = cell.nextElementSibling;
-    }
-    for (const side of ["left", "right"]) {
-      const pinned = [...row.querySelectorAll(".pin-" + side + ":not([hidden])")];
-      if (side === "right") pinned.reverse();
-      pinned.forEach((cell, index) => cell.style.setProperty("--pin-index", index));
     }
   }
   const menu = grid.querySelector("[data-menu=fields]");
   markMenu(menu, hidden.size);
   menu.querySelector("[data-fields-action=hide]").disabled = hidden.size === fields.length;
   menu.querySelector("[data-fields-action=show]").disabled = !hidden.size;
-  return { order, hidden: [...hidden] };
+  return { order, hidden: [...hidden], pinned: [...pinned] };
 }
 
 function columnPreference(grid, preference) {
@@ -261,11 +263,16 @@ function configure(grid) {
   grid.setAttribute("data-grid-ready", "");
   messages.set(grid, JSON.parse(grid.dataset.messages ?? "{}"));
   const form = grid.querySelector("[data-grid-form]");
-  const { hidden = [], order = [] } = columnPreference(grid);
+  const { hidden = [], order = [], pinned } = columnPreference(grid);
   const list = form.querySelector(".grid-field-list");
   const fields = new Map([...list.querySelectorAll("[data-column-toggle]")]
     .map((field) => [field.dataset.columnToggle, field]));
   for (const control of fields.values()) control.checked = !hidden.includes(control.dataset.columnToggle);
+  if (pinned) {
+    for (const button of list.querySelectorAll("[data-column-pin]")) {
+      button.setAttribute("aria-pressed", String(pinned.includes(button.dataset.columnPin)));
+    }
+  }
   for (const name of new Set([...order, ...fields.keys()])) {
     const item = fields.get(name)?.closest(".grid-field");
     if (item) list.append(item);
@@ -526,6 +533,9 @@ document.addEventListener("click", (event) => {
     item.remove();
     refresh(grid);
     panel.querySelector("[data-add]:not([hidden]), [data-order-add]:not([hidden])")?.focus();
+  } else if (button.hasAttribute("data-column-pin")) {
+    button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+    updateColumns(grid);
   } else if (button.dataset.fieldsAction) {
     for (const control of grid.querySelectorAll("[data-column-toggle]")) {
       control.checked = button.dataset.fieldsAction === "show";
