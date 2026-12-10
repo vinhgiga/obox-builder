@@ -33,7 +33,16 @@ msgstr ""
 msgid "A → Z"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:13
+#: obox/contrib/auth/templates/obox/profile.html:5
+msgid "Account"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/users.html:8
+msgid "Actions"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/user.html:5
+#: obox/contrib/auth/templates/obox/users.html:14
 msgid "Active"
 msgstr ""
 
@@ -66,8 +75,9 @@ msgstr ""
 msgid "Add subgroup"
 msgstr ""
 
-#: obox/contrib/auth/web.py:198 obox/web/render.py:214
-#: obox/web/templates/obox/index.html:3 obox/web/templates/obox/page.html:19
+#: obox/web/render.py:214
+#: obox/web/templates/obox/index.html:3
+#: obox/web/templates/obox/page.html:19
 msgid "Administration"
 msgstr ""
 
@@ -136,6 +146,10 @@ msgstr ""
 msgid "Back to records"
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/user.html:22
+msgid "Back to users"
+msgstr ""
+
 #: obox/web/grid.py:46
 msgid "Before"
 msgstr ""
@@ -144,12 +158,17 @@ msgstr ""
 msgid "Body exceeds 100 KB"
 msgstr ""
 
-#: obox/contrib/auth/__init__.py:77
+#: obox/contrib/auth/__init__.py:88
 msgid "CSRF token missing or invalid"
 msgstr ""
 
 #: obox/web/templates/obox/record.html:33
 msgid "Cancel"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/profile.html:10
+#: obox/contrib/auth/web.py:183
+msgid "Change password"
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:163
@@ -197,6 +216,10 @@ msgstr ""
 msgid "Comments"
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/reset_password.html:10
+msgid "Confirm password"
+msgstr ""
+
 #: obox/web/templates/obox/grid.html:118
 msgid "Contains"
 msgstr ""
@@ -235,11 +258,12 @@ msgstr ""
 msgid "Count_countSum"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:37
+#: obox/contrib/auth/templates/obox/admin.html:5
+#: obox/contrib/auth/templates/obox/user.html:14
 msgid "Create role"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:9
+#: obox/contrib/auth/templates/obox/users.html:39
 msgid "Create user"
 msgstr ""
 
@@ -248,13 +272,21 @@ msgstr ""
 msgid "Create {resource}"
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/reset_password.html:7
+msgid "Current password"
+msgstr ""
+
+#: obox/contrib/auth/web.py:168
+msgid "Current password is incorrect"
+msgstr ""
+
 #: obox/contrib/comments/templates/obox_comments/thread.html:95
 #: obox/web/templates/obox/record.html:18
 #: obox/web/templates/obox/record.html:23 obox/web/templates/obox/rows.html:15
 msgid "Delete"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:48
+#: obox/contrib/auth/templates/obox/admin.html:16
 msgid "Delete role"
 msgstr ""
 
@@ -280,11 +312,12 @@ msgstr ""
 msgid "Descending"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:21
+#: obox/contrib/auth/templates/obox/user.html:20
 msgid "Disable user"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:13
+#: obox/contrib/auth/templates/obox/user.html:5
+#: obox/contrib/auth/templates/obox/users.html:14
 msgid "Disabled"
 msgstr ""
 
@@ -321,7 +354,7 @@ msgstr ""
 msgid "Empty"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:21
+#: obox/contrib/auth/templates/obox/user.html:20
 msgid "Enable user"
 msgstr ""
 
@@ -333,15 +366,15 @@ msgstr ""
 msgid "Enter a comment or attach a file"
 msgstr ""
 
-#: obox/contrib/auth/web.py:160
+#: obox/contrib/auth/__init__.py:76
 msgid "Enter a password of 8-1024 characters"
 msgstr ""
 
-#: obox/contrib/auth/web.py:170
+#: obox/contrib/auth/web.py:242
 msgid "Enter a role name of 1-150 characters"
 msgstr ""
 
-#: obox/contrib/auth/__init__.py:105
+#: obox/contrib/auth/__init__.py:121
 msgid "Enter a username and a password of 8-1024 characters"
 msgstr ""
 
@@ -357,7 +390,7 @@ msgstr ""
 msgid "Expected a list of file IDs"
 msgstr ""
 
-#: obox/contrib/auth/web.py:79
+#: obox/contrib/auth/web.py:83
 msgid "Expected an object"
 msgstr ""
 
@@ -505,8 +538,9 @@ msgstr ""
 msgid "Invalid or duplicate relation ID"
 msgstr ""
 
-#: obox/contrib/auth/__init__.py:82 obox/contrib/auth/__init__.py:86
-#: obox/contrib/auth/__init__.py:89
+#: obox/contrib/auth/__init__.py:102
+#: obox/contrib/auth/__init__.py:105
+#: obox/contrib/auth/__init__.py:93
 msgid "Invalid username or password"
 msgstr ""
 
@@ -583,6 +617,10 @@ msgstr ""
 msgid "Malformed JSON body"
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/users.html:19
+msgid "Manage"
+msgstr ""
+
 #: obox/contrib/comments/templates/obox_comments/inbox.html:7
 msgid "Mark all read"
 msgstr ""
@@ -635,7 +673,7 @@ msgstr ""
 msgid "Move up"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:25
+#: obox/contrib/auth/templates/obox/reset_password.html:9
 msgid "New password"
 msgstr ""
 
@@ -708,6 +746,10 @@ msgstr ""
 msgid "No resources available."
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/users.html:26
+msgid "No users found"
+msgstr ""
+
 #: obox/web/templates/obox/grid.html:196
 msgid "No views found"
 msgstr ""
@@ -756,12 +798,16 @@ msgstr ""
 msgid "Panel not found."
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:8
 #: obox/contrib/auth/templates/obox/login.html:6
+#: obox/contrib/auth/templates/obox/users.html:37
 msgid "Password"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:45
+#: obox/contrib/auth/web.py:162
+msgid "Passwords do not match"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:2
 msgid "Permissions"
 msgstr ""
 
@@ -787,6 +833,10 @@ msgstr ""
 
 #: obox/web/templates/obox/results.html:32 obox/web/templates/obox/rows.html:3
 msgid "Previous records"
+msgstr ""
+
+#: obox/contrib/auth/web.py:142 obox/web/templates/obox/page.html:19
+msgid "Profile"
 msgstr ""
 
 #: obox/query/state.py:33
@@ -898,7 +948,9 @@ msgstr ""
 msgid "Request failed"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:26
+#: obox/contrib/auth/templates/obox/user.html:21
+#: obox/contrib/auth/templates/obox/users.html:20
+#: obox/contrib/auth/web.py:181
 msgid "Reset password"
 msgstr ""
 
@@ -920,13 +972,15 @@ msgstr ""
 msgid "Revision history"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:36
-#: obox/contrib/auth/templates/obox/admin.html:44
+#: obox/contrib/auth/templates/obox/admin.html:12
+#: obox/contrib/auth/templates/obox/admin.html:4
 msgid "Role name"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:17
-#: obox/contrib/auth/templates/obox/admin.html:33
+#: obox/contrib/auth/templates/obox/profile.html:6
+#: obox/contrib/auth/templates/obox/user.html:7
+#: obox/contrib/auth/templates/obox/users.html:7
+#: obox/contrib/auth/web.py:296
 #: obox/web/templates/obox/index.html:6
 msgid "Roles"
 msgstr ""
@@ -948,11 +1002,15 @@ msgstr ""
 msgid "Save and continue editing"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:48
+#: obox/contrib/auth/templates/obox/reset_password.html:13
+msgid "Save password"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:16
 msgid "Save role"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:20
+#: obox/contrib/auth/templates/obox/user.html:19
 msgid "Save roles"
 msgstr ""
 
@@ -971,6 +1029,10 @@ msgstr ""
 
 #: obox/web/forms.py:237
 msgid "Select a valid option"
+msgstr ""
+
+#: obox/contrib/auth/templates/obox/admin.html:3
+msgid "Select permissions"
 msgstr ""
 
 #: obox/contrib/files/web.py:228
@@ -997,8 +1059,10 @@ msgstr ""
 msgid "Show records when these conditions match"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/login.html:9 obox/contrib/auth/web.py:67
-#: obox/contrib/auth/web.py:107 obox/web/templates/obox/page.html:27
+#: obox/contrib/auth/templates/obox/login.html:9
+#: obox/contrib/auth/web.py:111
+#: obox/contrib/auth/web.py:71
+#: obox/web/templates/obox/page.html:27
 msgid "Sign in"
 msgstr ""
 
@@ -1034,6 +1098,11 @@ msgstr ""
 msgid "Starts with"
 msgstr ""
 
+#: obox/contrib/auth/templates/obox/user.html:5
+#: obox/contrib/auth/templates/obox/users.html:6
+msgid "Status"
+msgstr ""
+
 #: obox/web/grid.py:64 obox/web/templates/obox/grid.html:169
 msgid "Sum"
 msgstr ""
@@ -1046,7 +1115,8 @@ msgstr ""
 msgid "Summarize a field"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:13
+#: obox/contrib/auth/templates/obox/profile.html:5
+#: obox/contrib/auth/templates/obox/users.html:14
 msgid "Superuser"
 msgstr ""
 
@@ -1089,11 +1159,11 @@ msgstr ""
 msgid "Try again"
 msgstr ""
 
-#: obox/contrib/auth/web.py:188
+#: obox/contrib/auth/web.py:260
 msgid "Unknown administration action"
 msgstr ""
 
-#: obox/contrib/auth/web.py:174
+#: obox/contrib/auth/web.py:246
 msgid "Unknown permission"
 msgstr ""
 
@@ -1122,7 +1192,7 @@ msgstr ""
 msgid "Use application/offset+octet-stream"
 msgstr ""
 
-#: obox/contrib/auth/web.py:134
+#: obox/contrib/auth/web.py:129
 msgid "Use the CLI to manage superusers"
 msgstr ""
 
@@ -1130,16 +1200,20 @@ msgstr ""
 msgid "Use unique file IDs"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:7
 #: obox/contrib/auth/templates/obox/login.html:5
+#: obox/contrib/auth/templates/obox/profile.html:4
+#: obox/contrib/auth/templates/obox/reset_password.html:5
+#: obox/contrib/auth/templates/obox/users.html:36
+#: obox/contrib/auth/templates/obox/users.html:5
 msgid "Username"
 msgstr ""
 
-#: obox/contrib/auth/web.py:100
+#: obox/contrib/auth/web.py:104
 msgid "Username and password are required"
 msgstr ""
 
-#: obox/contrib/auth/templates/obox/admin.html:3
+#: obox/contrib/auth/templates/obox/users.html:3
+#: obox/contrib/auth/web.py:289
 #: obox/web/templates/obox/index.html:5
 msgid "Users"
 msgstr ""

@@ -70,7 +70,7 @@ class OboxPicker extends HTMLElement {
     this.clear.hidden = selected.length === 0;
     this.pills.replaceChildren();
     for (const choice of selected) {
-      const label = choice.closest("label").textContent.trim();
+      const label = choice.dataset.pickerLabel || choice.closest("label").textContent.trim();
       const pill = document.createElement("button");
       pill.type = "button";
       pill.className = "obox-picker-pill";

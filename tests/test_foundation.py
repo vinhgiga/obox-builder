@@ -11,11 +11,13 @@ API = "/v0/fixture-app"
 HTML = "/fixture-app"
 
 
-async def login(client: httpx.AsyncClient, username: str = "admin") -> dict[str, str]:
+async def login(
+    client: httpx.AsyncClient, username: str = "admin", *, password: str = PASSWORD
+) -> dict[str, str]:
     csrf = (await client.get("/v0/auth/csrf")).json()["csrfToken"]
     response = await client.post(
         "/v0/auth/login",
-        json={"username": username, "password": PASSWORD},
+        json={"username": username, "password": password},
         headers={"X-CSRF-Token": csrf},
     )
     assert response.status_code == 204, response.text
@@ -213,7 +215,11 @@ async def test_admin_role_revocation(framework_app):
         assert (await reader.get(f"{API}/article")).status_code == 403
         assert (await reader.get("/user")).status_code == 403
         assert (await reader.get("/role")).status_code == 403
-        assert 'value="user-create"' in (await admin.get("/user")).text
+        grid = await admin.get("/user")
+        assert "<table " in grid.text
+        assert 'value="user-create"' in grid.text
+        assert 'href="/user/2"' in grid.text
+        assert 'href="/user/2/reset-password"' in grid.text
         assert 'value="role-create"' in (await admin.get("/role")).text
         csrf = admin_headers["X-CSRF-Token"]
         rejected = await admin.post(
@@ -237,11 +243,17 @@ async def test_admin_role_revocation(framework_app):
         )
         assert created.status_code == 303, created.text
         assert created.headers["Location"] == "/role"
+        roles = (await admin.get("/role")).text
+        assert 'value="fixture_app.article.list" checked' in roles
+        assert 'value="admin.auth.superuser"' not in roles
         membership = {"_csrf": csrf, "action": "user-role", "user": "2", "roles": "1"}
         assert (await admin.post("/role", data=membership)).status_code == 422
         assigned = await admin.post("/user", data=membership)
         assert assigned.status_code == 303, assigned.text
         assert assigned.headers["Location"] == "/user"
+        assert "<td>Readers</td>" in (await admin.get("/user")).text
+        assert 'name="roles" value="1" checked' in (await admin.get("/user/2")).text
+        assert '<dd class="mb-0">Readers</dd>' in (await reader.get("/profile")).text
         assert (await reader.get(f"{API}/article")).status_code == 200
         revoked = await admin.post(
             "/role",
@@ -249,6 +261,57 @@ async def test_admin_role_revocation(framework_app):
         )
         assert revoked.status_code == 303
         assert (await reader.get(f"{API}/article")).status_code == 403
+
+
+async def test_password_pages(framework_app):
+    transport = httpx.ASGITransport(app=framework_app)
+    async with (
+        httpx.AsyncClient(transport=transport, base_url="http://test") as admin,
+        httpx.AsyncClient(transport=transport, base_url="http://test") as reader,
+        httpx.AsyncClient(transport=transport, base_url="http://test") as other_session,
+    ):
+        for path in ("/profile", "/reset-password", "/user/2/reset-password"):
+            anonymous = await reader.get(path)
+            assert anonymous.headers["Location"] == "/obox/auth/login"
+        admin_token = (await login(admin))["X-CSRF-Token"]
+        await login(reader, "reader")
+        assert (await reader.get("/user/2/reset-password")).status_code == 403
+        assert (await admin.get("/user/1/reset-password")).status_code == 403
+        assert (await admin.get("/user/2147483648/reset-password")).status_code == 404
+        assert 'name="current_password"' in (await reader.get("/reset-password")).text
+        assert 'name="current_password"' not in (await admin.get("/user/2/reset-password")).text
+
+        temporary = "temporary-password"
+        form = {"password": temporary, "confirm_password": temporary}
+        assert (await admin.post("/user/2/reset-password", data=form)).status_code == 403
+        reset = await admin.post("/user/2/reset-password", data={**form, "_csrf": admin_token})
+        assert reset.headers["Location"] == "/user/2"
+        assert (await reader.get("/profile")).status_code == 303
+        assert (await admin.get("/profile")).status_code == 200
+
+        csrf = (await login(reader, "reader", password=temporary))["X-CSRF-Token"]
+        await login(other_session, "reader", password=temporary)
+        new_password = "replacement-password"  # noqa: S105
+        password_form = {"_csrf": csrf, "password": new_password, "confirm_password": new_password}
+        rejected = await reader.post(
+            "/reset-password", data={**password_form, "current_password": PASSWORD}
+        )
+        assert rejected.status_code == 422
+        assert "Current password is incorrect" in rejected.text
+        mismatch = await reader.post(
+            "/reset-password",
+            data={**password_form, "current_password": temporary, "confirm_password": PASSWORD},
+        )
+        assert mismatch.status_code == 422
+        assert "Passwords do not match" in mismatch.text
+        saved = await reader.post(
+            "/reset-password", data={**password_form, "current_password": temporary}
+        )
+        assert saved.headers["Location"] == "/profile"
+        assert (await reader.get("/profile")).status_code == 200
+        assert (await reader.get("/v0/auth/csrf")).json()["csrfToken"] != csrf
+        assert (await other_session.get("/profile")).status_code == 303
+        await login(other_session, "reader", password=new_password)
 
 
 async def test_fixture_tables_are_isolated(framework):

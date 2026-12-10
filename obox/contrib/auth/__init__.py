@@ -67,6 +67,17 @@ async def revoke_session(session: AsyncSession, token: str | None) -> None:
         )
 
 
+async def revoke_user_sessions(session: AsyncSession, user_id: int) -> None:
+    await session.execute(delete(LoginSession).where(LoginSession.user_id == user_id))
+
+
+async def set_password(session: AsyncSession, user: User, password: str) -> None:
+    if not 8 <= len(password) <= 1024:
+        raise RequestError(422, "INVALID_INPUT", "Enter a password of 8-1024 characters")
+    user.password_hash = await invoke(passwords.hash, password)
+    await revoke_user_sessions(session, user.id)
+
+
 def csrf_check(expected: str, supplied: str) -> None:
     if (
         not expected
@@ -80,7 +91,12 @@ def csrf_check(expected: str, supplied: str) -> None:
 async def authenticate(session: AsyncSession, username: str, password: str) -> User:
     if len(username) > 150 or len(password) > 1024:
         raise RequestError(401, "UNAUTHORIZED", "Invalid username or password")
-    user = await session.scalar(select(User).where(User.username == username))
+    user = await session.scalar(
+        select(User)
+        .where(User.username == username)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if user is None:
         await invoke(passwords.verify, password, _dummy_hash())
         raise RequestError(401, "UNAUTHORIZED", "Invalid username or password")

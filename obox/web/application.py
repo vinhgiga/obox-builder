@@ -16,7 +16,13 @@ from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.conf import Settings, settings
 from obox.contrib.auth import csrf_check
 from obox.contrib.auth.apps import ADMIN_PATHS
-from obox.contrib.auth.web import administration, auth_route, authenticate_request, new_session
+from obox.contrib.auth.web import (
+    account_route,
+    administration,
+    auth_route,
+    authenticate_request,
+    new_session,
+)
 from obox.contrib.comments.inbox import run_inbox
 from obox.contrib.comments.service import remove_discussions
 from obox.contrib.comments.web import FRAGMENT, comments_route, run_comments
@@ -143,6 +149,11 @@ class Obox:
                 )
                 if self.engine.dialect.name == "sqlite" and (
                     writes_attachments
+                    or (
+                        route.page is None
+                        and route.method == "POST"
+                        and route.action in {"login", "reset_password", "admin_user"}
+                    )
                     or records_history(self.registry, route)
                     or (
                         self.registry.comments_enabled
@@ -266,6 +277,8 @@ class Obox:
                 return await standalone_form_route(route, ctx, self.renderer)
             if route.action in {"login", "logout", "csrf"}:
                 return await auth_route(ctx, self.renderer, route.action, route.surface)
+            if route.action in {"profile", "reset_password"}:
+                return await account_route(route, ctx, self.renderer)
             if route.action in ADMIN_PATHS:
                 return await administration(route, ctx, self.renderer)
             if route.app is not None:

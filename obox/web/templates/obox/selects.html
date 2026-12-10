@@ -24,9 +24,9 @@
   </obox-picker>
 {% endmacro %}
 
-{% macro _choice(name, value, label, selected) %}
+{% macro _choice(name, value, label, selected, selected_label="") %}
   <label class="obox-picker-option" data-picker-option>
-    <input type="checkbox" name="{{ name }}" value="{{ value }}" {% if value in selected %}checked{% endif %}>
+    <input type="checkbox" name="{{ name }}" value="{{ value }}" {% if value in selected %}checked{% endif %}{% if selected_label %} data-picker-label="{{ selected_label }}"{% endif %}>
     <span>{{ label }}</span>
   </label>
 {% endmacro %}
@@ -55,7 +55,7 @@
           </div>
           {{ _tree(name, node.children, selected) }}
         {% else %}
-          {{ _choice(name, node.value, node.label, selected) }}
+          {{ _choice(name, node.value, node.label, selected, node.selected_label) }}
         {% endif %}
       </li>
     {% endfor %}

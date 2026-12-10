@@ -1,0 +1,12 @@
+<div class="card record-form">
+  <div class="card-body">
+    <dl class="mb-0 d-grid gap-2">
+      <div><dt>{{ _('Username') }}</dt><dd class="mb-0">{{ ctx.user.username }}</dd></div>
+      {% if ctx.user.is_superuser %}<div><dt>{{ _('Account') }}</dt><dd class="mb-0">{{ _('Superuser') }}</dd></div>{% endif %}
+      <div><dt>{{ _('Roles') }}</dt><dd class="mb-0">{{ roles|join(', ') or '—' }}</dd></div>
+    </dl>
+  </div>
+  <div class="card-footer">
+    <a class="btn btn-outline-secondary" href="{{ ctx.url('/reset-password') }}">{{ _('Change password') }}</a>
+  </div>
+</div>

@@ -215,3 +215,48 @@ async def test_selection_widgets_after_navigation_and_validation(framework_app):
         await page.get_by_role("checkbox", name="Support").check()
         await expect(page.get_by_role("button", name="Remove Support")).to_be_visible()
         await browser.close()
+
+
+@pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER=1")
+async def test_role_permission_tree(framework_app):
+    from playwright.async_api import async_playwright, expect
+
+    async with serve(framework_app) as url, async_playwright() as playwright:
+        browser = await playwright.chromium.launch(channel=os.getenv("OBOX_CHROMIUM_CHANNEL"))
+        page = await browser.new_page()
+        await page.goto(url + "/obox/auth/login")
+        await page.get_by_label("Username").fill("admin")
+        await page.get_by_label("Password").fill(PASSWORD)
+        await page.get_by_role("button", name="Sign in", exact=True).click()
+        await page.get_by_role("link", name="Roles", exact=True).click()
+
+        create = page.locator("#roles > form")
+        await create.get_by_label("Role name").fill("Article readers")
+        await create.get_by_text("Select permissions", exact=True).click()
+        app = create.get_by_role("checkbox", name="fixture_app", exact=True)
+        resource = create.get_by_role("checkbox", name="article", exact=True)
+        leaf = create.locator('input[value="fixture_app.article.list"]')
+        await app.check()
+        await expect(resource).to_be_checked()
+        await expect(leaf).to_be_checked()
+        await resource.uncheck()
+        await expect(app).to_have_js_property("indeterminate", True)
+        await app.check()
+        await app.uncheck()
+        await expect(leaf).not_to_be_checked()
+        await leaf.check()
+        await expect(resource).to_have_js_property("indeterminate", True)
+        await leaf.press("Escape")
+        await create.get_by_role("button", name="Create role").click()
+
+        await page.get_by_text("Article readers", exact=True).click()
+        edit = page.locator("#roles details.admin-record")
+        await expect(
+            edit.get_by_role("button", name="Remove fixture_app.article.list")
+        ).to_be_visible()
+        await edit.get_by_role("button", name="Clear all selections for Permissions").click()
+        await edit.get_by_label("Role name").fill("Empty role")
+        await edit.get_by_role("button", name="Save role").click()
+        await page.get_by_text("Empty role", exact=True).click()
+        await expect(edit.locator('input[name="permissions"]:checked')).to_have_count(0)
+        await browser.close()

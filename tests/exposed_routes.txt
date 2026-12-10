@@ -25,10 +25,16 @@ GET    /polls/question/{item_id}/edit html update polls.question.update
 POST   /polls/question/{item_id}/edit html update polls.question.update
 GET    /polls/question/{item_id}/history html history polls.question.history
 POST   /polls/question:query html list polls.question.list
+GET    /profile html profile authenticated
+GET    /reset-password html reset_password authenticated
+POST   /reset-password html reset_password authenticated
 GET    /role html admin_role admin.auth.superuser
 POST   /role html admin_role admin.auth.superuser
 GET    /user html admin_user admin.auth.superuser
 POST   /user html admin_user admin.auth.superuser
+GET    /user/{user_id} html admin_user admin.auth.superuser
+GET    /user/{user_id}/reset-password html reset_password admin.auth.superuser
+POST   /user/{user_id}/reset-password html reset_password admin.auth.superuser
 GET    /v0/auth/csrf api csrf public
 POST   /v0/auth/login api login public
 POST   /v0/auth/logout api logout public

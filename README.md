@@ -52,6 +52,10 @@ regular users and grant them permissions through roles. A reader viewing the
 Question grid needs `polls.question.list` and `polls.choice.list` because the
 grid displays the associated choices.
 
+The account menu opens your profile at `/profile`. You can change your
+password there using your current password. Superusers can reset a regular
+user's password from the user grid.
+
 New and Edit Question let you add, edit, and remove choices in the same save.
 Each inline row has a choice text field and a vote count that starts at zero. A Question's
 delete form lists the choices it will remove. The inline editor checks the

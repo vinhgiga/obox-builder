@@ -130,7 +130,7 @@ def routes(ctx: typer.Context, output: Annotated[str, typer.Option("--format")] 
             typer.echo(json.dumps(rows, indent=2))
         elif output == "text":
             for row in rows:
-                flag = "public" if row["public"] else row["permission"]
+                flag = "public" if row["public"] else row["permission"] or "authenticated"
                 typer.echo(
                     f"{row['method']:6} {row['path']} {row['surface']} {row['action']} {flag}"
                 )

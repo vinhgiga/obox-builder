@@ -5,6 +5,9 @@ from obox.contrib.auth.models import AuthBase
 from obox.core.principal import SUPERUSER_PERMISSION
 
 ADMIN_PATHS = {"admin_user": "/user", "admin_role": "/role"}
+PROFILE_PATH = "/profile"
+RESET_PATH = "/reset-password"
+USER_PATH = ADMIN_PATHS["admin_user"] + "/{user_id}"
 
 
 class AuthConfig(AppConfig):
@@ -23,10 +26,24 @@ class AuthConfig(AppConfig):
                 ("POST", "/v0/auth/logout", "api", "logout"),
             )
         ]
+        routes.extend(
+            Route(method, path, "html", action, "", authenticated_only=True)
+            for method, path, action in (
+                ("GET", PROFILE_PATH, "profile"),
+                ("GET", RESET_PATH, "reset_password"),
+                ("POST", RESET_PATH, "reset_password"),
+            )
+        )
         if settings.admin_enabled:
             routes.extend(
                 Route(method, path, "html", action, SUPERUSER_PERMISSION)
                 for action, path in ADMIN_PATHS.items()
+                for method in ("GET", "POST")
+            )
+            routes.append(Route("GET", USER_PATH, "html", "admin_user", SUPERUSER_PERMISSION))
+            reset_path = USER_PATH + RESET_PATH
+            routes.extend(
+                Route(method, reset_path, "html", "reset_password", SUPERUSER_PERMISSION)
                 for method in ("GET", "POST")
             )
         return routes

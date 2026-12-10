@@ -203,6 +203,7 @@ obox-picker { display: block; }
 .obox-picker-control > details[open] > .obox-picker-trigger > i { transform: rotate(180deg); }
 .obox-picker-pills { display: flex; flex-wrap: wrap; gap: .25rem; max-inline-size: 100%; }
 .obox-picker-pills:empty { display: none; }
+#roles .obox-picker-pills { max-block-size: 5rem; overflow-y: auto; }
 .obox-picker-pill {
   display: inline-flex;
   align-items: center;

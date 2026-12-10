@@ -1,38 +1,11 @@
-{% if user_page %}
-  <section id="users" class="card card-body">
-    <form class="form" method="post">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <input type="hidden" name="action" value="user-create">
-      <label>{{ _('Username') }}<input class="form-control" name="name" autocomplete="off" required></label>
-      <label>{{ _('Password') }}<input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-      <button class="btn btn-primary">{{ _('Create user') }}</button>
-    </form>
-    {% for user in users %}
-      <details class="admin-record">
-        <summary>{{ user.username }} · {{ _('Superuser') if user.superuser else _('Active') if user.active else _('Disabled') }}</summary>
-        {% if not user.superuser %}
-          <form class="form" method="post">
-            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user" value="{{ user.id }}">
-            <fieldset><legend>{{ _('Roles') }}</legend>
-              {% for role in roles %}<label><input class="form-check-input me-2" type="checkbox" name="roles" value="{{ role.id }}" {% if (user.id, role.id) in memberships %}checked{% endif %}>{{ role.name }}</label>{% endfor %}
-            </fieldset>
-            <button class="btn btn-outline-secondary" name="action" value="user-role">{{ _('Save roles') }}</button>
-            <button class="btn btn-outline-secondary" name="action" value="user-active">{{ _('Disable user') if user.active else _('Enable user') }}</button>
-          </form>
-          <form class="form" method="post">
-            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user" value="{{ user.id }}">
-            <label>{{ _('New password') }}<input class="form-control" type="password" name="password" minlength="8" autocomplete="new-password" required></label>
-            <button class="btn btn-outline-secondary" name="action" value="user-password">{{ _('Reset password') }}</button>
-          </form>
-        {% endif %}
-      </details>
-    {% endfor %}
-  </section>
-{% else %}
+{% from "obox/selects.html" import tree_select %}
+{% set permission_label = _('Permissions') %}
+{% set permission_placeholder = _('Select permissions') %}
   <section id="roles" class="card card-body">
     <form class="form" method="post">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <label>{{ _('Role name') }}<input class="form-control" name="name" required></label>
+      {{ tree_select({"name": "permissions", "label": permission_label}, permission_tree, permission_placeholder) }}
       <button class="btn btn-primary" name="action" value="role-create">{{ _('Create role') }}</button>
     </form>
     {% for role in roles %}
@@ -41,12 +14,9 @@
         <form class="form" method="post">
           <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="role" value="{{ role.id }}">
           <label>{{ _('Role name') }}<input class="form-control" name="name" value="{{ role.name }}" required></label>
-          <fieldset><legend>{{ _('Permissions') }}</legend>
-            {% for permission in permissions %}<label><input class="form-check-input me-2" type="checkbox" name="permissions" value="{{ permission }}" {% if (role.id, permission) in grants %}checked{% endif %}>{{ permission }}</label>{% endfor %}
-          </fieldset>
+          {{ tree_select({"name": "permissions", "label": permission_label, "value": grants.get(role.id, [])}, permission_tree, permission_placeholder) }}
           <div class="actions"><button class="btn btn-outline-secondary" name="action" value="role-save">{{ _('Save role') }}</button><button class="btn btn-outline-secondary" name="action" value="role-delete">{{ _('Delete role') }}</button></div>
         </form>
       </details>
     {% endfor %}
   </section>
-{% endif %}
