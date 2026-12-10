@@ -1,0 +1,5 @@
+from obox import AppConfig
+
+
+class ScaffoldAppConfig(AppConfig):
+    name = "__app_name__"

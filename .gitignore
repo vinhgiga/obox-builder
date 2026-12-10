@@ -19,6 +19,7 @@ node_modules/
 # Environment
 .env
 .env.*
+!/obox/cli/templates/project/.env.example-template
 
 # OS / editors
 .DS_Store

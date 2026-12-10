@@ -18,11 +18,17 @@ def cli(directory: Path, *args: str, expected: int = 0) -> str:
 
 
 def test_scaffold_copy_and_migrations(tmp_path: Path):
-    root = tmp_path / "demo"
+    root = tmp_path / "Demo_Project"
     startproject(root)
     cli(root, "startapp", "notes")
-    assert 'apps: list[str] = ["obox.contrib.auth"]' in (root / "settings.py").read_text()
-    assert (root / "notes/migrations/versions").is_dir()
+    assert 'name = "demo-project"' in (root / "pyproject.toml").read_text()
+    assert (root / ".env.example").is_file()
+    assert '["obox.contrib.auth"]' in (root / "settings.py").read_text()
+    app_config = (root / "notes/apps.py").read_text()
+    assert 'class NotesConfig(AppConfig):\n    name = "notes"' in app_config
+    assert (root / "notes/migrations/versions/.gitkeep").is_file()
+    assert (root / "notes/templates/notes/.gitkeep").is_file()
+    assert (root / "notes/static/notes/.gitkeep").is_file()
     shutil.copytree(EXAMPLE, root / "polls", ignore=shutil.ignore_patterns("__pycache__"))
     (root / "settings.py").write_text(
         "from obox.conf import Settings as BaseSettings\n"

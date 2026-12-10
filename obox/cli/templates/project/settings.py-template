@@ -1,0 +1,7 @@
+from obox.conf import Settings as OboxSettings
+from pydantic import Field
+
+
+class Settings(OboxSettings):
+    apps: list[str] = Field(default_factory=lambda: ["obox.contrib.auth"])
+    secure_cookies: bool = False  # local development
