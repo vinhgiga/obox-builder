@@ -96,7 +96,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await sign_out.press("Escape")
         await expect(sign_out).to_be_hidden()
         await expect(account).to_be_focused()
-        await expect(tabs.get_by_role("link")).to_have_count(2)
+        await expect(tabs.get_by_role("link")).to_have_text(["Article", "Notice", "Kit"])
         await page.get_by_role("searchbox", name="Find a view").fill("recent")
         await expect(views.get_by_role("link", name="Grid view")).to_be_hidden()
         await views.get_by_role("link", name="Recent Articles").click()

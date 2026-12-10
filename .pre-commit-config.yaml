@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: lint
+        name: Lint Python and check imports
+        entry: just lint
+        language: unsupported
+        pass_filenames: false
+        always_run: true

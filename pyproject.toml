@@ -35,7 +35,14 @@ build-backend = "uv_build"
 module-root = ""
 
 [dependency-groups]
-dev = ["ruff", "pyright", "pytest", "pytest-asyncio", "httpx"]
+dev = [
+    "ruff",
+    "pyright",
+    "pytest",
+    "pytest-asyncio",
+    "httpx",
+    "pre-commit>=4.7.0",
+]
 browser = ["playwright>=1.50,<2"]
 
 [tool.pyright]

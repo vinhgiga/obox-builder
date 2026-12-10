@@ -168,6 +168,9 @@ See the [0.1 scope](docs/release-notes/scope-0.1.md) for the DSL and limits.
 
 ## Development
 
+Run `uv run --locked pre-commit install` once per checkout to run `just lint`
+before each commit.
+
 After changing a `ti-*` class in a built-in template, run `just build-font` to
 regenerate the vendored icon CSS and WOFF2 font. The command uses pnpm and uv
 to fetch the pinned Tabler Icons and FontTools versions.
