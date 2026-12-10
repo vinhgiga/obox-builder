@@ -12,7 +12,7 @@ from sqlalchemy.orm import configure_mappers
 from obox.apps.config import AppConfig
 from obox.conf import Settings
 from obox.core.errors import forbidden
-from obox.core.names import snake_case
+from obox.core.names import snake_case, url_slug
 from obox.core.principal import SUPERUSER_PERMISSION, valid_permission
 from obox.db import Base
 from obox.db.types import field_name, model_argument
@@ -33,7 +33,7 @@ from obox.views import (
 if TYPE_CHECKING:
     from obox.contrib.analytics.registry import DashboardPage
 
-HOME_PATH = "/_obox"
+HOME_PATH = "/obox"
 ANALYTICS_APP = "obox.contrib.analytics"
 AUTH_APP = "obox.contrib.auth"
 HISTORY_APP = "obox.contrib.history"
@@ -72,12 +72,19 @@ class InstalledApp:
         return self.name.rsplit(".", 1)[-1]
 
     @property
+    def slug(self) -> str:
+        return url_slug(self.label)
+
+    @property
     def is_contrib(self) -> bool:
         return self.name.startswith("obox.contrib.")
 
     @property
     def home_path(self) -> str:
-        return f"{HOME_PATH}/apps/{self.label}"
+        return f"{HOME_PATH}/apps/{self.slug}"
+
+    def page_path(self, name: str) -> str:
+        return f"/{self.slug}/{url_slug(name)}"
 
 
 @dataclass(slots=True)
@@ -88,6 +95,10 @@ class ModelPage:
     name: str
     grids: dict[str, type[GridView[Any]]] = field(default_factory=dict[str, type[GridView[Any]]])
     slots: dict[str, dict[str, Slot]] = field(default_factory=dict[str, dict[str, Slot]])
+
+    @property
+    def path(self) -> str:
+        return self.app.page_path(self.name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,8 +252,8 @@ class Registry:
                 self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
             for route in app.config.routes(self.settings):
                 self.add_route(route)
-        self.add_route(Route("GET", "/_obox/assets/{asset:path}", "html", "asset", "", True))
-        self.add_route(Route("GET", "/_obox/static/{app}/{asset:path}", "html", "static", "", True))
+        self.add_route(Route("GET", "/obox/assets/{asset:path}", "html", "asset", "", True))
+        self.add_route(Route("GET", "/obox/static/{app}/{asset:path}", "html", "static", "", True))
 
     def add_route(self, route: Route) -> None:
         shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))
@@ -290,7 +301,7 @@ class Registry:
             raise ValueError(f"{key}: success_url must be an application path")
         if not callable(getattr(form, "handle", None)):
             raise ValueError(f"{key}: standalone form requires a handle method")
-        path, permission = f"/{app.label}/{name}", f"{key}.submit"
+        path, permission = app.page_path(name), f"{key}.submit"
         for method in ("GET", "POST"):
             self.add_route(Route(method, path, "html", "submit", permission, form=form, app=app))
 
@@ -443,7 +454,7 @@ class Registry:
 
     def add_page_routes(self, page: ModelPage) -> None:
         view, resource = page.view, page.resource
-        html = f"/{page.app.label}/{page.name}"
+        html = page.path
         api = f"/v0{html}"
         if set(view.public_apis) - set(view.apis) or set(view.public_views) - set(view.views):
             raise ValueError(f"{resource.key}: public actions must be exposed")
@@ -537,7 +548,7 @@ class Registry:
                     if isinstance(declaration, str)
                     else cast(type[GridView[Any]], declaration).name
                 )
-                path = f"{html}/_grid/{grid}" if grid else html
+                path = f"{html}/grid/{url_slug(grid)}" if grid else html
                 add("GET", path, "html", "list", public, grid=grid)
                 add("POST", f"{path}:query", "html", "list", public, grid=grid)
                 continue
@@ -581,9 +592,9 @@ class Registry:
                 html
                 + {
                     "read": "/{item_id}",
-                    "create": "/_new",
-                    "update": "/{item_id}/_edit",
-                    "delete": "/{item_id}/_delete",
+                    "create": "/new",
+                    "update": "/{item_id}/edit",
+                    "delete": "/{item_id}/delete",
                 }[name]
             )
             add("GET", path, "html", name, public, form=form)
@@ -600,7 +611,7 @@ class Registry:
             spec = getattr(getattr(view, name), "__obox_action__", None)
             if not isinstance(spec, Action):
                 continue
-            slug = spec.path or snake_case(name).replace("_", "-")
+            slug = url_slug(spec.path or snake_case(name))
             if (
                 not SLUG.fullmatch(slug)
                 or not IDENTIFIER.fullmatch(spec.permission)

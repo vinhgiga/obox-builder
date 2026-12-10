@@ -217,7 +217,7 @@ class Obox:
             payload["error"]["message"] = locale.gettext(str(error))
             return JSONResponse(payload, status_code=error.status)
         if error.status == 401 and self.registry.auth_enabled:
-            return navigate(request, f"{router_prefix(request)}/_obox/auth/login")
+            return navigate(request, f"{router_prefix(request)}/obox/auth/login")
         if route.dashboard is not None and route.action == "dashboard_panel" and ctx is not None:
             from obox.contrib.analytics.web import dashboard_error
 
@@ -239,11 +239,11 @@ class Obox:
     def asset(self, route: Route, request: Request) -> FileResponse:
         directory = STATIC
         if route.action == "static":
-            label = request.path_params["app"]
-            app = next((app for app in self.registry.apps if app.label == label), None)
+            slug = request.path_params["app"]
+            app = next((app for app in self.registry.apps if app.slug == slug), None)
             if app is None:
                 raise not_found()
-            directory = (app.path / "static" / label).resolve()
+            directory = (app.path / "static" / app.label).resolve()
         file = (directory / request.path_params["asset"]).resolve()
         if not file.is_relative_to(directory) or not file.is_file():
             raise not_found()

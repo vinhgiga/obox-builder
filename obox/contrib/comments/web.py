@@ -32,8 +32,8 @@ from obox.contrib.comments.service import (
     set_reaction,
     suggestions,
 )
-from obox.contrib.files.fields import ACCESS, UPLOAD_PATH
-from obox.contrib.files.web import PREVIEW
+from obox.contrib.files.fields import ACCESS
+from obox.contrib.files.web import PREVIEW, upload_url
 from obox.core.errors import RequestError, forbidden, not_found
 from obox.core.i18n import gettext_noop
 from obox.web.context import Context
@@ -102,9 +102,8 @@ async def show_thread(
 ) -> Response:
     assert route.page is not None
     assert ctx.user is not None
-    app, resource = route.page.app.label, route.page.name
-    base = ctx.url(f"/{app}/{resource}/{quote(record, safe='')}")
-    files_url = ctx.url(UPLOAD_PATH.format(app=app, resource=resource, field="comments"))
+    base = ctx.url(f"{route.page.path}/{quote(record, safe='')}")
+    files_url = upload_url(ctx, route.page.resource, "comments")
     allowed = renderer.registry.settings.comment_reactions
     can_post = ctx.allows(f"{route.page.resource.key}.comment")
     filters = {"q": query.q, "status": query.status}

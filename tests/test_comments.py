@@ -26,12 +26,12 @@ from tests.test_foundation import PASSWORD, login
 
 ENTRY = uuid4()
 EXCLUSIVE = uuid4()
-API = f"/v0/comments_app/entry/{ENTRY}"
+API = f"/v0/comments-app/entry/{ENTRY}"
 THREAD = f"{API}/comments"
-HTML = f"/comments_app/entry/{ENTRY}"
-FEED = "/v0/_obox/comments"
-INBOX = "/_obox/notifications"
-FILES = "/_obox/files/comments_app/entry/comments"
+HTML = f"/comments-app/entry/{ENTRY}"
+FEED = "/v0/obox/comments"
+INBOX = "/obox/notifications"
+FILES = "/obox/files/comments-app/entry/comments"
 FRAGMENT = {"X-Obox-Comments-Fragment": "true"}
 APPS = [
     "obox.contrib.auth",
@@ -129,7 +129,7 @@ async def test_comments_openapi_and_router_prefix(comments_app):
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as browser:
         spec = (await browser.get("/openapi.json")).json()["paths"]
-        route = spec["/work/v0/comments_app/entry/{item_id}/comments"]
+        route = spec["/work/v0/comments-app/entry/{item_id}/comments"]
         before = next(item for item in route["get"]["parameters"] if item["name"] == "before")
         assert before["schema"]["anyOf"][0]["type"] == "integer"
         assert "201" in route["post"]["responses"]
@@ -271,14 +271,14 @@ async def test_comment_files_hook_and_cleanup(comments_app):
         assert response.json()["attachments"][0]["id"] == key
         assert (await writer.get(f"{FILES}/{key}?preview=1")).content == PNG
         assert (
-            await writer.get(f"/_obox/files/comments_app/api_only/comments/{key}")
+            await writer.get(f"/obox/files/comments-app/api-only/comments/{key}")
         ).status_code == 404
         assert (await admin.get(f"{HTML}?comments")).status_code == 200
         fragment = await admin.get(f"{HTML}/comments", headers=FRAGMENT)
         assert fragment.status_code == 200
         assert "photo.png" in fragment.text
         assert (
-            await admin.delete(f"/v0/comments_app/removal/{ENTRY}", headers=csrf)
+            await admin.delete(f"/v0/comments-app/removal/{ENTRY}", headers=csrf)
         ).status_code == 204
         assert (await writer.get(f"{FILES}/{key}")).status_code == 404
         async with comments_app.sessions() as session:
@@ -297,7 +297,7 @@ async def test_feed_paginates_scoped_uuid_records_and_api_only_notices(comments_
         csrf = await login(admin)
         await login(outsider, "outsider")
         reader_csrf = await login(reader, "reader")
-        exclusive_thread = f"/v0/comments_app/api_only/{EXCLUSIVE}/comments"
+        exclusive_thread = f"/v0/comments-app/api-only/{EXCLUSIVE}/comments"
         posted = await admin.post(
             exclusive_thread, headers=csrf, json={"text": f"API only @[{ids['reader']}]"}
         )
@@ -368,7 +368,7 @@ async def test_concurrent_reaction_and_record_delete(comments_app):
             assert await session.scalar(select(func.count()).select_from(Reaction)) == 1
         post, deleted = await asyncio.gather(
             admin.post(THREAD, headers=csrf, json={"text": "Racing post"}),
-            admin.delete(f"/v0/comments_app/removal/{ENTRY}", headers=csrf),
+            admin.delete(f"/v0/comments-app/removal/{ENTRY}", headers=csrf),
         )
         assert post.status_code in {201, 404}
         assert deleted.status_code == 204
@@ -387,11 +387,11 @@ async def test_browser_comments(comments_app):
             page = await browser.new_page(viewport={"width": 1200, "height": 850})
             issues = []
             page.on("pageerror", lambda error: issues.append(str(error)))
-            await page.goto(f"{http}/_obox/auth/login")
+            await page.goto(f"{http}/obox/auth/login")
             await page.get_by_label("Username").fill("admin")
             await page.get_by_label("Password").fill(PASSWORD)
             await page.get_by_role("button", name="Sign in").click()
-            await page.wait_for_url(f"{http}/_obox")
+            await page.wait_for_url(f"{http}/obox")
             await page.goto(f"{http}{HTML}?comments")
             editor = page.get_by_label("Write a comment")
             await editor.fill("Browsed @rea")
@@ -418,11 +418,11 @@ async def test_browser_comments(comments_app):
             await page.get_by_label("Discussion status").select_option("resolved")
             await page.get_by_role("button", name="Reopen").wait_for()
             reader = await browser.new_page(viewport={"width": 420, "height": 850})
-            await reader.goto(f"{http}/_obox/auth/login")
+            await reader.goto(f"{http}/obox/auth/login")
             await reader.get_by_label("Username").fill("reader")
             await reader.get_by_label("Password").fill(PASSWORD)
             await reader.get_by_role("button", name="Sign in").click()
-            await reader.wait_for_url(f"{http}/_obox")
+            await reader.wait_for_url(f"{http}/obox")
             await reader.locator("[data-unread]").filter(has_text="1").wait_for()
             await reader.locator("[data-comment-bell] summary").click()
             await reader.get_by_text("Browsed @reader").wait_for()

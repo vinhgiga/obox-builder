@@ -144,7 +144,7 @@ class EmailInput(Schema):
 class SendEmailForm(FormView[EmailInput]):
     schema = EmailInput
     template = "fixture_app/send_email.html"
-    success_url = "/_obox/apps/fixture_app"
+    success_url = "/obox/apps/fixture-app"
 
     def get_context(self, ctx: Context) -> dict[str, object]:
         return {

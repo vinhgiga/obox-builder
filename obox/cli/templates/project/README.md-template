@@ -4,5 +4,5 @@ Add each installed app to `Settings.apps` in `settings.py`.
 Use `uv run obox makemigrations --message initial` and `uv run obox migrate`
 to prepare the database. Run `just dev` and open `/`.
 
-Set `admin_enabled = True` to enable role management at `/_obox/admin`.
+Set `admin_enabled = True` to enable role management at `/obox/admin`.
 Run `uv run obox createsuperuser` after migrations. Enable secure cookies in production.

@@ -84,7 +84,7 @@ class SalesConfig(AppConfig):
 
 ## Requests and permissions
 
-`GET /sales/revenue` serves the shell and placeholders without querying the source data. The browser loads the panel fragments from `GET /sales/revenue/_panel/{panel}`, with at most four in flight per page. A failed panel offers a local retry. The aggregate runs in SQL under a ten-second timeout, using the same compiler and resource scope as other resource queries.
+`GET /sales/revenue` serves the shell and placeholders without querying the source data. The browser loads the panel fragments from `GET /sales/revenue/panel/{panel}`, with at most four in flight per page. A failed panel offers a local retry. The aggregate runs in SQL under a ten-second timeout, using the same compiler and resource scope as other resource queries.
 
 Grant `sales.revenue.view` to allow the page and its aggregate fragments. Each graphic element or pivot cell links to the source grid if the viewer also holds that source's `list` permission and the source exposes an HTML grid. The grid applies its own permission, scope, fixed panel conditions and selected group. A stacked segment and a pivot cell can carry two group conditions. The grid retains the conditions through searches, sorts and pagination until the viewer clears the dashboard filter. Set `drill=False` to disable links on an individual chart or pivot.
 

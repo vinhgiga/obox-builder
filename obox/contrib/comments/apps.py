@@ -3,8 +3,8 @@ from obox.apps.registry import Route
 from obox.conf import Settings
 from obox.contrib.comments.models import CommentsBase
 
-INBOX = "/_obox/notifications"
-FEED = "/v0/_obox/comments"
+INBOX = "/obox/notifications"
+FEED = "/v0/obox/comments"
 
 
 class CommentsConfig(AppConfig):

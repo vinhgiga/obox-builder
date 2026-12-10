@@ -20,9 +20,9 @@ from tests.conftest import POSTGRES, mount_obox, serve
 from tests.files_app.models import Document
 from tests.test_foundation import PASSWORD, login
 
-FILES = "/_obox/files/files_app/document/fileIds"
-API = "/v0/files_app/document"
-HTML = "/files_app/document"
+FILES = "/obox/files/files-app/document/fileIds"
+API = "/v0/files-app/document"
+HTML = "/files-app/document"
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WnWQAAAAASUVORK5CYII="
 )
@@ -172,7 +172,7 @@ async def test_resume_claim_download_and_cleanup(files_app):
         ).status_code == 422
 
         rejected = await admin.post(
-            f"{HTML}/_new",
+            f"{HTML}/new",
             data={
                 "_csrf": csrf["X-CSRF-Token"],
                 "title": "Rolled back",
@@ -252,12 +252,12 @@ async def test_attachment_widget_resumes_after_reload(files_app, tmp_path):
         browser = await playwright.chromium.launch(channel=os.getenv("OBOX_CHROMIUM_CHANNEL"))
         try:
             page = await browser.new_page()
-            await page.goto(f"{url}/_obox/auth/login")
+            await page.goto(f"{url}/obox/auth/login")
             await page.get_by_label("Username").fill("admin")
             await page.get_by_label("Password").fill(PASSWORD)
             await page.get_by_role("button", name="Sign in", exact=True).click()
-            await page.wait_for_url(f"{url}/_obox")
-            await page.goto(f"{url}{HTML}/_new")
+            await page.wait_for_url(f"{url}/obox")
+            await page.goto(f"{url}{HTML}/new")
             widget = page.locator("obox-attachments").first
             picker = widget.locator("[data-pick]")
             await page.evaluate("customElements.whenDefined('obox-attachments')")

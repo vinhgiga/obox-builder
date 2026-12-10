@@ -83,8 +83,8 @@ async def dashboard_route(
         )
 
     name = ctx.request.path_params["panel"]
-    slot = dashboard.panels.get(name)
-    if slot is None:
+    slot = dashboard.panels.get(name.replace("-", "_"))
+    if "_" in name or slot is None:
         raise not_found()
     panel = slot.panel
     title = ctx.locale.gettext(panel.title or label(name))
@@ -187,7 +187,7 @@ async def dashboard_error(
     dashboard = route.dashboard
     assert dashboard is not None
     name = ctx.request.path_params["panel"]
-    slot = dashboard.panels.get(name)
+    slot = dashboard.panels.get(name.replace("-", "_"))
     title = (slot.panel.title if slot else "") or label(name)
     html = await renderer.fragment(
         "obox_analytics/dashboard_error.html",

@@ -45,7 +45,7 @@ If a pending upload is interrupted, select the same file again in the same tab
 to resume from the stored offset, including after a page reload. Inline editors
 accept JSON lists of upload IDs. The upload widget runs in the model's own form.
 
-REST uses `/_obox/files/{app}/{resource}/{field}`, where `field` is the read
+REST uses `/obox/files/{app}/{resource}/{field}`, where `field` is the read
 schema alias. Use the signed-in session and `X-CSRF-Token` on write requests.
 
 | Request relative to the base | Input and result |

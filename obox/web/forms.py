@@ -337,7 +337,7 @@ async def readonly_fields(
         if name in resource.attachments:
             field.update(
                 template=widgets["attachment"],
-                url=upload_url(ctx, resource, name),
+                url=upload_url(ctx, resource, resource.public_name(name)),
                 files=await display_files(ctx, resource, name, value, record_id, editing=False),
             )
         fields.append(field)
@@ -370,7 +370,7 @@ async def form_fields(
                 {
                     "name": name,
                     "label": field_label(resource, name),
-                    "url": upload_url(ctx, resource, name),
+                    "url": upload_url(ctx, resource, resource.public_name(name)),
                     "record_id": record_id,
                     "actor": str(user.id) if user else "",
                     "files": files,

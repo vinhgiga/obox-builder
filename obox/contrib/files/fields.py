@@ -10,7 +10,7 @@ from sqlalchemy.orm import MappedColumn, mapped_column
 from obox.schema.registry import FieldType, field_types, widgets
 
 ACCESS = "files.attachment.access"
-UPLOAD_PATH = "/_obox/files/{app}/{resource}/{field}"
+UPLOAD_PATH = "/obox/files/{app}/{resource}/{field}"
 IMAGES = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",

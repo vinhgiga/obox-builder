@@ -81,13 +81,13 @@ async def test_localized_polls_html(polls):
         transport=httpx.ASGITransport(app=mount_obox(polls)), base_url="http://test"
     ) as client:
         vi = {"Accept-Language": "en;q=0.2, vi-VN;q=0.9"}
-        signin = await client.get("/_obox/auth/login", headers=vi)
+        signin = await client.get("/obox/auth/login", headers=vi)
         assert signin.status_code == 200
         assert signin.headers["Content-Language"] == "vi-VN"
         assert "Accept-Language" in signin.headers["Vary"]
         assert '<html lang="vi-VN" dir="ltr">' in signin.text
         assert "Đăng nhập" in signin.text
-        fallback = await client.get("/_obox", headers={"Accept-Language": "fr, vi;q=0"})
+        fallback = await client.get("/obox", headers={"Accept-Language": "fr, vi;q=0"})
         assert fallback.headers["Content-Language"] == "en"
         assert "Applications" in fallback.text
 
@@ -117,7 +117,7 @@ async def test_localized_polls_html(polls):
         assert "admin đã tạo bản ghi này" in history.text
         assert "06:00:00" in history.text
 
-        edit = await client.get(f"{item}/_edit", headers=vi)
+        edit = await client.get(f"{item}/edit", headers=vi)
         assert "Cập nhật câu hỏi" in edit.text
         assert 'value="2026-12-06T23:00:00"' in edit.text
         assert 'value="1234"' in edit.text
@@ -151,7 +151,7 @@ async def test_read_schema_only_choices(polls):
         assert question["choices"] == []
         url = f"{api}/{question['id']}"
         assert (await client.patch(url, headers=headers, json=nested)).status_code == 422
-        for path in [f"{QUESTION}/_new", f"{QUESTION}/{question['id']}/_edit"]:
+        for path in [f"{QUESTION}/new", f"{QUESTION}/{question['id']}/edit"]:
             form = await client.get(path)
             assert form.status_code == 200
             assert 'name="choices"' not in form.text
@@ -164,7 +164,7 @@ async def test_question_inline_crud(polls):
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         headers = await login(client)
-        new = await client.get(f"{QUESTION}/_new")
+        new = await client.get(f"{QUESTION}/new")
         assert new.status_code == 200
         assert "Save and add another" in new.text
         assert "Save and continue editing" in new.text
@@ -178,7 +178,7 @@ async def test_question_inline_crud(polls):
             "pub_date": "2026-12-06T09:00",
         }
         created = await client.post(
-            f"{QUESTION}/_new",
+            f"{QUESTION}/new",
             data={
                 **form,
                 "inline.choices.id": ["", "", ""],
@@ -204,7 +204,7 @@ async def test_question_inline_crud(polls):
         assert "data-inline-add" not in detail.text
 
         changed = await client.post(
-            f"{QUESTION}/1/_edit",
+            f"{QUESTION}/1/edit",
             data={
                 **form,
                 "_save": "update",
@@ -215,11 +215,11 @@ async def test_question_inline_crud(polls):
             },
         )
         assert changed.status_code == 303, changed.text
-        assert changed.headers["Location"] == f"{QUESTION}/1/_edit"
+        assert changed.headers["Location"] == f"{QUESTION}/1/edit"
         choices = (await client.get(CHOICE)).json()["data"]
         assert {(row["text"], row["votes"]) for row in choices} == {("Spring", 9), ("Autumn", 0)}
         unrelated = await client.post(
-            f"{QUESTION}/_new",
+            f"{QUESTION}/new",
             data={
                 **form,
                 "_save": "create",
@@ -230,11 +230,11 @@ async def test_question_inline_crud(polls):
             },
         )
         assert unrelated.status_code == 303
-        assert unrelated.headers["Location"] == f"{QUESTION}/_new"
+        assert unrelated.headers["Location"] == f"{QUESTION}/new"
         by_text = {row["text"]: row["id"] for row in (await client.get(CHOICE)).json()["data"]}
 
         invalid = await client.post(
-            f"{QUESTION}/1/_edit",
+            f"{QUESTION}/1/edit",
             data={
                 **form,
                 "text": "Rejected",
@@ -248,7 +248,7 @@ async def test_question_inline_crud(polls):
         assert (await client.get(f"/v0{QUESTION}/1")).json()["text"] == "Favorite season?"
         assert (await client.get(f"{CHOICE}/1")).json()["text"] == "Spring"
         foreign = await client.post(
-            f"{QUESTION}/1/_edit",
+            f"{QUESTION}/1/edit",
             data={
                 **form,
                 "inline.choices.id": str(by_text["Other"]),
@@ -263,12 +263,12 @@ async def test_question_inline_crud(polls):
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as editor:
             token = (await login(editor, "editor"))["X-CSRF-Token"]
-            edit = await editor.get(f"{QUESTION}/1/_edit")
+            edit = await editor.get(f"{QUESTION}/1/edit")
             assert edit.status_code == 200
             assert "Save and add another" not in edit.text
             assert "Save and continue editing" in edit.text
             denied = await editor.post(
-                f"{QUESTION}/1/_edit",
+                f"{QUESTION}/1/edit",
                 data={
                     **form,
                     "_csrf": token,
@@ -281,7 +281,7 @@ async def test_question_inline_crud(polls):
             assert denied.status_code == 403, denied.text
             assert (await client.get(f"/v0{QUESTION}/1")).json()["text"] == "Favorite season?"
 
-        confirmation = await client.get(f"{QUESTION}/1/_delete")
+        confirmation = await client.get(f"{QUESTION}/1/delete")
         assert confirmation.status_code == 200
         assert '<div class="card-body d-grid gap-3">' in confirmation.text
         assert "Favorite season?" in confirmation.text
@@ -289,7 +289,7 @@ async def test_question_inline_crud(polls):
         assert '<td class="record-value">Spring</td>' in confirmation.text
         assert 'name="inline.choices.delete"' not in confirmation.text
         assert 'name="text"' not in confirmation.text
-        removed = await client.post(f"{QUESTION}/1/_delete", data={"_csrf": form["_csrf"]})
+        removed = await client.post(f"{QUESTION}/1/delete", data={"_csrf": form["_csrf"]})
         assert removed.status_code == 303, removed.text
         assert (await client.get(f"/v0{QUESTION}/1")).status_code == 404
         assert [row["text"] for row in (await client.get(CHOICE)).json()["data"]] == ["Other"]
@@ -395,7 +395,7 @@ async def test_question_inline_browser(polls):
         page = await browser.new_page()
         page.set_default_timeout(6000)
         await page.add_init_script("window.documentSentinel = crypto.randomUUID();")
-        await page.goto(url + "/_obox")
+        await page.goto(url + "/obox")
         sentinel = await page.evaluate("window.documentSentinel")
         await page.get_by_role("link", name="Sign in", exact=True).click()
         await page.get_by_label("Username").fill("admin")
@@ -420,7 +420,7 @@ async def test_question_inline_browser(polls):
         add = page.get_by_role("button", name="Add another Choice")
         await add.click()
         await choices.last.fill("Green")
-        async with page.expect_response(lambda response: response.url.endswith("/_edit")) as edit:
+        async with page.expect_response(lambda response: response.url.endswith("/edit")) as edit:
             assert await add.locator(".ti-plus").evaluate("""async icon => {
                 const glyph = getComputedStyle(icon, '::before').content.slice(1, -1);
                 return glyph.length === 1 &&
@@ -429,7 +429,7 @@ async def test_question_inline_browser(polls):
             await page.get_by_role("button", name="Save and continue editing").click()
             assert await page.evaluate("window.documentSentinel") == sentinel, "save new record"
         assert (await edit.value).ok
-        await expect(page).to_have_url(url + f"{QUESTION}/1/_edit")
+        await expect(page).to_have_url(url + f"{QUESTION}/1/edit")
         await expect(choices).to_have_count(2)
         assert await page.evaluate("window.documentSentinel") == sentinel, "open edit form"
         await choices.first.fill("Orange")
@@ -499,7 +499,7 @@ async def test_question_inline_browser(polls):
         await page.get_by_role("link", name="Edit", exact=True).click()
         await page.get_by_label("Text", exact=True).fill("Pick another color")
         await page.get_by_role("button", name="Save and add another").click()
-        await expect(page).to_have_url(url + f"{QUESTION}/_new")
+        await expect(page).to_have_url(url + f"{QUESTION}/new")
         await expect(page.get_by_label("Text", exact=True)).to_have_value("")
         assert await page.evaluate("window.documentSentinel") == sentinel
         await browser.close()

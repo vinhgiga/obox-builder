@@ -2,4 +2,4 @@ def test_project_imports():
     from main import app
 
     assert app.url_path_for("index") == "/"
-    assert app.url_path_for("obox-home") == "/_obox"
+    assert app.url_path_for("obox-home") == "/obox"

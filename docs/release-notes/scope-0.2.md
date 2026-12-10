@@ -53,7 +53,7 @@ class EmailInput(Schema):
 class SendEmailForm(FormView[EmailInput]):
     template = "notifications/send_email.html"
     schema = EmailInput
-    success_url = "/_obox/apps/notifications"
+    success_url = "/obox/apps/notifications"
 
     def get_context(self, ctx: Context) -> dict[str, object]:
         return {
@@ -77,7 +77,7 @@ class SendEmailForm(FormView[EmailInput]):
         await send_email(to=data.to, cc=data.cc, subject=data.subject, message=data.message)
 ```
 
-Register the form in `notifications/apps.py`. With the app installed, a user with `notifications.send_email.submit` can open `/notifications/send_email`.
+Register the form in `notifications/apps.py`. With the app installed, a user with `notifications.send_email.submit` can open `/notifications/send-email`.
 
 ```python
 from obox import AppConfig

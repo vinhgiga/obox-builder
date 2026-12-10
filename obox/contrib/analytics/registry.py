@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from obox.apps.registry import IDENTIFIER, Route
 from obox.contrib.analytics.views import Bar, Count, Dashboard, Donut, Number, Pivot, Sum
 from obox.core.errors import RequestError
-from obox.core.names import snake_case
+from obox.core.names import snake_case, url_slug
 from obox.query.compiler import NUMERIC
 from obox.query.operators import value_as
 
@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from obox.contrib.analytics.views import DashboardPanel
     from obox.query.state import Json
     from obox.resource.meta import Resource
+
+PANEL_PATH = "/panel/{panel}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +36,9 @@ class DashboardPage:
     title: str
     layout: list[tuple[str, ...]]
     panels: dict[str, DashboardSlot]
+
+    def panel_path(self, name: str) -> str:
+        return self.path + PANEL_PATH.format(panel=url_slug(name))
 
 
 def add_dashboard(registry: Registry, app: InstalledApp, view: object) -> None:
@@ -71,9 +76,9 @@ def add_dashboard(registry: Registry, app: InstalledApp, view: object) -> None:
         or any(not IDENTIFIER.fullmatch(k) for k in panels)
     ):
         raise ValueError(f"{key}: layout must contain each named panel exactly once")
-    path = f"/{app.label}/{name}"
+    path = app.page_path(name)
     page = DashboardPage(path, view.title or name.replace("_", " ").title(), layout, panels)
-    for suffix, action in (("", "dashboard"), ("/_panel/{panel}", "dashboard_panel")):
+    for suffix, action in (("", "dashboard"), (PANEL_PATH, "dashboard_panel")):
         registry.add_route(
             Route("GET", path + suffix, "html", action, f"{key}.view", app=app, dashboard=page)
         )

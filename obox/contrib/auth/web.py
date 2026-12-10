@@ -85,7 +85,7 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
     if action == "logout":
         await revoke_session(ctx.session, request.cookies.get(COOKIE))
         response = (
-            Response(status_code=204) if api else navigate(request, ctx.url("/_obox/auth/login"))
+            Response(status_code=204) if api else navigate(request, ctx.url("/obox/auth/login"))
         )
         response.delete_cookie(
             COOKIE,
@@ -186,7 +186,7 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
                     )
         else:
             raise RequestError(422, "INVALID_INPUT", "Unknown administration action")
-        return navigate(ctx.request, ctx.url("/_obox/admin"))
+        return navigate(ctx.request, ctx.url("/obox/admin"))
 
     users = (await session.scalars(select(User).order_by(User.username))).all()
     roles = (await session.scalars(select(Role).order_by(Role.name))).all()

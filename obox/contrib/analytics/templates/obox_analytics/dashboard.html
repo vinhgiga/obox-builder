@@ -5,7 +5,7 @@
     <div class="dashboard-row" style="--dashboard-columns: {{ row|length }}">
       {% for name in row %}
         <article class="card dashboard-panel" data-dashboard-panel="{{ name }}"
-                 hx-get="{{ ctx.url(dashboard.path ~ '/_panel/' ~ name) }}"
+                 hx-get="{{ ctx.url(dashboard.panel_path(name)) }}"
                  hx-trigger="dashboard:load, dashboard:retry" hx-target="this" hx-swap="innerHTML"
                  hx-sync="#dashboard-lane-{{ count.value % lanes }}:queue all"
                  hx-request='{"timeout":{{ client_timeout }}}' aria-live="polite">

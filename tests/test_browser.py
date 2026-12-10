@@ -23,7 +23,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
     from playwright.async_api import async_playwright, expect
 
     class RecentArticles(GridView[Article]):
-        name = "recent-articles"
+        name = "recent_articles"
         fields = ["title"]
 
     with patch.object(ArticleView, "views", [*ArticleView.views, RecentArticles]):
@@ -64,7 +64,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         page = await browser.new_page()
         page.set_default_timeout(6000)
         await page.add_init_script("window.documentSentinel = crypto.randomUUID();")
-        await page.goto(url + "/_obox")
+        await page.goto(url + "/obox")
         sentinel = await page.evaluate("window.documentSentinel")
         await page.get_by_role("link", name="Sign in", exact=True).click()
         await page.get_by_label("Username").fill("admin")
@@ -100,6 +100,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await page.get_by_role("searchbox", name="Find a view").fill("recent")
         await expect(views.get_by_role("link", name="Grid view")).to_be_hidden()
         await views.get_by_role("link", name="Recent Articles").click()
+        await expect(page).to_have_url(url + "/fixture-app/article/grid/recent-articles")
         await expect(page.get_by_role("heading", name="Recent Articles")).to_be_visible()
         await expect(tabs.get_by_role("link", name="Article")).to_have_attribute(
             "aria-current", "page"
@@ -309,7 +310,7 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         assert await page.evaluate("window.documentSentinel") == sentinel
 
         vi = await browser.new_page(locale="vi", storage_state=await page.context.storage_state())
-        await vi.goto(f"{url}/fixture_app/article")
+        await vi.goto(f"{url}/fixture-app/article")
         await expect(vi.locator("html")).to_have_attribute("lang", "vi")
         await expect(vi.get_by_role("link", name="Bản ghi mới")).to_be_visible()
         await expect(vi.locator('[data-column="score"].grid-metric')).to_have_text("Tổng 11.175")

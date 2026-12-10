@@ -16,8 +16,8 @@ app.add_api_route("/", obox.index_view(IndexView), methods=["GET"], include_in_s
 ```
 
 FastAPI serves the OpenAPI schema and docs at the URLs configured by the host.
-The project index is also available at `/_obox`. Application home pages at
-`/_obox/apps/{app}` list accessible resources. To customize
+The project index is also available at `/obox`. Application home pages at
+`/obox/apps/{app}` list accessible resources. To customize
 it, declare a `HomeView` subclass in that app's `views.py` and set `template`
 to a file in the app's `templates` directory.
 
@@ -146,6 +146,8 @@ machine-readable values.
 
 A model is exposed by a `ModelView`. Set `apis = ["list", "query", "read"]`
 to open the default-order collection, the POST query, and GET by ID.
+Generated URL segments use hyphens in place of underscores, such as
+`/v0/sales/return-request` for the `sales.return_request` resource.
 Collection and query share the `app.resource.list` permission. Generated
 schemas use camelCase, so a model's `pub_date` is `pubDate` on the wire.
 Declared schemas use their own aliases.

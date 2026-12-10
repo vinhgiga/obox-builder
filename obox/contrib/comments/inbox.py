@@ -96,7 +96,7 @@ async def inbox_items(
         if can_view and discussion.resource in html:
             page = pages[discussion.resource]
             pk = quote(discussion.record_id, safe="")
-            base = f"/{page.app.label}/{page.name}/{pk}"
+            base = f"{page.path}/{pk}"
             suffix = "?comments" if discussion.resource in read else "/comments"
             if resolved:
                 suffix += "&status=resolved" if "?" in suffix else "?status=resolved"

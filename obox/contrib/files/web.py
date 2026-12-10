@@ -19,6 +19,7 @@ from obox.contrib.files.fields import ACCESS, IMAGES, UPLOAD_PATH, VIDEOS, Attac
 from obox.contrib.files.models import File
 from obox.contrib.files.service import IDS, blob_path
 from obox.core.errors import RequestError, forbidden, not_found
+from obox.core.names import url_slug
 from obox.query.operators import value_as
 from obox.resource.meta import Resource
 from obox.schema import Schema
@@ -40,10 +41,10 @@ class RenameUpload(Schema):
     filename: str
 
 
-def upload_url(ctx: Context, resource: Resource, name: str) -> str:
+def upload_url(ctx: Context, resource: Resource, field: str) -> str:
     app, page = resource.key.split(".", 1)
     return ctx.url(
-        UPLOAD_PATH.format(app=app, resource=page, field=quote(resource.public_name(name), safe=""))
+        UPLOAD_PATH.format(app=url_slug(app), resource=url_slug(page), field=quote(field, safe=""))
     )
 
 
@@ -261,8 +262,8 @@ async def append_chunk(ctx: Context, file: File, root: Path) -> Response:
 
 async def file_route(route: Route, ctx: Context, registry: Registry) -> Response:
     params = ctx.request.path_params
-    key = f"{params['app']}.{params['resource']}"
-    page = next((page for page in registry.pages if page.resource.key == key), None)
+    path = f"/{params['app']}/{params['resource']}"
+    page = next((page for page in registry.pages if page.path == path), None)
     if page is None or ctx.user is None:
         raise not_found()
     resource = page.resource

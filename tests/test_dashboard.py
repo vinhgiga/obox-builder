@@ -23,8 +23,8 @@ from tests.dashboard_app.models import Order, ReturnRequest
 from tests.dashboard_app.views import OrderView
 from tests.test_foundation import PASSWORD, login
 
-PAGE = "/dashboard_app/revenue"
-PANEL = f"{PAGE}/_panel"
+PAGE = "/dashboard-app/revenue"
+PANEL = f"{PAGE}/panel"
 VIEW = "dashboard_app.revenue.view"
 ORDERS = "dashboard_app.order.list"
 RETURNS = "dashboard_app.return_request.list"
@@ -102,7 +102,7 @@ async def test_dashboard_sources_and_drill(framework, framework_app, sales):
     ) as client:
         assert (await client.get(PAGE)).status_code == 303
         await login(client, "reader")
-        assert "Revenue overview" in (await client.get("/_obox/apps/dashboard_app")).text
+        assert "Revenue overview" in (await client.get("/obox/apps/dashboard-app")).text
         sql: list[str] = []
 
         def record(_conn, _cursor, statement, _params, _context, _many):
@@ -112,6 +112,7 @@ async def test_dashboard_sources_and_drill(framework, framework_app, sales):
             shell = await client.get(PAGE, headers={"HX-Request": "true"})
             assert shell.status_code == 200
             assert shell.text.count('data-dashboard-panel="') == 6
+            assert f'hx-get="{PANEL}/by-distributor"' in shell.text
             assert "<!doctype html>" not in shell.text
             assert not any(
                 "dashboard_app_order" in stmt or "dashboard_app_return_request" in stmt
@@ -120,9 +121,9 @@ async def test_dashboard_sources_and_drill(framework, framework_app, sales):
             revenue = await client.get(f"{PANEL}/revenue")
             assert "$35.00" in revenue.text
             assert sum("dashboard_app_order" in stmt for stmt in sql) == 1
-        stack = await client.get(f"{PANEL}/by_distributor")
+        stack = await client.get(f"{PANEL}/by-distributor")
         drill = mark(stack.text, "0-0")
-        assert drill.startswith("/dashboard_app/order?")
+        assert drill.startswith("/dashboard-app/order?")
         where = parse_qs(urlsplit(drill).query)["where"][0]
         assert json.loads(where) == {
             "AND": [{"paid": {"equals": True}}, {"distributor": "A", "salesRegion": "North"}]
@@ -135,7 +136,7 @@ async def test_dashboard_sources_and_drill(framework, framework_app, sales):
         assert "Restricted order" not in records.text
         assert "Second north order" not in records.text
         post = await client.post(
-            "/dashboard_app/order:query",
+            "/dashboard-app/order:query",
             params={"where": where},
             json={
                 "search": {"query": "South", "fields": ["reference"]},
@@ -148,12 +149,12 @@ async def test_dashboard_sources_and_drill(framework, framework_app, sales):
         assert re.search(r"<tfoot>.*?>15<.*?>20<.*?>0<.*?>35<", pivot.text, re.S)
         assert "Unknown region order" in (await client.get(mark(pivot.text, "1-2"))).text
         assert 'dashboard-number">2<' in (await client.get(f"{PANEL}/returns")).text
-        donut = await client.get(f"{PANEL}/return_reasons")
+        donut = await client.get(f"{PANEL}/return-reasons")
         assert "data-dashboard-chart=" in donut.text
         assert "data-mark=" not in donut.text
         assert (
             await client.get(
-                "/dashboard_app/return_request", params={"where": '{"reason":"Damage"}'}
+                "/dashboard-app/return-request", params={"where": '{"reason":"Damage"}'}
             )
         ).status_code == 403
 
@@ -161,7 +162,7 @@ async def test_dashboard_sources_and_drill(framework, framework_app, sales):
             await session.execute(
                 insert(role_permissions).values(role_id=sales, permission=RETURNS)
             )
-        donut = await client.get(f"{PANEL}/return_reasons")
+        donut = await client.get(f"{PANEL}/return-reasons")
         returned = await client.get(mark(donut.text, "0-0"))
         assert returned.status_code == 200
         assert "Broken product" in returned.text
@@ -186,7 +187,7 @@ async def test_panel_error(framework_app, sales, broken_panel):
         transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
     ) as client:
         await login(client, "reader")
-        response = await client.get(f"{PANEL}/by_region")
+        response = await client.get(f"{PANEL}/by-region")
         assert response.status_code == 504
         assert response.headers["X-Obox-Panel-Error"] == "1"
         assert response.headers["X-Request-ID"] in response.text
@@ -212,7 +213,7 @@ def test_analytics_is_opt_in(monkeypatch):
     renderer = Renderer(registry)
     assert not any(route.dashboard for route in registry.routes)
     assert "analytics/dashboard.js" not in renderer.imports
-    assert "/_obox/static/analytics/dashboard.css" not in renderer.styles
+    assert "/obox/static/analytics/dashboard.css" not in renderer.styles
     assert renderer.localization.select("vi").gettext("Try again") == "Try again"
 
     analytics = Registry(
@@ -234,7 +235,7 @@ async def test_browser_dashboard(framework, sales):
     async with serve(framework) as url, async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel=os.getenv("OBOX_CHROMIUM_CHANNEL"))
         page = await browser.new_page()
-        await page.goto(url + "/_obox/auth/login")
+        await page.goto(url + "/obox/auth/login")
         await page.get_by_label("Username").fill("admin")
         await page.get_by_label("Password").fill(PASSWORD)
         await page.get_by_role("button", name="Sign in", exact=True).click()
@@ -258,7 +259,7 @@ async def test_browser_dashboard(framework, sales):
                 if name == "revenue" and not slow.is_set():
                     slow.set()
                     await release.wait()
-                if name == "by_region" and started.count(name) == 1:
+                if name == "by-region" and started.count(name) == 1:
                     await route.fulfill(status=503, body="Temporary error")
                 else:
                     await route.fulfill(response=await route.fetch())
@@ -271,7 +272,7 @@ async def test_browser_dashboard(framework, sales):
             await route.continue_()
 
         await page.route(f"**{PANEL}/*", handle)
-        await page.route("**/_obox/static/analytics/dashboard.js", handle_script)
+        await page.route("**/obox/static/analytics/dashboard.js", handle_script)
         await page.goto(url + PAGE, wait_until="domcontentloaded")
         try:
             await asyncio.wait_for(loading_script.wait(), timeout=5)
@@ -290,8 +291,8 @@ async def test_browser_dashboard(framework, sales):
             assert await donut.evaluate("c => Chart.getChart(c).options.animation.duration") == 300
             await page.get_by_role("button", name="Try again").click()
             await expect(page.locator('[data-dashboard-panel="by_region"] canvas')).to_be_visible()
-            assert started.count("by_region") == 2
-            assert started.count("by_distributor") == 1
+            assert started.count("by-region") == 2
+            assert started.count("by-distributor") == 1
         finally:
             release.set()
         await expect(page.locator(".dashboard-number").first).to_have_text("$35.00")
@@ -338,7 +339,7 @@ async def test_browser_dashboard(framework, sales):
         await stacked.click(position=point)
         await expect(page.get_by_text("South order", exact=True)).to_be_visible()
         await expect(page.get_by_text("North order", exact=True)).to_have_count(0)
-        await page.goto(url + "/_obox/apps/dashboard_app")
+        await page.goto(url + "/obox/apps/dashboard-app")
         await page.get_by_role("link", name="Revenue overview").click()
         await expect(stacked).to_be_visible()
         await browser.close()

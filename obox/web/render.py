@@ -6,6 +6,7 @@ from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry, Route
 from obox.core.i18n import gettext_noop
+from obox.core.names import url_slug
 from obox.core.principal import SUPERUSER_PERMISSION
 from obox.views import IndexView
 from obox.web.context import Context
@@ -48,7 +49,7 @@ class Renderer:
             raise ValueError(f"Asset must be relative to {app}/static")
         if value.startswith(f"{app}/"):
             value = value[len(app) + 1 :]
-        return f"/_obox/static/{app}/{value}"
+        return f"/obox/static/{url_slug(app)}/{value}"
 
     async def fragment(
         self,
@@ -211,7 +212,7 @@ class Renderer:
     def links(self, ctx: Context) -> dict[str, str]:
         links: dict[str, str] = {}
         if self.can_admin(ctx):
-            links[ctx.url("/_obox/admin")] = ctx.locale.gettext("Administration")
+            links[ctx.url("/obox/admin")] = ctx.locale.gettext("Administration")
         for route in self.grids(ctx):
             assert route.page is not None
             links[ctx.url(route.path)] = ctx.locale.gettext(label(route.grid or route.page.name))

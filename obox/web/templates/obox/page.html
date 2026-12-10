@@ -1,7 +1,7 @@
 <title>{{ title }} · Obox</title>
 <div id="shell" class="page{% if is_grid %} app-grid-page{% endif %}">
   <header class="app-header d-print-none">
-    <a class="app-brand" href="{{ ctx.url('/_obox') }}"><i class="ti ti-box" aria-hidden="true"></i> Obox</a>
+    <a class="app-brand" href="{{ ctx.url('/obox') }}"><i class="ti ti-box" aria-hidden="true"></i> Obox</a>
     {% if app_name and app_links|length > 1 %}
       <details class="app-menu app-switch">
         <summary>{{ app_name }}</summary>
@@ -16,15 +16,15 @@
         <details class="app-menu">
           <summary><span class="app-avatar" aria-hidden="true">{{ ctx.user.username[:2]|upper }}</span>{{ ctx.user.username }}</summary>
           <div class="app-menu-panel">
-            {% if admin %}<a href="{{ ctx.url('/_obox/admin') }}">{{ _('Administration') }}</a>{% endif %}
-            <form method="post" action="{{ ctx.url('/_obox/auth/logout') }}">
+            {% if admin %}<a href="{{ ctx.url('/obox/admin') }}">{{ _('Administration') }}</a>{% endif %}
+            <form method="post" action="{{ ctx.url('/obox/auth/logout') }}">
               <input type="hidden" name="_csrf" value="{{ csrf }}">
               <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</button>
             </form>
           </div>
         </details>
       {% elif auth_enabled %}
-        <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/_obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
+        <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
       {% endif %}
     </div>
   </header>

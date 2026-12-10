@@ -11,9 +11,9 @@ from tests.fixture_app.models import Kit
 from tests.fixture_app.views import KitCreateForm
 from tests.test_foundation import PASSWORD, login
 
-FORM_URL = "/fixture_app/send_email"
-APP_HOME = "/_obox/apps/fixture_app"
-KIT_URL = "/fixture_app/kit"
+FORM_URL = "/fixture-app/send-email"
+APP_HOME = "/obox/apps/fixture-app"
+KIT_URL = "/fixture-app/kit"
 
 
 async def test_standalone_form_submission(framework_app):
@@ -28,7 +28,7 @@ async def test_standalone_form_submission(framework_app):
         page = await client.get(FORM_URL)
         assert page.status_code == 200
         assert 'value="Status update"' in page.text
-        assert (await client.get("/_obox/assets/selects.js")).status_code == 200
+        assert (await client.get("/obox/assets/selects.js")).status_code == 200
         assert (await client.post(FORM_URL, data={"subject": "Hello"})).status_code == 403
 
         data = {"_csrf": csrf, "to": ["sales", "support"], "cc": "engineering", "subject": "x"}
@@ -77,7 +77,7 @@ async def test_model_form_widgets(framework, framework_app):
         transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
     ) as client:
         csrf = (await login(client))["X-CSRF-Token"]
-        form = await client.get(f"{KIT_URL}/_new")
+        form = await client.get(f"{KIT_URL}/new")
         assert form.status_code == 200
         assert '<datalist id="datalist-category">' in form.text
         assert form.text.count('<option value="Electrical"></option>') == 1
@@ -91,7 +91,7 @@ async def test_model_form_widgets(framework, framework_app):
         assert '<option value="OK" >Good</option>' in form.text
 
         invalid = await client.post(
-            f"{KIT_URL}/_new",
+            f"{KIT_URL}/new",
             data={
                 "_csrf": csrf,
                 "category": "Custom category",
@@ -106,7 +106,7 @@ async def test_model_form_widgets(framework, framework_app):
         assert '<option value="UNKNOWN" selected>UNKNOWN</option>' in invalid.text
 
         created = await client.post(
-            f"{KIT_URL}/_new",
+            f"{KIT_URL}/new",
             data={
                 "_csrf": csrf,
                 "category": "Custom category",
@@ -122,7 +122,7 @@ async def test_model_form_widgets(framework, framework_app):
             assert saved.category == "Custom category"
             assert saved.status == "NG"
 
-        update = await client.get(f"{KIT_URL}/1/_edit")
+        update = await client.get(f"{KIT_URL}/1/edit")
         assert update.status_code == 200
         assert 'value="Async category"></option>' in update.text
         assert '<option value="OK" selected>Good</option>' in update.text
@@ -144,7 +144,7 @@ async def test_selection_widgets_after_navigation_and_validation(framework_app):
         page = await browser.new_page()
         page.set_default_timeout(6000)
         await page.add_init_script("window.documentSentinel = crypto.randomUUID();")
-        await page.goto(url + "/_obox/auth/login")
+        await page.goto(url + "/obox/auth/login")
         await page.get_by_label("Username").fill("admin")
         await page.get_by_label("Password").fill(PASSWORD)
         await page.get_by_role("button", name="Sign in", exact=True).click()

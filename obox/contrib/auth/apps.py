@@ -13,9 +13,9 @@ class AuthConfig(AppConfig):
         routes = [
             Route(method, path, surface, action, "", True)
             for method, path, surface, action in (
-                ("GET", "/_obox/auth/login", "html", "login"),
-                ("POST", "/_obox/auth/login", "html", "login"),
-                ("POST", "/_obox/auth/logout", "html", "logout"),
+                ("GET", "/obox/auth/login", "html", "login"),
+                ("POST", "/obox/auth/login", "html", "login"),
+                ("POST", "/obox/auth/logout", "html", "logout"),
                 ("GET", "/v0/auth/csrf", "api", "csrf"),
                 ("POST", "/v0/auth/login", "api", "login"),
                 ("POST", "/v0/auth/logout", "api", "logout"),
@@ -23,7 +23,7 @@ class AuthConfig(AppConfig):
         ]
         if settings.admin_enabled:
             routes.extend(
-                Route(method, "/_obox/admin", "html", "admin", SUPERUSER_PERMISSION)
+                Route(method, "/obox/admin", "html", "admin", SUPERUSER_PERMISSION)
                 for method in ("GET", "POST")
             )
         return routes
