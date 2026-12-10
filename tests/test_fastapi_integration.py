@@ -83,7 +83,8 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
         assert events[-1] == "dependency"
         app_home_path = "/backoffice/obox/apps/fixture-app"
         assert f'href="{app_home_path}"' in home_page.text
-        assert "/obox/admin#users" not in home_page.text
+        assert 'href="/backoffice/user"' not in home_page.text
+        assert 'href="/backoffice/role"' not in home_page.text
         app_home = await client.get(app_home_path)
         assert app_home.status_code == 200
         assert 'href="/backoffice/fixture-app/article"' not in app_home.text
@@ -101,8 +102,8 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
         assert signed_in.status_code == 204
         assert "Path=/backoffice" in signed_in.headers["Set-Cookie"]
         index = await client.get("/backoffice/obox")
-        assert 'href="/backoffice/obox/admin#users"' in index.text
-        assert 'href="/backoffice/obox/admin#roles"' in index.text
+        assert 'href="/backoffice/user"' in index.text
+        assert 'href="/backoffice/role"' in index.text
         app_home = await client.get(app_home_path, headers={"HX-Request": "true"})
         assert 'href="/backoffice/fixture-app/article"' in app_home.text
         assert 'href="/backoffice/v0/fixture-app/author" hx-boost="false"' in app_home.text
@@ -141,6 +142,8 @@ async def test_include_router_respects_disabled_host_docs(tmp_path):
         assert (await client.get("/docs")).status_code == 404
         assert (await client.get("/openapi.json")).status_code == 404
         assert (await client.get("/obox")).status_code == 200
+        assert (await client.get("/user")).status_code == 404
+        assert (await client.get("/role")).status_code == 404
         index = await client.get("/")
         assert index.status_code == 200
         assert "<title>Project · Obox</title>" in index.text

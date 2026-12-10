@@ -47,9 +47,10 @@ uv run uvicorn main:app --reload
 ```
 
 Open `http://127.0.0.1:8000/`, sign in, and select **Polls**, then **Question**. Use
-**Administration** to create regular users and grant them permissions through
-roles. A reader viewing the Question grid needs `polls.question.list` and
-`polls.choice.list` because the grid displays the associated choices.
+**Users** (`/user`) and **Roles** (`/role`) under **Administration** to create
+regular users and grant them permissions through roles. A reader viewing the
+Question grid needs `polls.question.list` and `polls.choice.list` because the
+grid displays the associated choices.
 
 New and Edit Question let you add, edit, and remove choices in the same save.
 Each inline row has a choice text field and a vote count that starts at zero. A Question's

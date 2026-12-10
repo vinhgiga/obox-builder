@@ -1,6 +1,5 @@
-<div class="admin-layout">
+{% if user_page %}
   <section id="users" class="card card-body">
-    <h2>{{ _('Users') }}</h2>
     <form class="form" method="post">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="action" value="user-create">
@@ -29,8 +28,8 @@
       </details>
     {% endfor %}
   </section>
+{% else %}
   <section id="roles" class="card card-body">
-    <h2>{{ _('Roles') }}</h2>
     <form class="form" method="post">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <label>{{ _('Role name') }}<input class="form-control" name="name" required></label>
@@ -50,4 +49,4 @@
       </details>
     {% endfor %}
   </section>
-</div>
+{% endif %}

@@ -5,7 +5,7 @@ from fastapi import Response
 from sqlalchemy import delete, insert, select
 from starlette.responses import JSONResponse
 
-from obox.apps.registry import HOME_PATH
+from obox.apps.registry import HOME_PATH, Route
 from obox.conf import Settings
 from obox.contrib.auth import (
     authenticate,
@@ -111,8 +111,9 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
     return response
 
 
-async def administration(ctx: Context, renderer: Renderer) -> Response:
+async def administration(route: Route, ctx: Context, renderer: Renderer) -> Response:
     session = ctx.session
+    user_page = route.action == "admin_user"
     permissions = renderer.registry.permissions - {SUPERUSER_PERMISSION}
     if ctx.request.method == "POST":
         form = await ctx.request.form()
@@ -126,9 +127,9 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
                 raise not_found()
             return record
 
-        if action == "user-create":
+        if user_page and action == "user-create":
             await create_user(session, name, str(form.get("password", "")))
-        elif action in {"user-active", "user-password", "user-role"}:
+        elif user_page and action in {"user-active", "user-password", "user-role"}:
             user = await lookup(User, "user")
             if user.superuser:
                 raise RequestError(403, "FORBIDDEN", "Use the CLI to manage superusers")
@@ -161,7 +162,7 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
                         )
                     user.password_hash = await invoke(passwords.hash, password)
                 await session.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
-        elif action in {"role-create", "role-save", "role-delete"}:
+        elif not user_page and action in {"role-create", "role-save", "role-delete"}:
             if action == "role-delete":
                 await session.delete(await lookup(Role, "role"))
             else:
@@ -186,19 +187,25 @@ async def administration(ctx: Context, renderer: Renderer) -> Response:
                     )
         else:
             raise RequestError(422, "INVALID_INPUT", "Unknown administration action")
-        return navigate(ctx.request, ctx.url("/obox/admin"))
+        return navigate(ctx.request, ctx.url(route.path))
 
-    users = (await session.scalars(select(User).order_by(User.username))).all()
     roles = (await session.scalars(select(Role).order_by(Role.name))).all()
-    grants = (await session.execute(select(role_permissions))).all()
-    memberships = (await session.execute(select(user_roles))).all()
+    if user_page:
+        return await renderer.page(
+            ctx,
+            "obox/admin.html",
+            ctx.locale.gettext("Users"),
+            user_page=True,
+            roles=roles,
+            users=(await session.scalars(select(User).order_by(User.username))).all(),
+            memberships=(await session.execute(select(user_roles))).all(),
+        )
     return await renderer.page(
         ctx,
         "obox/admin.html",
-        ctx.locale.gettext("Administration"),
-        users=users,
+        ctx.locale.gettext("Roles"),
+        user_page=False,
         roles=roles,
         permissions=sorted(permissions),
-        grants=grants,
-        memberships=memberships,
+        grants=(await session.execute(select(role_permissions))).all(),
     )

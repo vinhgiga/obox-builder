@@ -182,7 +182,6 @@
 .totals { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
 dd { margin: 0; overflow-wrap: anywhere; }
 dt { font-weight: 600; color: var(--tblr-secondary); }
-.admin-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
 .admin-record { border-top: var(--tblr-border-width) solid var(--tblr-border-color); padding: .65rem 0; }
 
 obox-picker { display: block; }

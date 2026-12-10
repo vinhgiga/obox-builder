@@ -59,7 +59,8 @@ async def test_generated_routes_and_schema(framework_app):
         assert (
             await client.post(f"{API}/article/sync-data", headers=headers, json={"daysBack": 3})
         ).json() == {"days_back": 3, "is_user": 1}
-        assert (await client.get("/obox/admin")).status_code == 200
+        assert (await client.get("/user")).status_code == 200
+        assert (await client.get("/role")).status_code == 200
         anonymous = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
         )
@@ -210,10 +211,13 @@ async def test_admin_role_revocation(framework_app):
         admin_headers = await login(admin)
         await login(reader, "reader")
         assert (await reader.get(f"{API}/article")).status_code == 403
-        assert (await reader.get("/obox/admin")).status_code == 403
+        assert (await reader.get("/user")).status_code == 403
+        assert (await reader.get("/role")).status_code == 403
+        assert 'value="user-create"' in (await admin.get("/user")).text
+        assert 'value="role-create"' in (await admin.get("/role")).text
         csrf = admin_headers["X-CSRF-Token"]
         rejected = await admin.post(
-            "/obox/admin",
+            "/role",
             data={
                 "_csrf": csrf,
                 "action": "role-create",
@@ -223,7 +227,7 @@ async def test_admin_role_revocation(framework_app):
         )
         assert rejected.status_code == 422
         created = await admin.post(
-            "/obox/admin",
+            "/role",
             data={
                 "_csrf": csrf,
                 "action": "role-create",
@@ -232,13 +236,15 @@ async def test_admin_role_revocation(framework_app):
             },
         )
         assert created.status_code == 303, created.text
-        assigned = await admin.post(
-            "/obox/admin", data={"_csrf": csrf, "action": "user-role", "user": "2", "roles": "1"}
-        )
+        assert created.headers["Location"] == "/role"
+        membership = {"_csrf": csrf, "action": "user-role", "user": "2", "roles": "1"}
+        assert (await admin.post("/role", data=membership)).status_code == 422
+        assigned = await admin.post("/user", data=membership)
         assert assigned.status_code == 303, assigned.text
+        assert assigned.headers["Location"] == "/user"
         assert (await reader.get(f"{API}/article")).status_code == 200
         revoked = await admin.post(
-            "/obox/admin",
+            "/role",
             data={"_csrf": csrf, "action": "role-save", "role": "1", "name": "Readers"},
         )
         assert revoked.status_code == 303
@@ -286,7 +292,8 @@ async def test_superuser_permission_migration(framework, framework_app):
     ) as reader:
         await login(reader, "reader")
         assert (await reader.get("/openapi.json")).status_code == 200
-        assert (await reader.get("/obox/admin")).status_code == 403
+        assert (await reader.get("/user")).status_code == 403
+        assert (await reader.get("/role")).status_code == 403
 
     await migrations.downgrade("auth", legacy_revision)
     async with framework.sessions() as session:

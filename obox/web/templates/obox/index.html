@@ -2,8 +2,9 @@
   <section class="mb-4" aria-labelledby="administration-heading">
     <h2 id="administration-heading">{{ _('Administration') }}</h2>
     <nav class="list-group" aria-labelledby="administration-heading" hx-boost="false">
-      <a class="list-group-item list-group-item-action" href="{{ ctx.url('/obox/admin') }}#users">{{ _('Users') }}</a>
-      <a class="list-group-item list-group-item-action" href="{{ ctx.url('/obox/admin') }}#roles">{{ _('Roles') }}</a>
+      {% for url, name in admin_links.items() %}
+        <a class="list-group-item list-group-item-action" href="{{ url }}">{{ name }}</a>
+      {% endfor %}
     </nav>
   </section>
 {% endif %}

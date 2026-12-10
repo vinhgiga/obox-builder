@@ -16,7 +16,7 @@
         <details class="app-menu">
           <summary><span class="app-avatar" aria-hidden="true">{{ ctx.user.username[:2]|upper }}</span>{{ ctx.user.username }}</summary>
           <div class="app-menu-panel">
-            {% if admin %}<a href="{{ ctx.url('/obox/admin') }}">{{ _('Administration') }}</a>{% endif %}
+            {% for url, name in admin_links.items() %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
             <form method="post" action="{{ ctx.url('/obox/auth/logout') }}">
               <input type="hidden" name="_csrf" value="{{ csrf }}">
               <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</button>

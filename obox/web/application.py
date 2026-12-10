@@ -15,6 +15,7 @@ from starlette.responses import FileResponse, JSONResponse
 from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.conf import Settings, settings
 from obox.contrib.auth import csrf_check
+from obox.contrib.auth.apps import ADMIN_PATHS
 from obox.contrib.auth.web import administration, auth_route, authenticate_request, new_session
 from obox.contrib.comments.inbox import run_inbox
 from obox.contrib.comments.service import remove_discussions
@@ -265,8 +266,8 @@ class Obox:
                 return await standalone_form_route(route, ctx, self.renderer)
             if route.action in {"login", "logout", "csrf"}:
                 return await auth_route(ctx, self.renderer, route.action, route.surface)
-            if route.action == "admin":
-                return await administration(ctx, self.renderer)
+            if route.action in ADMIN_PATHS:
+                return await administration(route, ctx, self.renderer)
             if route.app is not None:
                 return await self.renderer.home(ctx, route)
             return await self.renderer.index(ctx, route.index_view)

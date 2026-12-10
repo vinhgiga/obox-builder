@@ -255,7 +255,7 @@ Notes:
 - HTML and REST share session cookies and flat role grants. Mutating requests require a session-bound CSRF token. REST clients bootstrap a token with `GET /v0/auth/csrf` and submit it via `X-CSRF-Token`.
 - `public_views` and `public_apis` explicitly enable anonymous actions on their respective surfaces. Only list, read, query and create are eligible. Public actions require explicit read and applicable input schemas.
 - All named permissions use three identifier segments in the form `app.resource.action`.
-- Enable `admin_enabled` to expose the admin at `/obox/admin`. Its reserved `admin.auth.superuser` permission is granted by superuser status. The admin manages regular users, roles, route permission grants and memberships.
+- Enable `admin_enabled` to manage regular users and their memberships at `/user` and roles and their permissions at `/role`. Both pages require superuser status through the reserved `admin.auth.superuser` permission.
 - Include `obox.router` in a FastAPI app. The host configures its docs and OpenAPI URLs. Obox contributes its exposed API routes to that schema and serves its HTML home at `/obox`.
 
 ## 8. Architecture

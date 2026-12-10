@@ -5,6 +5,7 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, s
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry, Route
+from obox.contrib.auth.apps import ADMIN_PATHS
 from obox.core.i18n import gettext_noop
 from obox.core.names import url_slug
 from obox.core.principal import SUPERUSER_PERMISSION
@@ -79,6 +80,14 @@ class Renderer:
 
     def can_admin(self, ctx: Context) -> bool:
         return self.registry.settings.admin_enabled and ctx.allows(SUPERUSER_PERMISSION)
+
+    def admin_links(self, ctx: Context) -> dict[str, str]:
+        if not self.can_admin(ctx):
+            return {}
+        return {
+            ctx.url(ADMIN_PATHS["admin_user"]): ctx.locale.gettext("Users"),
+            ctx.url(ADMIN_PATHS["admin_role"]): ctx.locale.gettext("Roles"),
+        }
 
     async def index(self, ctx: Context, view: type[IndexView]) -> HTMLResponse:
         return await self.page(
@@ -173,6 +182,8 @@ class Renderer:
             for (app_label, resource), item in resources.items()
             if page is not None and app_label == page.app.label
         ]
+        admin_links = self.admin_links(ctx)
+        values["admin_links"] = admin_links
         content = await self.fragment(template, ctx=ctx, csrf=csrf, **values)
         is_fragment = request.headers.get("HX-Request") == "true" and (
             request.headers.get("HX-History-Restore-Request") != "true"
@@ -193,7 +204,8 @@ class Renderer:
             is_grid=is_grid,
             auth_enabled=self.registry.auth_enabled,
             comments_enabled=self.registry.comments_enabled,
-            admin=self.can_admin(ctx),
+            admin=bool(admin_links),
+            admin_links=admin_links,
         )
         return self.html(html, ctx.locale, status=status)
 
@@ -210,9 +222,7 @@ class Renderer:
         )
 
     def links(self, ctx: Context) -> dict[str, str]:
-        links: dict[str, str] = {}
-        if self.can_admin(ctx):
-            links[ctx.url("/obox/admin")] = ctx.locale.gettext("Administration")
+        links = self.admin_links(ctx)
         for route in self.grids(ctx):
             assert route.page is not None
             links[ctx.url(route.path)] = ctx.locale.gettext(label(route.grid or route.page.name))
