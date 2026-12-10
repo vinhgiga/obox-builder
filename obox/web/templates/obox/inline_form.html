@@ -1,3 +1,4 @@
+{% from "obox/datepicker.html" import datepicker with context %}
 {% macro inline_row(inline, key, values, remove=false) %}
   {% set model_name = inline.target.model.__name__ %}
   <tr data-inline-row>
@@ -17,6 +18,8 @@
               <option value="{{ selected }}">{{ _({'true': 'Yes', 'false': 'No'}.get(selected, '—')) }}</option>
             {% endif %}
           </select>
+        {% elif kind in ('date', 'datetime-local') %}
+          {{ datepicker(kind, label, value, name=inline.prefix ~ '.' ~ field, readonly=key and not inline.allows('update')) }}
         {% else %}
           <input class="form-control" type="{{ kind }}" name="{{ inline.prefix }}.{{ field }}"
                  value="{{ value if value is not none else '' }}" aria-label="{{ label }}"

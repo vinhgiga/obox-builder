@@ -1,3 +1,4 @@
+import { calendarOwner } from "./datepicker.js";
 import { GridFind } from "./grid-find.js";
 
 const htmx = window.htmx;
@@ -302,6 +303,7 @@ function configure(grid) {
 function filterInput(rule) {
   const field = rule.querySelector("[data-field]").selectedOptions[0];
   const operator = rule.querySelector("[data-operator]");
+  const picker = rule.querySelector("obox-datepicker");
   const input = rule.querySelector("[data-value]");
   const boolean = rule.querySelector("[data-boolean]");
   const kind = field.dataset.kind;
@@ -317,10 +319,11 @@ function filterInput(rule) {
   }
   if (operator.selectedOptions[0].disabled) operator.value = kind === "attachment" ? "empty" : "equals";
   operator.disabled = !field.value;
-  input.type = { datetime: "datetime-local", date: "date", number: "number" }[kind] ?? "text";
+  input.type = kind === "number" ? "number" : "text";
   input.step = kind === "number" ? "any" : "1";
+  picker.setKind(kind === "datetime" ? "datetime-local" : date ? "date" : "");
   const needsValue = field.value && !["empty", "notEmpty"].includes(operator.value);
-  input.hidden = !needsValue || kind === "boolean";
+  input.disabled = picker.hidden = !needsValue || kind === "boolean";
   boolean.hidden = !needsValue || kind !== "boolean";
 }
 
@@ -329,7 +332,7 @@ function comparison(rule) {
   if (!field.value) return;
   const { kind, relation, many } = field.dataset;
   const operator = rule.querySelector("[data-operator]").value;
-  const text = rule.querySelector(kind === "boolean" ? "[data-boolean]" : "[data-value]").value;
+  const text = rule.querySelector(kind === "boolean" ? "[data-boolean]" : "obox-datepicker").value;
   let predicate;
   if (operator === "empty" || operator === "notEmpty") {
     const empty = operator === "empty";
@@ -486,8 +489,10 @@ document.addEventListener("toggle", (event) => {
 }, true);
 
 document.addEventListener("click", (event) => {
+  const path = event.composedPath();
+  const picker = calendarOwner(path);
   for (const menu of document.querySelectorAll(".app-menu[open], [data-menu]:not([data-menu=search])[open]")) {
-    if (!menu.contains(event.target)) menu.open = false;
+    if (!path.includes(menu) && !menu.contains(picker)) menu.open = false;
   }
   const button = event.target.closest("button");
   const grid = button?.closest("[data-grid]");

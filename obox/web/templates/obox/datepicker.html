@@ -1,0 +1,16 @@
+{% macro datepicker(kind, label, value=none, name=none, id=none, required=false, readonly=false, grid=false) %}
+  <obox-datepicker class="input-group{% if grid %} input-group-sm{% endif %}"
+                   data-date-kind="{{ kind }}" data-week-start="{{ ctx.locale.locale.first_week_day }}"
+                   data-invalid-date="{{ _('Enter a valid date.') }}" data-invalid-datetime="{{ _('Enter a valid date and time.') }}">
+    <input class="form-control{% if grid %} form-control-sm{% endif %}" type="text" autocomplete="off"
+           value="{{ value if value is not none else '' }}" placeholder="{{ _('Value…') if grid else 'YYYY-MM-DD HH:MM' if kind == 'datetime-local' else 'YYYY-MM-DD' }}"
+           {% if id %}id="{{ id }}"{% else %}aria-label="{{ label }}"{% endif %}{% if name %} name="{{ name }}"{% endif %}
+           {% if grid %}data-value{% endif %}{% if required %} required{% endif %}{% if readonly %} readonly{% endif %}>
+    {% if not readonly %}
+      <button class="btn btn-icon" type="button" data-date-toggle aria-haspopup="dialog" aria-expanded="false"
+              aria-label="{{ _('Open calendar for {field}', field=label) }}" title="{{ _('Open calendar') }}" hidden>
+        <i class="ti ti-calendar" aria-hidden="true"></i>
+      </button>
+    {% endif %}
+  </obox-datepicker>
+{% endmacro %}

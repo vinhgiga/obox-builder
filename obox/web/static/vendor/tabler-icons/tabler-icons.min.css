@@ -12,6 +12,7 @@
 }
 .ti-arrow-left::before { content: "\ea19"; }
 .ti-box::before { content: "\ea45"; }
+.ti-calendar::before { content: "\ea53"; }
 .ti-chevron-down::before { content: "\ea5f"; }
 .ti-device-floppy::before { content: "\eb62"; }
 .ti-eye::before { content: "\ea9a"; }

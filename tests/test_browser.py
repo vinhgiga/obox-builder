@@ -233,11 +233,38 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await root.get_by_role("button", name="Add condition", exact=True).first.click()
         await expect(root.get_by_label("Filter field").first).to_have_value("score")
         await root.get_by_label("Filter field").first.select_option(label="Created At")
-        await expect(root.locator("[data-value]").first).to_have_attribute("type", "datetime-local")
         await expect(root.get_by_label("Operator").first.locator("option:checked")).to_have_text(
             "Is on"
         )
+        date_value = root.get_by_role("textbox", name="Value", exact=True)
+        await date_value.fill("2025-02-01T00:00")
+        await expect(page.get_by_text("No matching records.")).to_be_visible()
+        calendar_button = root.get_by_role("button", name="Open calendar for Value")
+        filter_panel = page.locator("[data-menu=filter] .grid-panel")
+        scroll_geometry = (
+            "panel => [panel.scrollLeft, panel.scrollTop, panel.scrollWidth, panel.scrollHeight]"
+        )
+        original_scroll = await filter_panel.evaluate(scroll_geometry)
+        await calendar_button.click()
+        calendar = page.locator("[data-vc-input]:not([data-vc-calendar-hidden])")
+        await expect(calendar).to_be_visible()
+        assert await filter_panel.evaluate(scroll_geometry) == original_scroll
+        await calendar.locator('[data-vc="year"]').click()
+        await calendar.locator('[data-vc-years-year="2026"]').click()
+        await calendar.locator('[data-vc="month"]').click()
+        await calendar.locator('[data-vc-months-month="0"]').click()
+        day = calendar.locator('[data-vc-date="2026-01-01"] button')
+        await day.click()
+        await expect(date_value).to_have_value("2026-01-01T00:00")
+        await expect(record_count).to_have_text("150 records")
+        await expect(calendar).to_be_hidden()
+        assert await filter_panel.evaluate(scroll_geometry) == original_scroll
+        await calendar_button.click()
+        await day.press("Escape")
+        await expect(calendar_button).to_be_focused()
+        await expect(calendar).to_be_hidden()
         await root.get_by_label("Filter field").first.select_option(label="Score")
+        await expect(calendar_button).to_be_hidden()
         await root.get_by_label("Operator").first.select_option("gte")
         await root.get_by_role("spinbutton", name="Value").first.fill("120")
 

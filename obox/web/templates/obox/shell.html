@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="{{ ctx.url('/obox/assets/obox.css') }}">
   {% for url in styles %}<link rel="stylesheet" href="{{ url }}">{% endfor %}
   <script type="importmap" id="obox-imports" nonce="{{ ctx.request.state.obox_script_nonce }}">{{ {'imports': imports}|tojson }}</script>
+  <script src="{{ ctx.url('/obox/assets/vendor/vanilla-calendar-pro/index.js') }}" defer></script>
   <script src="{{ ctx.url('/obox/assets/vendor/tabler/tabler.min.js') }}" defer></script>
   <script src="{{ ctx.url('/obox/assets/htmx.min.js') }}" defer></script>
   <script src="{{ ctx.url('/obox/assets/grid.js') }}" type="module"></script>

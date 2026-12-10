@@ -1,3 +1,4 @@
+{% from "obox/datepicker.html" import datepicker with context %}
 {% macro menu(key, label, title, icon) %}
   <details class="grid-menu" data-menu="{{ key }}">
     <summary class="grid-tool" aria-label="{{ label }}" title="{{ label }}">
@@ -126,7 +127,7 @@
                   <option value="gt">{{ _('Greater than') }}</option><option value="gte">{{ _('At least') }}</option>
                   <option value="empty">{{ _('Is empty') }}</option><option value="notEmpty">{{ _('Is not empty') }}</option>
                 </select>
-                <input class="form-control form-control-sm" aria-label="{{ _('Value') }}" placeholder="{{ _('Value…') }}" data-value>
+                {{ datepicker('', _('Value'), grid=true) }}
                 <select class="form-select form-select-sm" aria-label="{{ _('Value') }}" data-boolean hidden>
                   <option value="">{{ _('Choose a value') }}</option><option value="true">{{ _('Yes') }}</option><option value="false">{{ _('No') }}</option>
                 </select>

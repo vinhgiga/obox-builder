@@ -411,7 +411,17 @@ async def test_question_inline_browser(polls):
         assert await page.evaluate("window.documentSentinel") == sentinel, "open grid"
         await page.get_by_role("link", name="New record").click()
         await page.get_by_label("Text", exact=True).fill("Choose a color")
-        await page.get_by_label("Pub Date").fill("2026-12-06T09:00")
+        pub_date = page.get_by_label("Pub Date", exact=True)
+        await pub_date.fill("2026-12-01T08:00")
+        await page.get_by_role("button", name="Open calendar for Pub Date").click()
+        calendar = page.locator("[data-vc-input]:not([data-vc-calendar-hidden])")
+        hour = calendar.locator('[data-vc-time-input="hour"] input')
+        await hour.fill("09")
+        await hour.press("Tab")
+        await expect(pub_date).to_have_value("2026-12-01T09:00")
+        await calendar.locator('[data-vc-date="2026-12-06"] button').click()
+        await expect(pub_date).to_have_value("2026-12-06T09:00")
+        await expect(calendar).to_be_hidden()
         choices = page.get_by_role("textbox", name="Choice text")
         await expect(choices).to_have_count(2)
         await expect(page.get_by_role("spinbutton", name="Choice votes").first).to_have_value("0")
@@ -430,6 +440,7 @@ async def test_question_inline_browser(polls):
             assert await page.evaluate("window.documentSentinel") == sentinel, "save new record"
         assert (await edit.value).ok
         await expect(page).to_have_url(url + f"{QUESTION}/1/edit")
+        await expect(pub_date).to_have_value("2026-12-06T09:00:00")
         await expect(choices).to_have_count(2)
         assert await page.evaluate("window.documentSentinel") == sentinel, "open edit form"
         await choices.first.fill("Orange")

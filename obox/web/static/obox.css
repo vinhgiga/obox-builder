@@ -86,12 +86,14 @@
 .grid-filter-heading { justify-content: flex-start; gap: .2rem; }
 .grid-filter-heading select { width: auto; max-width: 100%; font-weight: 500; }
 .grid-filter-row { display: flex; min-width: 0; border: 1px solid var(--tblr-border-color); border-radius: .4rem; background: var(--tblr-bg-surface); }
-.grid-filter-row > :is(.form-select, .form-control, button) { min-width: 0; min-height: 2rem; border: 0; border-radius: 0; box-shadow: none; }
+.grid-filter-row > :is(.form-select, obox-datepicker, button) { min-width: 0; min-height: 2rem; border: 0; border-radius: 0; box-shadow: none; }
 .grid-filter-row > :not([hidden]) ~ :not([hidden]) { border-inline-start: 1px solid var(--tblr-border-color); }
-.grid-filter-row > :is(.form-select, .form-control) { flex: 1; width: 0; }
+.grid-filter-row > :is(.form-select, obox-datepicker) { flex: 1; width: 0; }
 .grid-filter-row > [data-field] { flex: 1.25; }
 .grid-filter-row > button { flex: 0 0 2rem; }
-.grid-filter-row > :focus-visible { position: relative; z-index: 1; outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.grid-filter-row > :is(:focus-visible, obox-datepicker:focus-within) { position: relative; z-index: 1; outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.grid-filter-row > obox-datepicker > :is(input, button) { border-block: 0; border-inline-start: 0; border-radius: 0; box-shadow: none; }
+.grid-filter-row > obox-datepicker > button { min-width: 2rem; padding-inline: .25rem; }
 .grid-filter-actions { padding-top: .25rem; }
 .grid-rules { display: grid; gap: .375rem; }
 .grid-rules:empty { display: none; }
@@ -146,7 +148,7 @@
   .grid-rule { flex-wrap: wrap; }
   .grid-filter-entry { grid-template-columns: 3.5rem minmax(0, 1fr); gap: .25rem; }
   .grid-filter-row { flex-wrap: wrap; }
-  .grid-filter-row > :is(.form-select, .form-control) { flex: 1 1 6.5rem; width: 0; }
+  .grid-filter-row > :is(.form-select, obox-datepicker) { flex: 1 1 6.5rem; width: 0; }
   .grid-filter-heading { flex-wrap: wrap; }
 }
 .inline-choices { min-width: 0; border: var(--tblr-border-width) solid var(--tblr-border-color); padding: .75rem; border-radius: var(--tblr-border-radius); }
@@ -180,6 +182,11 @@
 .form > button { justify-self: start; }
 .record-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .record-form dd.form-control { background: var(--tblr-bg-surface-secondary); }
+.obox-calendar [data-vc='time'] { display: flex; justify-content: center; margin-top: .5rem; }
+.obox-calendar [data-vc-time='content'] { display: flex; align-items: center; gap: .25rem; }
+.obox-calendar [data-vc-time='content'] input { width: 2.5rem; padding: .25rem; text-align: center; color: var(--tblr-body-color); background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); }
+.obox-calendar [data-vc-time-input='minute']::before { content: ":"; margin-inline-end: .25rem; }
+.obox-calendar [data-vc-time='ranges'] { display: none; }
 .totals { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
 dd { margin: 0; overflow-wrap: anywhere; }
 dt { font-weight: 600; color: var(--tblr-secondary); }

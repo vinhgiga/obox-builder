@@ -1,3 +1,4 @@
+{% from "obox/datepicker.html" import datepicker with context %}
 {% if read_only %}
   <dl class="mb-0">
     <dt class="form-label">{{ _(field.label) }}</dt>
@@ -8,6 +9,13 @@
     <input class="form-check-input" type="checkbox" name="{{ field.name }}" value="true" {% if field.value is sameas true %}checked{% endif %}>
     <span class="form-check-label">{{ _(field.label) }}</span>
   </label>
+{% elif field.kind in ('date', 'datetime-local') %}
+  <div>
+    {% set id = 'field-' ~ field.name %}
+    {% set label = _(field.label) %}
+    <label class="form-label" for="{{ id }}">{{ label }}</label>
+    {{ datepicker(field.kind, label, field.value, name=field.name, id=id, required=field.required) }}
+  </div>
 {% else %}
   <label>
     <span class="form-label">{{ _(field.label) }}</span>

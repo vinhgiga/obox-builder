@@ -381,6 +381,14 @@ msgstr "Nhập tên vai trò dài từ 1 đến 150 ký tự"
 msgid "Enter a username and a password of 8-1024 characters"
 msgstr "Nhập tên người dùng và mật khẩu dài từ 8 đến 1024 ký tự"
 
+#: obox/web/templates/obox/datepicker.html:4
+msgid "Enter a valid date and time."
+msgstr "Nhập ngày và giờ hợp lệ."
+
+#: obox/web/templates/obox/datepicker.html:4
+msgid "Enter a valid date."
+msgstr "Nhập ngày hợp lệ."
+
 #: obox/web/templates/obox/grid.html:37
 msgid "Expand all"
 msgstr "Mở rộng tất cả"
@@ -785,6 +793,15 @@ msgstr "Trong hoặc trước ngày"
 #: obox/contrib/comments/templates/obox_comments/thread.html:125
 msgid "Open"
 msgstr "Đang mở"
+
+#: obox/web/templates/obox/datepicker.html:11
+msgid "Open calendar"
+msgstr "Mở lịch"
+
+#: obox/web/templates/obox/datepicker.html:11
+#, python-brace-format
+msgid "Open calendar for {field}"
+msgstr "Mở lịch cho {field}"
 
 #: obox/contrib/comments/templates/obox_comments/inbox.html:22
 msgid "Open comments"
@@ -1233,7 +1250,7 @@ msgstr "Người dùng"
 msgid "Value"
 msgstr "Giá trị"
 
-#: obox/web/templates/obox/grid.html:124
+#: obox/web/templates/obox/datepicker.html:6
 msgid "Value…"
 msgstr "Giá trị…"
 

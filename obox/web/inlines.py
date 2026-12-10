@@ -70,7 +70,11 @@ class Inline:
         values: dict[str, str] = {}
         for name in self.fields:
             default = self.schema.model_fields[name].default
-            if isinstance(default, (str, int, float, Decimal)):
+            if isinstance(default, datetime):
+                values[name] = default.isoformat()[:19]
+            elif isinstance(default, date):
+                values[name] = default.isoformat()
+            elif isinstance(default, (str, int, float, Decimal)):
                 values[name] = str(default).lower() if isinstance(default, bool) else str(default)
         return values
 

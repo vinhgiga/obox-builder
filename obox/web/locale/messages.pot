@@ -378,6 +378,14 @@ msgstr ""
 msgid "Enter a username and a password of 8-1024 characters"
 msgstr ""
 
+#: obox/web/templates/obox/datepicker.html:4
+msgid "Enter a valid date and time."
+msgstr ""
+
+#: obox/web/templates/obox/datepicker.html:4
+msgid "Enter a valid date."
+msgstr ""
+
 #: obox/web/templates/obox/grid.html:37
 msgid "Expand all"
 msgstr ""
@@ -780,6 +788,15 @@ msgstr ""
 
 #: obox/contrib/comments/templates/obox_comments/thread.html:125
 msgid "Open"
+msgstr ""
+
+#: obox/web/templates/obox/datepicker.html:11
+msgid "Open calendar"
+msgstr ""
+
+#: obox/web/templates/obox/datepicker.html:11
+#, python-brace-format
+msgid "Open calendar for {field}"
 msgstr ""
 
 #: obox/contrib/comments/templates/obox_comments/inbox.html:22
@@ -1227,7 +1244,7 @@ msgstr ""
 msgid "Value"
 msgstr ""
 
-#: obox/web/templates/obox/grid.html:124
+#: obox/web/templates/obox/datepicker.html:6
 msgid "Value…"
 msgstr ""
 
