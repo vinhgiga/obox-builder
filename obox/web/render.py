@@ -5,7 +5,6 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, s
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry, Route
-from obox.contrib.auth.apps import ADMIN_PATHS
 from obox.core.i18n import gettext_noop
 from obox.core.names import url_slug
 from obox.core.principal import SUPERUSER_PERMISSION
@@ -24,8 +23,13 @@ class Renderer:
             enable_async=True,
             autoescape=select_autoescape(),
         )
-        self.imports: dict[str, str] = {}
-        self.styles: list[str] = []
+        self.home_routes = {
+            route.app.name: route
+            for route in registry.routes
+            if route.action == "home" and route.app is not None
+        }
+        self.imports: dict[str, tuple[str, str]] = {}
+        self.styles: list[tuple[str, str]] = []
         for app in registry.apps:
             declarations: list[Any] = [app.config]
             declarations.extend(page.view for page in registry.pages if page.app is app)
@@ -45,12 +49,12 @@ class Renderer:
                         self.styles.append(url)
 
     @staticmethod
-    def asset(app: str, value: str) -> str:
+    def asset(app: str, value: str) -> tuple[str, str]:
         if value.startswith("/") or ".." in Path(value).parts:
             raise ValueError(f"Asset must be relative to {app}/static")
         if value.startswith(f"{app}/"):
             value = value[len(app) + 1 :]
-        return f"/obox/static/{url_slug(app)}/{value}"
+        return url_slug(app), value
 
     async def fragment(
         self,
@@ -73,7 +77,7 @@ class Renderer:
 
     def app_links(self, ctx: Context) -> dict[str, str]:
         return {
-            ctx.url(app.home_path): ctx.locale.gettext(label(app.label))
+            ctx.url_for(self.home_routes[app.name]): ctx.locale.gettext(label(app.label))
             for app in self.registry.apps
             if not app.is_contrib
         }
@@ -85,8 +89,8 @@ class Renderer:
         if not self.can_admin(ctx):
             return {}
         return {
-            ctx.url(ADMIN_PATHS["admin_user"]): ctx.locale.gettext("Users"),
-            ctx.url(ADMIN_PATHS["admin_role"]): ctx.locale.gettext("Roles"),
+            ctx.url_for("obox-admin-user"): ctx.locale.gettext("Users"),
+            ctx.url_for("obox-admin-role"): ctx.locale.gettext("Roles"),
         }
 
     async def index(self, ctx: Context, view: type[IndexView]) -> HTMLResponse:
@@ -116,7 +120,7 @@ class Renderer:
         resources: dict[str, tuple[str, bool]] = {}
         for item in routes:
             assert item.page is not None
-            resources.setdefault(item.page.name, (ctx.url(item.path), item.surface == "api"))
+            resources.setdefault(item.page.name, (ctx.url_for(item), item.surface == "api"))
         for item in self.registry.routes:
             if (
                 item.app is app
@@ -124,7 +128,7 @@ class Renderer:
                 and item.method == "GET"
                 and ctx.allows(item.permission)
             ):
-                resources[item.path.rsplit("/", 1)[-1]] = (ctx.url(item.path), False)
+                resources[item.path.rsplit("/", 1)[-1]] = (ctx.url_for(item), False)
         view = app.home_view
         return await self.page(
             ctx,
@@ -136,7 +140,7 @@ class Renderer:
                 for name, (url, api) in resources.items()
             ]
             + [
-                (ctx.locale.gettext(item.dashboard.title), ctx.url(item.path), False)
+                (ctx.locale.gettext(item.dashboard.title), ctx.url_for(item), False)
                 for item in self.registry.routes
                 if item.app is app
                 and item.action == "dashboard"
@@ -163,11 +167,12 @@ class Renderer:
         grids = self.grids(ctx)
         page = route.page if route else None
         app = page.app if page else (route.app if route else None)
+        home = self.home_routes.get(app.name) if app else None
         is_grid = bool(route and route.action == "list" and status == 200)
         if is_grid and route is not None:
             values["view_name"] = translate(view_label(route))
             values["views"] = {
-                ctx.url(item.path): translate(view_label(item))
+                ctx.url_for(item): translate(view_label(item))
                 for item in grids
                 if item.page is page
             }
@@ -178,7 +183,7 @@ class Renderer:
             if key not in resources or not item.grid:
                 resources[key] = item
         tabs = [
-            (ctx.url(item.path), translate(label(resource)), page is item.page)
+            (ctx.url_for(item), translate(label(resource)), page is item.page)
             for (app_label, resource), item in resources.items()
             if page is not None and app_label == page.app.label
         ]
@@ -190,7 +195,7 @@ class Renderer:
         )
         auth = self.registry.auth_config
         host_logout = (
-            request.url_for(auth.logout_route).path
+            ctx.url_for(auth.logout_route)
             if ctx.user is not None
             and auth is not None
             and auth.request_auth is not None
@@ -203,11 +208,14 @@ class Renderer:
             content=content,
             ctx=ctx,
             csrf=csrf,
-            imports={name: ctx.url(url) for name, url in self.imports.items()},
-            styles=[ctx.url(url) for url in self.styles],
+            imports={
+                name: ctx.asset(filename, app=slug)
+                for name, (slug, filename) in self.imports.items()
+            },
+            styles=[ctx.asset(filename, app=slug) for slug, filename in self.styles],
             links=self.links(ctx),
             app_name=translate(label(app.label)) if app else "",
-            app_url=ctx.url(app.home_path) if app else "",
+            app_url=ctx.url_for(home) if home else "",
             app_links={name: url for url, name in self.app_links(ctx).items()},
             resource_tabs=tabs,
             is_grid=is_grid,
@@ -237,7 +245,7 @@ class Renderer:
         links = self.admin_links(ctx)
         for route in self.grids(ctx):
             assert route.page is not None
-            links[ctx.url(route.path)] = ctx.locale.gettext(label(route.grid or route.page.name))
+            links[ctx.url_for(route)] = ctx.locale.gettext(label(route.grid or route.page.name))
         return links
 
     def grids(self, ctx: Context) -> list[Route]:

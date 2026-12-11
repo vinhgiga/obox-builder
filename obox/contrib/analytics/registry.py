@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from obox.apps.registry import IDENTIFIER, Route
 from obox.contrib.analytics.views import Bar, Count, Dashboard, Donut, Number, Pivot, Sum
 from obox.core.errors import RequestError
-from obox.core.names import snake_case, url_slug
+from obox.core.names import snake_case
 from obox.query.compiler import NUMERIC
 from obox.query.operators import value_as
 
@@ -36,9 +36,6 @@ class DashboardPage:
     title: str
     layout: list[tuple[str, ...]]
     panels: dict[str, DashboardSlot]
-
-    def panel_path(self, name: str) -> str:
-        return self.path + PANEL_PATH.format(panel=url_slug(name))
 
 
 def add_dashboard(registry: Registry, app: InstalledApp, view: object) -> None:

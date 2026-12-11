@@ -8,7 +8,7 @@ from fastapi import Response
 from sqlalchemy import delete, insert, select
 from starlette.responses import JSONResponse
 
-from obox.apps.registry import HOME_PATH, Route
+from obox.apps.registry import HOME_ROUTE, Route
 from obox.conf import Settings
 from obox.contrib.auth import (
     create_user,
@@ -22,7 +22,7 @@ from obox.contrib.auth import (
     set_password,
     user_principal,
 )
-from obox.contrib.auth.apps import LOGIN_PATH, PROFILE_PATH, USER_PATH, AuthConfig
+from obox.contrib.auth.apps import LOGIN_ROUTE, AuthConfig
 from obox.contrib.auth.models import Role, User, role_permissions, user_roles
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, not_found, unauthorized
@@ -71,7 +71,7 @@ async def login_response(ctx: Context, auth: AuthConfig, user: User) -> Response
         ):
             url = quote(destination, safe="/%:?#[]@!$&'()*+,;=")
             return navigate(ctx.request, ctx.url(url))
-    return navigate(ctx.request, ctx.url(HOME_PATH))
+    return navigate(ctx.request, ctx.url_for(HOME_ROUTE))
 
 
 async def login_page(
@@ -85,7 +85,7 @@ async def login_page(
         error=str(error) if error is not None else None,
         status=error.status if error is not None else 200,
         password_login=auth.password_login_enabled,
-        login_links=[(label, ctx.request.url_for(name).path) for label, name in auth.login_links],
+        login_links=[(label, ctx.url_for(name)) for label, name in auth.login_links],
     )
 
 
@@ -127,7 +127,7 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
         response = (
             Response(status_code=204)
             if api
-            else navigate(request, ctx.url(LOGIN_PATH if auth.login_enabled else HOME_PATH))
+            else navigate(request, ctx.url_for(LOGIN_ROUTE if auth.login_enabled else HOME_ROUTE))
         )
         response.delete_cookie(
             COOKIE,
@@ -196,7 +196,11 @@ async def account_route(route: Route, ctx: Context, renderer: Renderer) -> Respo
     elif not user.active:
         raise unauthorized()
 
-    back = ctx.url(USER_PATH.format(user_id=user.id) if target is not None else PROFILE_PATH)
+    back = (
+        ctx.url_for("obox-admin-user-detail", user_id=user.id)
+        if target is not None
+        else ctx.url_for("obox-profile")
+    )
     error = None
     if form is not None:
         try:
@@ -315,7 +319,7 @@ async def administration(route: Route, ctx: Context, renderer: Renderer) -> Resp
                     )
         else:
             raise RequestError(422, "INVALID_INPUT", "Unknown administration action")
-        return navigate(ctx.request, ctx.url(route.path))
+        return navigate(ctx.request, ctx.url_for(route))
 
     if user_page:
         if target := ctx.request.path_params.get("user_id"):

@@ -16,6 +16,7 @@ class OboxAttachments extends HTMLElement {
   connectedCallback() {
     if (this.list) return;
     this.files = JSON.parse(this.dataset.files);
+    this.urls = JSON.parse(this.dataset.urls);
     this.labels = JSON.parse(this.dataset.labels);
     this.maximum = JSON.parse(this.dataset.max);
     this.list = this.querySelector("[data-files-list]");
@@ -49,6 +50,13 @@ class OboxAttachments extends HTMLElement {
     this.error.hidden = !message;
   }
 
+  fileUrl(action, id) {
+    const pattern = this.urls[action];
+    const marker = "%7Bfile_id%7D";
+    const index = pattern.lastIndexOf(marker);
+    return pattern.slice(0, index) + encodeURIComponent(id) + pattern.slice(index + marker.length);
+  }
+
   async upload(file) {
     const base = this.dataset.url;
     const key = JSON.stringify(["obox-upload", this.dataset.actor, base, this.dataset.record,
@@ -57,7 +65,7 @@ class OboxAttachments extends HTMLElement {
     let state;
     if (upload) {
       try {
-        state = await this.request(`${base}/${upload}/state`);
+        state = await this.request(this.fileUrl("state", upload));
         if (state.attached || state.status === "failed" || state.size !== file.size) state = undefined;
       } catch (error) {
         if (error.status !== 404) throw error;
@@ -71,7 +79,7 @@ class OboxAttachments extends HTMLElement {
       upload = state.id;
       storage(key, upload);
     }
-    const path = `${base}/${upload}`;
+    const path = this.fileUrl("append", upload);
     const chunkSize = state.chunkSize;
     this.progress.max = file.size;
     this.progress.value = state.offset;
@@ -87,7 +95,7 @@ class OboxAttachments extends HTMLElement {
         retries = 0;
       } catch (error) {
         if ((error.status && error.status < 500 && error.status !== 409) || ++retries > 2) throw error;
-        state = await this.request(`${path}/state`);
+        state = await this.request(this.fileUrl("state", upload));
       }
       this.progress.value = state.offset;
     }
@@ -159,7 +167,7 @@ class OboxAttachments extends HTMLElement {
     this.list.replaceChildren(...this.files.map((file, index) => {
       const row = document.createElement("li");
       row.className = "border rounded p-2 d-flex align-items-center gap-2 flex-wrap";
-      const path = `${this.dataset.url}/${file.id}`;
+      const path = this.fileUrl("download", file.id);
       if (file.download && previewTypes.has(file.contentType)) {
         const video = file.contentType.startsWith("video/");
         const preview = document.createElement(video ? "video" : "img");
@@ -183,7 +191,7 @@ class OboxAttachments extends HTMLElement {
         name.setAttribute("hx-boost", "false");
       }
       row.append(name,
-        this.button(this.labels.rename, () => this.rename(file, path)),
+        this.button(this.labels.rename, () => this.rename(file, this.fileUrl("rename", file.id))),
         this.button(this.labels.up, () => this.move(index, index - 1), index === 0),
         this.button(this.labels.down, () => this.move(index, index + 1), index === this.files.length - 1),
         this.button(this.labels.remove, () => {

@@ -4,17 +4,16 @@ from datetime import date, datetime
 from decimal import Decimal
 from types import UnionType
 from typing import Annotated, TypeAliasType, Union, get_args, get_origin
-from urllib.parse import quote
 
 from pydantic import ValidationError
 from sqlalchemy import select
 from starlette.datastructures import FormData
 from starlette.responses import Response
 
-from obox.apps.registry import HOME_PATH, Route
+from obox.apps.registry import HOME_ROUTE, Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.files.fields import ACCESS
-from obox.contrib.files.web import display_files, upload_url
+from obox.contrib.files.web import display_files, file_url, upload_urls
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden
 from obox.core.i18n import gettext_noop
@@ -28,7 +27,7 @@ from obox.schema.registry import field_type_for, widgets
 from obox.web.context import Context
 from obox.widgets import Autocomplete, Select
 
-from .grid import display_value, field_kind, field_label, links
+from .grid import action_links, action_routes, display_value, field_kind, field_label
 from .http import navigate
 from .inlines import Inline, InlineRow, load_inlines, read_inline_tables
 from .render import Renderer, label
@@ -112,6 +111,8 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     )
     operation = route.action
     record_id = str(getattr(item, resource.pk.name)) if item is not None else None
+    routes = action_routes(renderer, route, ctx)
+    actions = action_links(ctx, routes, record_id)
     if operation == "read":
         assert item is not None
         assert record_id is not None
@@ -130,9 +131,24 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             inline_tables=tables,
             inline_kinds=inline_kinds,
             display_value=display_value,
-            actions=links(renderer, route, ctx, quote(record_id, safe="")),
+            actions=actions,
         )
 
+    submit = (
+        route
+        if route.method == "POST"
+        else next(
+            candidate
+            for candidate in renderer.registry.routes
+            if candidate.page is route.page
+            and candidate.surface == route.surface
+            and candidate.method == "POST"
+            and candidate.action == operation
+        )
+    )
+    form_action = (
+        ctx.url_for(submit, item_id=record_id) if record_id is not None else ctx.url_for(submit)
+    )
     title = ctx.locale.gettext(route.action.title())
     if route.page:
         message = {
@@ -143,7 +159,6 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         title = ctx.locale.gettext(
             message, resource=ctx.locale.gettext(route.page.name.replace("_", " "))
         )
-    actions = links(renderer, route, ctx)
     template = route.form.template if route.form else "obox/form.html"
     fields: Sequence[FieldName] = route.form.fields if route.form else []
     names = (
@@ -278,6 +293,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     fields=rows,
                     inlines=submitted,
                     operation=route.action,
+                    form_action=form_action,
                     error=str(error),
                     actions=actions,
                     status=422,
@@ -289,10 +305,13 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                 destination = "create"
             elif save_action == "update" and "update" in actions and item is not None:
                 destination = "update"
-        key = getattr(item, resource.pk.name) if item is not None else ""
-        target = actions.get(destination, "").replace("{item_id}", str(key))
-        if route.action == "delete" or not target:
-            target = actions.get("list", ctx.url(HOME_PATH))
+        target_route = routes.get(destination) if operation != "delete" else None
+        if target_route is not None and destination == "create":
+            target = ctx.url_for(target_route)
+        elif target_route is not None and item is not None:
+            target = ctx.url_for(target_route, item_id=str(getattr(item, resource.pk.name)))
+        else:
+            target = actions.get("list") or ctx.url_for(HOME_ROUTE)
         return navigate(ctx.request, target)
 
     rows = await form_fields(ctx, route, records, names, item, record_id)
@@ -319,6 +338,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         inline_tables=tables,
         inline_kinds=inline_kinds,
         operation=route.action,
+        form_action=form_action,
         actions=actions,
     )
 
@@ -344,7 +364,7 @@ async def readonly_fields(
         if name in resource.attachments:
             field.update(
                 template=widgets["attachment"],
-                url=upload_url(ctx, resource, resource.public_name(name)),
+                url=file_url(ctx, resource, resource.public_name(name), "file_create"),
                 files=await display_files(ctx, resource, name, value, record_id, editing=False),
             )
         fields.append(field)
@@ -373,15 +393,16 @@ async def form_fields(
             files = await display_files(ctx, resource, name, value, record_id, editing=True)
             rule = resource.attachments[name]
             user = records.ctx.user
+            creating = route.action == "create"
+            urls = upload_urls(
+                ctx, resource, name if creating else resource.public_name(name), creating=creating
+            )
             result.append(
                 {
                     "name": name,
                     "label": field_label(resource, name),
-                    "url": (
-                        upload_url(ctx, resource, name, creating=True)
-                        if route.action == "create"
-                        else upload_url(ctx, resource, resource.public_name(name))
-                    ),
+                    "url": urls["create"],
+                    "urls": urls,
                     "record_id": record_id,
                     "actor": str(user.id) if user else "",
                     "files": files,

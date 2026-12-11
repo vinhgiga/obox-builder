@@ -2,7 +2,7 @@
   <header class="comment-inbox-header">
     <strong>{{ _('Notifications') }}</strong>
     {% if items %}
-    <form action="{{ inbox_url }}/read-all" method="post" data-notification-form>
+    <form action="{{ ctx.url_for('obox-notifications-read-all') }}" method="post" data-notification-form>
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <button class="btn btn-sm" type="submit">{{ _('Mark all read') }}</button>
     </form>
@@ -17,7 +17,7 @@
       </div>
       <p class="mb-1">{% if not item.available %}{{ _('This record is unavailable.') }}{% elif not item.visible %}{{ _('This comment was deleted.') }}{% elif item.detail %}{{ item.detail }}{% else %}{{ _('Posted an attachment.') }}{% endif %}</p>
       {% if item.href or not item.read %}
-      <form action="{{ inbox_url }}/{{ item.id }}/read" method="post" data-notification-form>
+      <form action="{{ ctx.url_for('obox-notification-read', notification_id=item.id) }}" method="post" data-notification-form>
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <button class="btn btn-sm" type="submit">{{ _('Open comments') if item.href else _('Mark read') }}</button>
       </form>

@@ -8,11 +8,11 @@
     {% for column in columns %}
       <div role="cell" data-column="{{ column.name }}" class="{{ 'pin-left' if column.pin else '' }}{% if column.numeric or (row[column.name] is number and row[column.name] is not boolean) %} grid-number{% endif %}">{% if column.template %}{% with value=row[column.name] %}{% include column.template %}{% endwith %}{% else %}{{ localize(display_value(row[column.name], column.choices|default(none)), column.value_type) if row[column.name] is defined and row[column.name] is not none else '' }}{% endif %}</div>
     {% endfor %}
-    {% if actions.read or actions.get("update") or actions.delete %}
+    {% if row_routes.read or row_routes.get("update") or row_routes.delete %}
       <div role="cell" class="actions">
-        {% if actions.read %}<a href="{{ actions.read|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-eye" aria-hidden="true"></i> {{ _('View') }}</a>{% endif %}
-        {% if actions.get("update") %}<a href="{{ actions.get("update")|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-pencil" aria-hidden="true"></i> {{ _('Edit') }}</a>{% endif %}
-        {% if actions.delete %}<a href="{{ actions.delete|replace('{item_id}', row._id|string|urlencode) }}"><i class="ti ti-trash" aria-hidden="true"></i> {{ _('Delete') }}</a>{% endif %}
+        {% if row_routes.read %}<a href="{{ ctx.url_for(row_routes.read, item_id=row._id|string) }}"><i class="ti ti-eye" aria-hidden="true"></i> {{ _('View') }}</a>{% endif %}
+        {% if row_routes.get("update") %}<a href="{{ ctx.url_for(row_routes.get('update'), item_id=row._id|string) }}"><i class="ti ti-pencil" aria-hidden="true"></i> {{ _('Edit') }}</a>{% endif %}
+        {% if row_routes.delete %}<a href="{{ ctx.url_for(row_routes.delete, item_id=row._id|string) }}"><i class="ti ti-trash" aria-hidden="true"></i> {{ _('Delete') }}</a>{% endif %}
       </div>
     {% endif %}
   </div>

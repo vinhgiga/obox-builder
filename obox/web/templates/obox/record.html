@@ -3,7 +3,7 @@
 {% if operation == 'read' %}
 <div class="card record-form">
 {% else %}
-<form class="card record-form" method="post" action="{{ ctx.request.url.path }}">
+<form class="card record-form" method="post" action="{{ form_action }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
 {% endif %}
   <div class="card-body d-grid gap-3">

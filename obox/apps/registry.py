@@ -37,6 +37,9 @@ if TYPE_CHECKING:
     from obox.contrib.analytics.registry import DashboardPage
 
 HOME_PATH = "/obox"
+HOME_ROUTE = "obox-home"
+ASSET_ROUTE = "obox-assets"
+STATIC_ROUTE = "obox-app-static"
 ANALYTICS_APP = "obox.contrib.analytics"
 HISTORY_APP = "obox.contrib.history"
 FILES_APP = "obox.contrib.files"
@@ -120,9 +123,14 @@ class Route:
     dashboard: "DashboardPage | None" = None
     authenticated_only: bool = False
     form_widgets: dict[str, Widget] = field(default_factory=dict[str, Widget], hash=False)
+    name: str = ""
+
+    @property
+    def route_name(self) -> str:
+        return self.name or f"{self.method.lower()}_{self.path}"
 
 
-INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True)
+INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True, name=HOME_ROUTE)
 
 
 def optional_module(name: str) -> ModuleType | None:
@@ -279,8 +287,20 @@ class Registry:
                 self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
             for route in app.config.routes(self.settings):
                 self.add_route(route)
-        self.add_route(Route("GET", "/obox/assets/{asset:path}", "html", "asset", "", True))
-        self.add_route(Route("GET", "/obox/static/{app}/{asset:path}", "html", "static", "", True))
+        self.add_route(
+            Route("GET", "/obox/assets/{asset:path}", "html", "asset", "", True, name=ASSET_ROUTE)
+        )
+        self.add_route(
+            Route(
+                "GET",
+                "/obox/static/{app}/{asset:path}",
+                "html",
+                "static",
+                "",
+                True,
+                name=STATIC_ROUTE,
+            )
+        )
 
     def add_route(self, route: Route) -> None:
         shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))

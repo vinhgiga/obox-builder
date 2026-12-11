@@ -1,6 +1,6 @@
 {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
 {% if password_login %}
-<form class="card record-form" method="post" action="{{ ctx.url('/obox/auth/login') }}">
+<form class="card record-form" method="post" action="{{ ctx.url_for('obox-login-submit') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <div class="card-body d-grid gap-3">
     <label><span class="form-label">{{ _('Username') }}</span><input class="form-control" name="username" autocomplete="username" required></label>

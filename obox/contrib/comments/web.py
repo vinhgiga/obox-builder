@@ -1,7 +1,7 @@
 import re
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.responses import JSONResponse, Response
@@ -33,7 +33,7 @@ from obox.contrib.comments.service import (
     suggestions,
 )
 from obox.contrib.files.fields import ACCESS
-from obox.contrib.files.web import PREVIEW, upload_url
+from obox.contrib.files.web import PREVIEW, file_url, upload_urls
 from obox.core.errors import RequestError, forbidden, not_found
 from obox.core.i18n import gettext_noop
 from obox.web.context import Context
@@ -102,28 +102,47 @@ async def show_thread(
 ) -> Response:
     assert route.page is not None
     assert ctx.user is not None
-    base = ctx.url(f"{route.page.path}/{quote(record, safe='')}")
-    files_url = upload_url(ctx, route.page.resource, "comments")
+    resource = route.page.resource
+    routes = {
+        (item.action, item.method): item
+        for item in renderer.registry.routes
+        if item.page is route.page and item.surface == "html" and comments_route(item)
+    }
+
+    def comment_url(action: str, method: str = "GET", **params: object) -> str:
+        return ctx.url_for(routes[action, method], item_id=record, **params)
+
+    def attachment_url(file_id: str) -> str:
+        return file_url(ctx, resource, "comments", "file_download", file_id=file_id)
+
     allowed = renderer.registry.settings.comment_reactions
-    can_post = ctx.allows(f"{route.page.resource.key}.comment")
+    can_post = ctx.allows(f"{resource.key}.comment")
     filters = {"q": query.q, "status": query.status}
     cursor = page.meta.next_before
     next_query = urlencode({**filters, "before": str(cursor)}) if cursor is not None else ""
+    thread_path = ctx.url_for(route, item_id=record)
+    urls = (
+        upload_urls(ctx, resource, "comments")
+        if can_post and renderer.registry.files_enabled and ctx.allows(ACCESS)
+        else None
+    )
     values: dict[str, Any] = {
         "page": page,
         "query": query,
-        "base": base,
+        "comment_url": comment_url,
+        "attachment_url": attachment_url,
         "record_id": record,
-        "thread_url": f"{base}/comments?{urlencode(filters)}",
-        "next_url": f"{base}/comments?{next_query}" if next_query else "",
+        "thread_path": thread_path,
+        "thread_url": f"{thread_path}?{urlencode(filters)}",
+        "next_url": f"{thread_path}?{next_query}" if next_query else "",
         "can_post": can_post,
         "reactions": allowed,
         "reactors": reactors,
-        "files_url": files_url,
         "preview_types": PREVIEW,
         "segments": segments,
         "upload": {
-            "url": files_url,
+            "url": urls["create"],
+            "urls": urls,
             "record_id": record,
             "actor": ctx.user.id,
             "files": [],
@@ -132,7 +151,7 @@ async def show_thread(
             "name": "attachments",
             "value": "[]",
         }
-        if can_post and renderer.registry.files_enabled and ctx.allows(ACCESS)
+        if urls is not None
         else None,
         "csrf": ctx.csrf_token,
     }

@@ -17,7 +17,7 @@ from starlette.types import Receive, Scope, Send
 from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.conf import Settings, settings
 from obox.contrib.auth import AuthResult, csrf_check, login_user, read_principal
-from obox.contrib.auth.apps import ADMIN_PATHS, LOGIN_PATH
+from obox.contrib.auth.apps import ADMIN_PATHS, LOGIN_ROUTE
 from obox.contrib.auth.web import (
     account_route,
     administration,
@@ -40,7 +40,7 @@ from obox.query.fields import Fields
 from obox.resource.service import FinishWrite, Records
 from obox.views import IndexView
 from obox.web.api import api_contract, run_api
-from obox.web.context import HOME_ROUTE, Context, router_prefix
+from obox.web.context import Context, router_prefix
 from obox.web.forms import form_route, standalone_form_route
 from obox.web.grid import grid_route
 from obox.web.http import navigate
@@ -105,7 +105,7 @@ class Obox:
                 route.path,
                 self.endpoint(route),
                 methods=[route.method],
-                name=HOME_ROUTE if route is INDEX_ROUTE else f"{route.method.lower()}_{route.path}",
+                name=route.route_name,
                 status_code=status,
                 response_class=JSONResponse if api and status != 204 else Response,
                 response_model=response_model,
@@ -289,7 +289,7 @@ class Obox:
             return JSONResponse(payload, status_code=error.status)
         auth = self.registry.auth_config
         if error.status == 401 and auth is not None and auth.login_enabled:
-            return navigate(request, f"{router_prefix(request)}{LOGIN_PATH}")
+            return navigate(request, request.url_for(LOGIN_ROUTE).path)
         if route.dashboard is not None and route.action == "dashboard_panel" and ctx is not None:
             from obox.contrib.analytics.web import dashboard_error
 

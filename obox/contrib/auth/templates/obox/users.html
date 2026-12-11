@@ -16,8 +16,8 @@
             <td>
               {% if not user.superuser %}
                 <div class="d-flex flex-wrap gap-3">
-                  <a href="{{ ctx.url('/user/' ~ user.id) }}">{{ _('Manage') }}</a>
-                  <a href="{{ ctx.url('/user/' ~ user.id ~ '/reset-password') }}">{{ _('Reset password') }}</a>
+                  <a href="{{ ctx.url_for('obox-admin-user-detail', user_id=user.id) }}">{{ _('Manage') }}</a>
+                  <a href="{{ ctx.url_for('obox-admin-user-reset', user_id=user.id) }}">{{ _('Reset password') }}</a>
                 </div>
               {% endif %}
             </td>

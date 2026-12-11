@@ -1,4 +1,4 @@
-<form class="card record-form" method="post" action="{{ ctx.url('/user') }}">
+<form class="card record-form" method="post" action="{{ ctx.url_for('obox-admin-user-submit') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <input type="hidden" name="user" value="{{ user.id }}">
   <div class="card-body">
@@ -11,14 +11,14 @@
           <span class="form-check-label">{{ role.name }}</span>
         </label>
       {% else %}
-        <a href="{{ ctx.url('/role') }}">{{ _('Create role') }}</a>
+        <a href="{{ ctx.url_for('obox-admin-role') }}">{{ _('Create role') }}</a>
       {% endfor %}
     </fieldset>
   </div>
   <div class="card-footer d-flex flex-wrap gap-2">
     <button class="btn btn-primary" name="action" value="user-role">{{ _('Save roles') }}</button>
     <button class="btn btn-outline-secondary" name="action" value="user-active">{{ _('Disable user') if user.active else _('Enable user') }}</button>
-    <a class="btn btn-outline-secondary" href="{{ ctx.url('/user/' ~ user.id ~ '/reset-password') }}">{{ _('Reset password') }}</a>
-    <a class="btn btn-link" href="{{ ctx.url('/user') }}">{{ _('Back to users') }}</a>
+    <a class="btn btn-outline-secondary" href="{{ ctx.url_for('obox-admin-user-reset', user_id=user.id) }}">{{ _('Reset password') }}</a>
+    <a class="btn btn-link" href="{{ ctx.url_for('obox-admin-user') }}">{{ _('Back to users') }}</a>
   </div>
 </form>

@@ -213,7 +213,7 @@ def test_analytics_is_opt_in(monkeypatch):
     renderer = Renderer(registry)
     assert not any(route.dashboard for route in registry.routes)
     assert "analytics/dashboard.js" not in renderer.imports
-    assert "/obox/static/analytics/dashboard.css" not in renderer.styles
+    assert ("analytics", "dashboard.css") not in renderer.styles
     assert renderer.localization.select("vi").gettext("Try again") == "Try again"
 
     analytics = Registry(

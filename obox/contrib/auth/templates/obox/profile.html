@@ -7,6 +7,6 @@
     </dl>
   </div>
   {% if password_login %}<div class="card-footer">
-    <a class="btn btn-outline-secondary" href="{{ ctx.url('/reset-password') }}">{{ _('Change password') }}</a>
+    <a class="btn btn-outline-secondary" href="{{ ctx.url_for('obox-reset-password') }}">{{ _('Change password') }}</a>
   </div>{% endif %}
 </div>

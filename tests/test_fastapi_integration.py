@@ -1,12 +1,92 @@
+import json
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 import httpx
 from fastapi import Depends, FastAPI, Request
 from obox import IndexView, Obox, Schema
+from obox.apps.registry import Registry, Route
 from obox.conf import Settings
+from obox.web import application
+from obox.web.context import Context
 
 from tests.conftest import serve
 from tests.test_foundation import PASSWORD
+
+
+async def test_shell_reverses_asset_route_under_root_path(tmp_path, monkeypatch):
+    add_route = Registry.add_route
+
+    def relocate_asset(registry: Registry, route: Route) -> None:
+        if route.action == "asset":
+            route = replace(route, path="/assets/{asset:path}")
+        add_route(registry, route)
+
+    monkeypatch.setattr(Registry, "add_route", relocate_asset)
+    monkeypatch.setattr(application, "STATIC", tmp_path)
+    (tmp_path / "obox.css").write_text("body {}")
+    (tmp_path / "tệp #%.css").write_text("main {}")
+    framework = Obox(Settings(apps=[], database_url="sqlite+aiosqlite:///:memory:", _env_file=None))
+    app = FastAPI()
+    app.include_router(framework.router, prefix="/backoffice")
+
+    @app.get("/asset-links")
+    async def asset_links(request: Request):
+        async with framework.sessions() as session:
+            ctx = Context(request, session, None)
+            return [ctx.asset("tệp #%.css"), ctx.asset("vendor/a?b.css")]
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, root_path="/gateway"), base_url="http://test"
+        ) as client,
+    ):
+        base = "/gateway/backoffice"
+        home = await client.get(f"{base}/obox")
+        assert home.is_success
+        assert f'href="{base}/assets/obox.css"' in home.text
+        assert f'href="{base}/assets/vendor/tabler/tabler.min.css"' in home.text
+        assert f'href="{base}/obox"' in home.text
+        assert (await client.get(f"{base}/assets/obox.css")).text == "body {}"
+        links = (await client.get("/gateway/asset-links")).json()
+        assert links == [
+            f"{base}/assets/t%E1%BB%87p%20%23%25.css",
+            f"{base}/assets/vendor/a%3Fb.css",
+        ]
+        assert (await client.get(links[0])).text == "main {}"
+
+
+async def test_form_and_grid_urls_under_root_path(framework):
+    app = FastAPI()
+    app.include_router(framework.router, prefix="/backoffice")
+    base = "/gateway/backoffice"
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, root_path="/gateway"), base_url="http://test"
+        ) as client,
+    ):
+        article = f"{base}/fixture-app/article"
+        login = (await client.get(article)).headers["Location"]
+        assert login == f"{base}/obox/auth/login"
+        assert f'action="{login}"' in (await client.get(login)).text
+        csrf = (await client.get(f"{base}/v0/auth/csrf")).json()["csrfToken"]
+        signed_in = await client.post(
+            login,
+            headers={"HX-Request": "true"},
+            data={"_csrf": csrf, "username": "admin", "password": PASSWORD},
+        )
+        assert json.loads(signed_in.headers["HX-Location"])["path"] == f"{base}/obox"
+        assert f"Path={base}" in signed_in.headers["Set-Cookie"]
+
+        assert f'action="{article}/new"' in (await client.get(f"{article}/new")).text
+        query = f"{article}:query"
+        grid = await client.get(article)
+        assert f'data-path="{query}"' in grid.text
+        result = await client.post(query, headers={"HX-Request": "true"}, data={"q": "{}"})
+        assert result.is_success
+        assert 'id="grid-scroll"' in result.text
 
 
 async def test_obox_serves_asgi_directly(framework, monkeypatch):

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 AUTH_APP = "obox.contrib.auth"
 LOGIN_PATH = "/obox/auth/login"
+LOGIN_ROUTE = "obox-login"
 ADMIN_PATHS = {"admin_user": "/user", "admin_role": "/role"}
 PROFILE_PATH = "/profile"
 RESET_PATH = "/reset-password"
@@ -58,33 +59,82 @@ class AuthConfig(AppConfig):
 
         routes = [Route("GET", "/v0/auth/csrf", "api", "csrf", "", True)]
         if self.login_enabled:
-            routes.append(Route("GET", LOGIN_PATH, "html", "login", "", True))
+            routes.append(Route("GET", LOGIN_PATH, "html", "login", "", True, name=LOGIN_ROUTE))
         if self.password_login_enabled:
             routes.extend(
-                Route("POST", path, surface, "login", "", True)
-                for path, surface in ((LOGIN_PATH, "html"), ("/v0/auth/login", "api"))
+                [
+                    Route("POST", LOGIN_PATH, "html", "login", "", True, name="obox-login-submit"),
+                    Route("POST", "/v0/auth/login", "api", "login", "", True),
+                ]
             )
         if self.request_auth is None:
             routes.extend(
-                Route("POST", path, surface, "logout", "", True)
-                for path, surface in (("/obox/auth/logout", "html"), ("/v0/auth/logout", "api"))
+                [
+                    Route(
+                        "POST", "/obox/auth/logout", "html", "logout", "", True, name="obox-logout"
+                    ),
+                    Route("POST", "/v0/auth/logout", "api", "logout", "", True),
+                ]
             )
-        routes.append(Route("GET", PROFILE_PATH, "html", "profile", "", authenticated_only=True))
+        routes.append(
+            Route(
+                "GET",
+                PROFILE_PATH,
+                "html",
+                "profile",
+                "",
+                authenticated_only=True,
+                name="obox-profile",
+            )
+        )
         if self.password_login_enabled:
-            routes.extend(
-                Route(method, RESET_PATH, "html", "reset_password", "", authenticated_only=True)
-                for method in ("GET", "POST")
+            routes.append(
+                Route(
+                    "GET",
+                    RESET_PATH,
+                    "html",
+                    "reset_password",
+                    "",
+                    authenticated_only=True,
+                    name="obox-reset-password",
+                )
+            )
+            routes.append(
+                Route("POST", RESET_PATH, "html", "reset_password", "", authenticated_only=True)
             )
         if settings.admin_enabled:
             routes.extend(
-                Route(method, path, "html", action, SUPERUSER_PERMISSION)
+                Route(
+                    method,
+                    path,
+                    "html",
+                    action,
+                    SUPERUSER_PERMISSION,
+                    name=f"obox-{action.replace('_', '-')}{'-submit' if method == 'POST' else ''}",
+                )
                 for action, path in ADMIN_PATHS.items()
                 for method in ("GET", "POST")
             )
-            routes.append(Route("GET", USER_PATH, "html", "admin_user", SUPERUSER_PERMISSION))
+            routes.append(
+                Route(
+                    "GET",
+                    USER_PATH,
+                    "html",
+                    "admin_user",
+                    SUPERUSER_PERMISSION,
+                    name="obox-admin-user-detail",
+                )
+            )
             reset_path = USER_PATH + RESET_PATH
             routes.extend(
-                Route(method, reset_path, "html", "reset_password", SUPERUSER_PERMISSION)
+                Route(
+                    method,
+                    reset_path,
+                    "html",
+                    "reset_password",
+                    SUPERUSER_PERMISSION,
+                    name="obox-admin-user-reset" if method == "GET" else "",
+                )
                 for method in ("GET", "POST")
             )
         return routes

@@ -2,7 +2,6 @@ import os
 from datetime import UTC, datetime
 from mimetypes import guess_type
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from pydantic import Field, ValidationError
@@ -15,11 +14,11 @@ from obox.apps.registry import Registry, Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.comments.models import Comment, Discussion
 from obox.contrib.comments.service import FILE_FIELD, UPLOAD_RULE, record_key
+from obox.contrib.files.apps import FILE_ROUTES
 from obox.contrib.files.fields import (
     ACCESS,
     CREATE_UPLOAD_PATH,
     IMAGES,
-    UPLOAD_PATH,
     VIDEOS,
     AttachmentList,
 )
@@ -48,12 +47,39 @@ class RenameUpload(Schema):
     filename: str
 
 
-def upload_url(ctx: Context, resource: Resource, field: str, *, creating: bool = False) -> str:
+def file_url(
+    ctx: Context,
+    resource: Resource,
+    field: str,
+    action: str,
+    *,
+    creating: bool = False,
+    file_id: str | None = None,
+) -> str:
     app, page = resource.key.split(".", 1)
-    path = CREATE_UPLOAD_PATH if creating else UPLOAD_PATH
-    return ctx.url(
-        path.format(app=url_slug(app), resource=url_slug(page), field=quote(field, safe=""))
+    return ctx.url_for(
+        FILE_ROUTES[creating][action],
+        app=url_slug(app),
+        resource=url_slug(page),
+        field=field,
+        **({"file_id": file_id} if file_id is not None else {}),
     )
+
+
+def upload_urls(
+    ctx: Context, resource: Resource, field: str, *, creating: bool = False
+) -> dict[str, str]:
+    return {
+        action.removeprefix("file_"): file_url(
+            ctx,
+            resource,
+            field,
+            action,
+            creating=creating,
+            file_id=None if action == "file_create" else "{file_id}",
+        )
+        for action in FILE_ROUTES[creating]
+    }
 
 
 def metadata(file: File) -> dict[str, str | int | bool]:
@@ -108,6 +134,10 @@ async def display_files(
                 **metadata(file),
                 "download": not attached or ctx.allows(f"{resource.key}.read"),
             }
+            if not editing:
+                indexed[file.id]["url"] = file_url(
+                    ctx, resource, resource.public_name(name), "file_download", file_id=str(file.id)
+                )
     return [indexed[file_id] for file_id in dict.fromkeys(ids) if file_id in indexed]
 
 

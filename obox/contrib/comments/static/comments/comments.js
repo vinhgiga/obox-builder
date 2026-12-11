@@ -101,7 +101,7 @@ async function loadMore(root, link, selector, list, more) {
 async function updateUnread(bell) {
   if (!bell) return;
   try {
-    const response = await request(`${bell.dataset.url}/count`);
+    const response = await request(bell.dataset.countUrl);
     const { unread } = await response.json();
     const badge = bell.querySelector("[data-unread]");
     badge.textContent = new Intl.NumberFormat(document.documentElement.lang).format(unread);
@@ -218,7 +218,7 @@ document.addEventListener("change", (event) => {
     const root = select.closest("[data-comment-thread]");
     const level = select.value;
     select.selectedIndex = [...select.options].findIndex((option) => option.defaultSelected);
-    mutate(root, `${root.dataset.base}/following`, "PUT", { level });
+    mutate(root, root.dataset.followUrl, "PUT", { level });
   } else if (select.matches("[data-comment-filter] select")) {
     select.form.requestSubmit();
   }
@@ -248,7 +248,7 @@ document.addEventListener("input", (event) => {
   const controller = new AbortController();
   const timer = setTimeout(async () => {
     const root = input.closest("[data-comment-thread]");
-    const url = new URL(`${root.dataset.base}/comments/mentions`, window.location.origin);
+    const url = new URL(root.dataset.mentionsUrl, window.location.origin);
     url.searchParams.set("q", match[1]);
     try {
       const response = await request(url, { signal: controller.signal });

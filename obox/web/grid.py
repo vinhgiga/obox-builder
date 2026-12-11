@@ -79,17 +79,32 @@ class Group:
     row_offset: int = 0
 
 
-def links(
-    renderer: Renderer, route: Route, ctx: Context, item_id: Any = "{item_id}"
-) -> dict[str, str]:
+def action_routes(renderer: Renderer, route: Route, ctx: Context) -> dict[str, Route]:
     return {
-        candidate.action: ctx.url(candidate.path.replace("{item_id}", str(item_id)))
+        candidate.action: candidate
         for candidate in renderer.registry.routes
         if candidate.page is route.page
         and candidate.method == "GET"
         and candidate.surface == "html"
         and (candidate.public or ctx.allows(candidate.permission))
     }
+
+
+def action_links(
+    ctx: Context, routes: dict[str, Route], item_id: str | None = None
+) -> dict[str, str]:
+    links: dict[str, str] = {}
+    for action, route in routes.items():
+        if "{item_id}" not in route.path:
+            links[action] = ctx.url_for(route)
+        elif item_id is not None:
+            links[action] = ctx.url_for(route, item_id=item_id)
+        else:
+            # Custom templates can still use the item ID placeholder in actions.
+            links[action] = ctx.url_for(route, item_id="{item_id}").replace(
+                "%7Bitem_id%7D", "{item_id}"
+            )
+    return links
 
 
 def field_label(resource: Resource, name: str) -> str:
@@ -344,7 +359,20 @@ async def grid_route(
         query, grid=True, group_path=group_path, base_where=drill_where
     )
     rows = result["data"]
-    query_path = ctx.url(route.path if route.method == "POST" else f"{route.path}:query")
+    query_route = (
+        route
+        if route.method == "POST"
+        else next(
+            item
+            for item in renderer.registry.routes
+            if item.page is page
+            and item.surface == "html"
+            and item.method == "POST"
+            and item.action == "list"
+            and item.grid == route.grid
+        )
+    )
+    query_path = ctx.url_for(query_route)
     if drill is not None:
         query_path += "?" + urlencode({"where": drill})
     previous_query = (
@@ -360,7 +388,7 @@ async def grid_route(
                 {key if isinstance(key, str) else key["field"]: "asc"} for key in query.by
             ]
         next_query = dump(next_state)
-    html_links = links(renderer, route, ctx)
+    available_actions = action_routes(renderer, route, ctx)
     if query.by is None:
         grid_obj = grid()
         for row, item in zip(rows, items, strict=True):
@@ -405,7 +433,8 @@ async def grid_route(
         "previous_query": previous_query,
         "next_query": next_query,
         "query_path": query_path,
-        "actions": html_links,
+        "actions": action_links(ctx, available_actions),
+        "row_routes": available_actions,
         "display_value": display_value,
         "totals": totals,
         "metric_labels": METRIC_LABELS,
@@ -448,7 +477,7 @@ async def grid_route(
         sorts=field_options(records.fields, resource, "sort"),
         groups=groups,
         initial=dump(raw),
-        clear_drill=ctx.url(route.path) if drill_where is not None else "",
+        clear_drill=ctx.url_for(route) if drill_where is not None else "",
         messages={message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
         group_labels=[
             ctx.locale.gettext("Group"),

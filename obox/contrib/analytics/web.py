@@ -15,6 +15,7 @@ from obox.contrib.analytics.registry import DashboardSlot
 from obox.contrib.analytics.views import Bar, Donut, Number, Pivot
 from obox.core.errors import RequestError, not_found
 from obox.core.i18n import gettext_noop
+from obox.core.names import url_slug
 from obox.query.compiler import Compiler
 from obox.query.fields import Fields
 from obox.query.state import parse_query
@@ -71,12 +72,20 @@ async def dashboard_route(
     dashboard = route.dashboard
     assert dashboard is not None
     if route.action == "dashboard":
+        panel_route = next(
+            item
+            for item in registry.routes
+            if item.dashboard is dashboard and item.action == "dashboard_panel"
+        )
         return await renderer.page(
             ctx,
             "obox_analytics/dashboard.html",
             ctx.locale.gettext(dashboard.title),
             route=route,
             dashboard=dashboard,
+            panel_urls={
+                name: ctx.url_for(panel_route, panel=url_slug(name)) for name in dashboard.panels
+            },
             lanes=LANES,
             client_timeout=(PANEL_TIMEOUT + 2) * 1000,
             label=label,
@@ -125,7 +134,7 @@ async def dashboard_route(
                 if grid is not None and (x, y) in cells:
                     group = dict(zip(slot.by, (x, y)[: len(slot.by)], strict=True))
                     where = {"AND": [slot.where, group]} if slot.where else group
-                    href = ctx.url(grid.path) + "?" + urlencode({"where": dump(where)})
+                    href = ctx.url_for(grid) + "?" + urlencode({"where": dump(where)})
                 return Cell(format_value(value), href)
 
             if isinstance(panel, Bar) and panel.order == "-y":

@@ -1,7 +1,7 @@
 <title>{{ title }} · Obox</title>
 <div id="shell" class="page{% if is_grid %} app-grid-page{% endif %}">
   <header class="app-header d-print-none">
-    <a class="app-brand" href="{{ ctx.url('/obox') }}"><i class="ti ti-box" aria-hidden="true"></i> Obox</a>
+    <a class="app-brand" href="{{ ctx.url_for('obox-home') }}"><i class="ti ti-box" aria-hidden="true"></i> Obox</a>
     {% if app_name and app_links|length > 1 %}
       <details class="app-menu app-switch">
         <summary>{{ app_name }}</summary>
@@ -16,12 +16,12 @@
         <details class="app-menu">
           <summary><span class="app-avatar" aria-hidden="true">{{ ctx.user.username[:2]|upper }}</span>{{ ctx.user.username }}</summary>
           <div class="app-menu-panel">
-            <a href="{{ ctx.url('/profile') }}">{{ _('Profile') }}</a>
+            <a href="{{ ctx.url_for('obox-profile') }}">{{ _('Profile') }}</a>
             {% for url, name in admin_links.items() %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
             {% if host_logout %}
               <a href="{{ host_logout }}" hx-boost="false"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</a>
             {% elif obox_logout %}
-              <form method="post" action="{{ ctx.url('/obox/auth/logout') }}">
+              <form method="post" action="{{ ctx.url_for('obox-logout') }}">
                 <input type="hidden" name="_csrf" value="{{ csrf }}">
                 <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</button>
               </form>
@@ -29,7 +29,7 @@
           </div>
         </details>
       {% elif login_enabled %}
-        <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
+        <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url_for('obox-login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
       {% endif %}
     </div>
   </header>

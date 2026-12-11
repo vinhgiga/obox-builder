@@ -31,7 +31,8 @@ async def history_route(route: Route, ctx: Context, renderer: Renderer) -> Respo
     assert route.page is not None
     resource = route.page.resource
     cursor = ctx.request.query_params.get("before")
-    page = await read_history(ctx, resource, ctx.request.path_params["item_id"], cursor)
+    item_id = ctx.request.path_params["item_id"]
+    page = await read_history(ctx, resource, item_id, cursor)
     if route.surface == "api":
         return JSONResponse(page.model_dump(mode="json", by_alias=True))
 
@@ -48,7 +49,7 @@ async def history_route(route: Route, ctx: Context, renderer: Renderer) -> Respo
         "times": {entry.id: ctx.locale.relative_time(entry.at) for entry in page.data},
         "continuation": fragment and cursor is not None,
         "next_url": (
-            f"{ctx.request.url.path}?before={page.meta.next_before}"
+            f"{ctx.url_for(route, item_id=item_id)}?before={page.meta.next_before}"
             if page.meta.next_before is not None
             else ""
         ),

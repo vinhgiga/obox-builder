@@ -3,12 +3,13 @@
     <dt class="form-label">{{ _(field.label) }}</dt>
     <dd class="form-control record-value mb-0">
       {% for file in field.files %}
-        <div>{% if file.download %}<a href="{{ field.url }}/{{ file.id }}" hx-boost="false">{{ file.filename }}</a>{% else %}{{ file.filename }}{% endif %}</div>
+        <div>{% if file.download %}<a href="{{ file.url }}" hx-boost="false">{{ file.filename }}</a>{% else %}{{ file.filename }}{% endif %}</div>
       {% else %}—{% endfor %}
     </dd>
   </dl>
 {% else %}
   <obox-attachments class="d-grid gap-2" data-url="{{ field.url }}" data-record="{{ field.record_id or '' }}"
+    data-urls='{{ field.urls|tojson }}'
     data-actor="{{ field.actor }}" data-files='{{ field.files|tojson }}' data-max='{{ field.max_count|tojson }}'
     data-labels='{{ {"rename": _("Rename"), "remove": _("Remove"), "up": _("Move up"), "down": _("Move down"), "failed": _("Upload failed. Select the file again to retry."), "maximum": _("Attachment count is outside the allowed range"), "name": _("File name"), "wait": _("Wait for the upload to finish.")}|tojson }}'>
     <label>

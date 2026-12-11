@@ -2,7 +2,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import aliased
@@ -11,7 +10,7 @@ from starlette.responses import JSONResponse, Response
 from obox.apps.registry import Registry, Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.auth.models import User
-from obox.contrib.comments.apps import INBOX
+from obox.contrib.comments.apps import INBOX_ROUTE
 from obox.contrib.comments.models import Comment, Discussion, Notification
 from obox.contrib.comments.queries import serialize
 from obox.contrib.comments.schemas import PAGE_SIZE, PageMeta
@@ -38,7 +37,7 @@ async def inbox_items(
         and ctx.allows(route.permission)
     }
     html = {
-        route.page.resource.key
+        route.page.resource.key: route
         for route in registry.routes
         if route.action == "comments"
         and not route.custom
@@ -46,7 +45,7 @@ async def inbox_items(
         and route.surface == "html"
     }
     read = {
-        route.page.resource.key
+        route.page.resource.key: route
         for route in registry.routes
         if route.action == "read"
         and route.page is not None
@@ -94,13 +93,13 @@ async def inbox_items(
         can_view = (discussion.resource, discussion.record_id) in allowed
         href = ""
         if can_view and discussion.resource in html:
-            page = pages[discussion.resource]
-            pk = quote(discussion.record_id, safe="")
-            base = f"{page.path}/{pk}"
-            suffix = "?comments" if discussion.resource in read else "/comments"
+            resource = discussion.resource
+            target = read.get(resource, html[resource])
+            href = ctx.url_for(target, item_id=discussion.record_id)
+            suffix = "?comments" if resource in read else ""
             if resolved:
-                suffix += "&status=resolved" if "?" in suffix else "?status=resolved"
-            href = ctx.url(base + suffix)
+                suffix += "&status=resolved" if suffix else "?status=resolved"
+            href += suffix
         visible = content.data.get(comment.id) if comment is not None else None
         detail = ""
         if visible:
@@ -148,7 +147,7 @@ async def run_inbox(route: Route, ctx: Context, renderer: Renderer) -> Response:
         .outerjoin(parent, parent.id == Comment.parent_id)
         .where(key)
     )
-    url = ctx.url(INBOX)
+    url = ctx.url_for(INBOX_ROUTE)
     if route.method == "POST":
         fragment = ctx.request.headers.get(FRAGMENT) == "true"
         token = (

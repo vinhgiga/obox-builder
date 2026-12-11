@@ -1,6 +1,6 @@
 {% macro editor(id, text='', parent='', editing=false) %}
   <form class="comment-editor" method="post" data-comment-form data-method="{{ 'PATCH' if editing else 'POST' }}"
-        data-url="{{ base }}/comments{% if editing %}/{{ id }}{% endif %}" data-parent="{{ parent }}">
+        data-url="{{ comment_url('comment_edit', 'PATCH', comment_id=id) if editing else comment_url('comment_create', 'POST') }}" data-parent="{{ parent }}">
     <label class="form-label" for="comment-text-{{ 'edit-' if editing else 'post-' }}{{ id }}">
       {{ _('Edit comment') if editing else (_('Write a reply') if parent else _('Write a comment')) }}
     </label>
@@ -29,7 +29,6 @@
 
 {% macro item(comment, root=false) %}
   {% set author = comment.author.id == ctx.user.id|string %}
-  {% set path = base ~ '/comments/' ~ comment.id %}
   <li class="comment-entry" data-comment-id="{{ comment.id }}">
     <div class="comment-byline">
       <strong>{{ _('Deleted user') if comment.author.label == 'Deleted user' else comment.author.label }}</strong>
@@ -51,7 +50,7 @@
         <ul role="list" class="comment-files list-unstyled mb-0">
           {% for file in comment.attachments %}
           <li>
-            {% set url = files_url ~ '/' ~ file.id %}
+            {% set url = attachment_url(file.id) %}
             {% if file.content_type in preview_types %}
               {% if file.content_type.startswith('video/') %}<video controls preload="none" src="{{ url }}?preview=1" aria-label="{{ file.filename }}"></video>
               {% else %}<img loading="lazy" src="{{ url }}?preview=1" alt="{{ file.filename }}">{% endif %}
@@ -67,8 +66,9 @@
           {% for reaction in comment.reactions %}
             {% set names = reactors.get(comment.id, {}).get(reaction.emoji, [])|join(', ') %}
             {% if can_post %}
+              {% set method = 'DELETE' if reaction.reacted else 'PUT' %}
               <button class="btn btn-sm" type="button" title="{{ names }}" aria-pressed="{{ 'true' if reaction.reacted else 'false' }}"
-                      data-comment-action="{{ path }}/reactions/{{ reaction.emoji|urlencode }}" data-method="{{ 'DELETE' if reaction.reacted else 'PUT' }}">{{ reaction.emoji }} {{ localize(reaction.count) }}</button>
+                      data-comment-action="{{ comment_url('comment_reaction', method, comment_id=comment.id, emoji=reaction.emoji) }}" data-method="{{ method }}">{{ reaction.emoji }} {{ localize(reaction.count) }}</button>
             {% else %}<span class="badge" title="{{ names }}">{{ reaction.emoji }} {{ localize(reaction.count) }}</span>{% endif %}
           {% endfor %}
           {% set present = comment.reactions|map(attribute='emoji')|list %}
@@ -77,7 +77,7 @@
               <summary class="btn btn-sm" aria-label="{{ _('Add reaction') }}"><i class="ti ti-mood-smile" aria-hidden="true"></i></summary>
               <div class="comment-reaction-options" role="group" aria-label="{{ _('Reactions') }}">
                 {% for emoji in reactions if emoji not in present %}
-                  <button class="btn btn-sm" type="button" data-comment-action="{{ path }}/reactions/{{ emoji|urlencode }}" data-method="PUT">{{ emoji }}</button>
+                  <button class="btn btn-sm" type="button" data-comment-action="{{ comment_url('comment_reaction', 'PUT', comment_id=comment.id, emoji=emoji) }}" data-method="PUT">{{ emoji }}</button>
                 {% endfor %}
               </div>
             </details>
@@ -88,10 +88,11 @@
     {% if can_post %}
       <div class="comment-actions">
         {% if root %}
-          <button type="button" class="btn btn-sm" data-comment-action="{{ path }}/resolved" data-method="{{ 'DELETE' if comment.resolved_at else 'PUT' }}">{{ _('Reopen') if comment.resolved_at else _('Resolve') }}</button>
+          {% set method = 'DELETE' if comment.resolved_at else 'PUT' %}
+          <button type="button" class="btn btn-sm" data-comment-action="{{ comment_url('comment_resolved', method, comment_id=comment.id) }}" data-method="{{ method }}">{{ _('Reopen') if comment.resolved_at else _('Resolve') }}</button>
         {% endif %}
         {% if not comment.deleted and (author or ctx.user.is_superuser) %}
-          <button type="button" class="btn btn-sm" data-comment-action="{{ path }}" data-method="DELETE"
+          <button type="button" class="btn btn-sm" data-comment-action="{{ comment_url('comment_delete', 'DELETE', comment_id=comment.id) }}" data-method="DELETE"
                   data-confirm="{{ _('Delete this comment?') }}">{{ _('Delete') }}</button>
         {% endif %}
       </div>
@@ -116,10 +117,11 @@
   </li>
 {% endmacro %}
 
-<section class="comment-thread" hx-boost="false" data-comment-thread data-url="{{ thread_url }}" data-base="{{ base }}" data-csrf="{{ csrf }}"
+<section class="comment-thread" hx-boost="false" data-comment-thread data-url="{{ thread_url }}" data-csrf="{{ csrf }}"
+         data-follow-url="{{ comment_url('comment_follow', 'PUT') }}" data-mentions-url="{{ comment_url('comment_mentions') }}"
          data-load-error="{{ _('Could not load comments. Try again.') }}" data-action-error="{{ _('Could not save the comment change. Try again.') }}">
   <header class="comment-thread-header">
-    <form class="comment-filters" action="{{ base }}/comments" method="get" data-comment-filter>
+    <form class="comment-filters" action="{{ thread_path }}" method="get" data-comment-filter>
       <input class="form-control form-control-sm" type="search" name="q" value="{{ query.q }}" placeholder="{{ _('Search comments') }}" aria-label="{{ _('Search comments') }}">
       <select class="form-select form-select-sm" name="status" aria-label="{{ _('Discussion status') }}">
         {% for value, label in [('open', _('Open')), ('resolved', _('Resolved')), ('all', _('All'))] %}
