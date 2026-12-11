@@ -9,6 +9,33 @@ from tests.conftest import serve
 from tests.test_foundation import PASSWORD
 
 
+async def test_obox_serves_asgi_directly(framework, monkeypatch):
+    events: list[str] = []
+
+    async def startup():
+        events.append("startup")
+
+    async def shutdown():
+        events.append("shutdown")
+
+    config = next(app.config for app in framework.registry.apps if app.label == "fixture_app")
+    monkeypatch.setattr(config, "on_startup", startup)
+    monkeypatch.setattr(config, "on_shutdown", shutdown)
+
+    async with serve(framework) as url, httpx.AsyncClient(base_url=url) as client:
+        assert events == ["startup"]
+        for path in ("/", "/obox"):
+            response = await client.get(path)
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/html")
+        assert (await client.get("/docs")).status_code == 200
+        paths = (await client.get("/openapi.json")).json()["paths"]
+        assert "get" in paths["/v0/fixture-app/notice"]
+        assert "/" not in paths
+        assert "/obox" not in paths
+    assert events == ["startup", "shutdown"]
+
+
 async def test_include_router_preserves_host_configuration(framework, monkeypatch):
     events: list[str] = []
 

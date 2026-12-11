@@ -1,5 +1,15 @@
-def test_project_imports():
-    from main import app
+from unittest import IsolatedAsyncioTestCase
 
-    assert app.url_path_for("index") == "/"
-    assert app.url_path_for("obox-home") == "/obox"
+import httpx
+
+
+class TestProject(IsolatedAsyncioTestCase):
+    async def test_index(self):
+        from main import app
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            for path in ("/", "/obox"):
+                response = await client.get(path)
+                assert response.status_code == 200
+                assert response.headers["content-type"].startswith("text/html")

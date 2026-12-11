@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.responses import FileResponse, JSONResponse
+from starlette.types import Receive, Scope, Send
 
 from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
 from obox.conf import Settings, settings
@@ -48,6 +49,8 @@ STATIC = Path(__file__).resolve().parent / "static"
 
 
 class Obox:
+    """Serve an Obox project directly or include its router in a FastAPI host."""
+
     def __init__(self, config: Settings | None = None, *, settings_module: str | None = None):
         self.config = config if config is not None else settings.get(settings_module)
         self.registry = Registry(self.config)
@@ -98,6 +101,15 @@ class Obox:
                 include_in_schema=api and route.action not in {"csrf", "login", "logout"},
                 openapi_extra=extra,
             )
+
+        self._app = FastAPI()
+        self._app.include_router(self.router)
+        self._app.add_api_route(
+            "/", self.index_view(), methods=["GET"], name="index", include_in_schema=False
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self._app(scope, receive, send)
 
     def index_view(
         self, view: type[IndexView] = IndexView

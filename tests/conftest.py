@@ -25,8 +25,6 @@ def mount_obox(obox: Obox) -> FastAPI:
 
 @asynccontextmanager
 async def serve(app: FastAPI | Obox) -> AsyncIterator[str]:
-    if isinstance(app, Obox):
-        app = mount_obox(app)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]

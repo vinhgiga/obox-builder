@@ -80,13 +80,18 @@ stylesheet through `AppConfig.styles`.
 
 ## Start a project
 
-Install the Obox wheel in your uv environment and run:
+Install the Obox wheel in your uv environment. For a local wheel, set
+`UV_FIND_LINKS` to the directory containing it so uv can resolve Obox in the
+generated project.
 
 ```sh
 obox startproject demo
 cd demo
-obox startapp polls
+uv run obox startapp polls
 ```
+
+The generated `main.py` serves `app = Obox()` directly and loads `settings.py`
+by default. Set `OBOX_SETTINGS_MODULE` to use a different Python module.
 
 Add `"polls"` to `Settings.apps` in `settings.py`. Declare your models and
 views, then run `uv run obox makemigrations -m initial`, `uv run obox migrate`
