@@ -1,3 +1,5 @@
+import { fileUrl, uploadFile } from "./upload.js";
+
 const previewTypes = new Set([
   "image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "video/mp4", "video/webm",
 ]);
@@ -51,56 +53,24 @@ class OboxAttachments extends HTMLElement {
   }
 
   fileUrl(action, id) {
-    const pattern = this.urls[action];
-    const marker = "%7Bfile_id%7D";
-    const index = pattern.lastIndexOf(marker);
-    return pattern.slice(0, index) + encodeURIComponent(id) + pattern.slice(index + marker.length);
+    return fileUrl(this.urls[action], id);
   }
 
   async upload(file) {
     const base = this.dataset.url;
     const key = JSON.stringify(["obox-upload", this.dataset.actor, base, this.dataset.record,
       file.name, file.size, file.lastModified]);
-    let upload = storage(key);
-    let state;
-    if (upload) {
-      try {
-        state = await this.request(this.fileUrl("state", upload));
-        if (state.attached || state.status === "failed" || state.size !== file.size) state = undefined;
-      } catch (error) {
-        if (error.status !== 404) throw error;
-      }
-    }
-    if (!state) {
-      state = await this.request(base, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, size: file.size, recordId: this.dataset.record || null }),
-      });
-      upload = state.id;
-      storage(key, upload);
-    }
-    const path = this.fileUrl("append", upload);
-    const chunkSize = state.chunkSize;
     this.progress.max = file.size;
-    this.progress.value = state.offset;
-    let retries = 0;
-    while (state.status === "pending") {
-      const offset = state.offset;
-      try {
-        state = await this.request(path, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/offset+octet-stream", "Upload-Offset": String(offset) },
-          body: file.slice(offset, offset + chunkSize),
-        });
-        retries = 0;
-      } catch (error) {
-        if ((error.status && error.status < 500 && error.status !== 409) || ++retries > 2) throw error;
-        state = await this.request(this.fileUrl("state", upload));
-      }
-      this.progress.value = state.offset;
-    }
+    const state = await uploadFile(file, {
+      urls: this.urls,
+      request: (url, options) => this.request(url, options),
+      recordId: this.dataset.record || null,
+      uploadId: storage(key),
+      onUploadId: (id) => storage(key, id),
+      onProgress: (offset) => { this.progress.value = offset; },
+      failedMessage: this.labels.failed,
+    });
     storage(key, null);
-    if (state.status !== "ready" || state.attached) throw new Error(this.labels.failed);
     return { ...state, download: true };
   }
 
