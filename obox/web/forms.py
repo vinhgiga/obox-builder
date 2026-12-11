@@ -23,6 +23,7 @@ from obox.db.types import FieldName, field_name
 from obox.query.state import Json, is_array
 from obox.resource.service import InlineChanges, Records
 from obox.schema import Schema
+from obox.schema.choices import choice_options
 from obox.schema.registry import field_type_for, widgets
 from obox.web.context import Context
 from obox.widgets import Autocomplete, Select
@@ -198,6 +199,10 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     and (
                         relation is not None
                         or (
+                            schema is not None
+                            and choice_options(schema.model_fields[name].annotation)[1]
+                        )
+                        or (
                             column is not None
                             and column.column is not None
                             and column.column.nullable
@@ -228,18 +233,17 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     else:
                         data[name] = value
             try:
-                if route.form is not None:
-                    for name, widget in route.form.widgets.items():
-                        value = form_data.get(name)
-                        if isinstance(widget, Select) and (
-                            not isinstance(value, str) or value not in widget.options
-                        ):
-                            raise RequestError(
-                                422,
-                                "INVALID_INPUT",
-                                gettext_noop("Select a valid option"),
-                                name,
-                            )
+                for name, widget in route.form_widgets.items():
+                    value = form_data.get(name)
+                    if isinstance(widget, Select) and (
+                        not isinstance(value, str) or value not in widget.options
+                    ):
+                        raise RequestError(
+                            422,
+                            "INVALID_INPUT",
+                            gettext_noop("Select a valid option"),
+                            name,
+                        )
                 changes: dict[str, InlineChanges] = {}
                 if operation != "delete":
                     for inline in inlines:
@@ -327,6 +331,10 @@ async def readonly_fields(
     fields: list[Json] = []
     for alias, value in data.items():
         name = names.get(alias, alias)
+        schema_field = resource.schemas["read"].model_fields.get(name)
+        if schema_field is not None and isinstance(value, str):
+            options, _ = choice_options(schema_field.annotation)
+            value = options.get(value, value)
         field: Json = {
             "label": field_label(resource, name),
             "value": display_value(value) if name in resource.relations else value,
@@ -387,11 +395,28 @@ async def form_fields(
         relation_name = resource.foreign_relations.get(name, name)
         relation = resource.relations.get(relation_name)
         kind, options, multiple = "text", [], False
-        widget = route.form.widgets.get(name) if route.form is not None else None
-        if isinstance(widget, Select):
+        widget = route.form_widgets.get(name)
+        schema_field = schema.model_fields[name] if schema is not None else None
+        inferred, _ = (
+            choice_options(schema_field.annotation)
+            if widget is None and schema_field is not None and column is not None
+            else ({}, False)
+        )
+        select_options = widget.options if isinstance(widget, Select) else inferred or None
+        if select_options is not None:
             kind = "select"
-            options = list(widget.options.items())
-            if value not in (None, "") and str(value) not in widget.options:
+            options = list(select_options.items())
+            if (
+                item is None
+                and data is None
+                and schema_field is not None
+                and route.action == "create"
+                and widget is None
+            ):
+                default = schema_field.default
+                if isinstance(default, str) and default in select_options:
+                    value = default
+            if value not in (None, "") and str(value) not in select_options:
                 options.append((str(value), str(value)))
         elif isinstance(widget, Autocomplete):
             kind = "autocomplete"
@@ -437,7 +462,7 @@ async def form_fields(
                     getattr(child, target.pk.name)
                     for child in related.get(getattr(item, resource.pk.name), [])
                 ]
-        elif column is not None:
+        elif column is not None and select_options is None:
             kind = {
                 int: "number",
                 float: "number",

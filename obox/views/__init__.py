@@ -131,6 +131,7 @@ class ModelView[T: Base]:
     apis: ClassVar[Sequence[str]] = []
     public_views: ClassVar[Sequence[str | type[GridView[Any]] | type[FormView[Any]]]] = []
     public_apis: ClassVar[Sequence[str]] = []
+    form_widgets: ClassVar[dict[str, Widget]] = {}
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
 

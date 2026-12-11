@@ -1,14 +1,16 @@
 import os
+from typing import Literal
 
 import httpx
 import pytest
-from obox import Autocomplete
+from obox import Autocomplete, FormView, Obox, Schema, Select
 from obox.apps.registry import Registry
+from obox.schema import TextChoices
 from sqlalchemy import select
 
 from tests.conftest import serve
 from tests.fixture_app.models import Kit
-from tests.fixture_app.views import KitCreateForm
+from tests.fixture_app.views import KitCreateForm, KitResource, KitView
 from tests.test_foundation import PASSWORD, login
 
 FORM_URL = "/fixture-app/send-email"
@@ -128,11 +130,94 @@ async def test_model_form_widgets(framework, framework_app):
         assert '<option value="OK" selected>Good</option>' in update.text
 
 
-def test_form_widgets_must_reference_declared_fields(framework, monkeypatch):
-    with monkeypatch.context() as patch:
-        patch.setattr(KitCreateForm, "widgets", {"missing": Autocomplete()})
-        with pytest.raises(ValueError, match="invalid form widget fields"):
-            Registry(framework.registry.settings)
+@pytest.mark.parametrize(
+    ("owner", "attribute"), [(KitCreateForm, "widgets"), (KitView, "form_widgets")]
+)
+def test_form_widgets_must_reference_declared_fields(framework, monkeypatch, owner, attribute):
+    monkeypatch.setattr(owner, attribute, {"missing": Autocomplete()})
+    with pytest.raises(ValueError, match="invalid form widget fields"):
+        Registry(framework.registry.settings)
+
+
+async def test_text_choices_and_shared_form_widgets(framework, monkeypatch):
+    class KitStatus(TextChoices):
+        ACTIVE = "A", "Active"
+        RETIRED = "R", "Retired"
+
+    type Status = KitStatus
+
+    class KitInput(Schema):
+        id: int | None = None
+        code: str
+        status: Status = KitStatus.ACTIVE
+        location: Literal["North", "South"]
+        category: str | None = None
+
+    class UpdateKit(FormView[Kit]):
+        action = "update"
+        widgets = {"category": Autocomplete(lambda ctx: ["Update category"])}
+
+    monkeypatch.setattr(KitResource, "schema", KitInput)
+    monkeypatch.setattr(KitView, "views", ["list", "read", "create", UpdateKit])
+    monkeypatch.setattr(KitView, "apis", ["read"])
+    monkeypatch.setattr(
+        KitView,
+        "form_widgets",
+        {
+            "category": Select({"shared": "Shared category"}),
+            "code": Autocomplete(lambda ctx: ["Shared code"]),
+        },
+    )
+    app = Obox(framework.config)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            headers = await login(client)
+            page = await client.get(f"{KIT_URL}/new")
+            assert page.status_code == 200, page.text
+            assert '<option value="A" selected>Active</option>' in page.text
+            assert '<option value="R" >Retired</option>' in page.text
+            assert '<option value="North" >North</option>' in page.text
+            assert '<option value="shared" >Shared category</option>' in page.text
+            assert '<option value="Shared code"></option>' in page.text
+
+            data = {
+                "_csrf": headers["X-CSRF-Token"],
+                "code": "KIT-CHOICES",
+                "status": "R",
+                "location": "North",
+                "category": "shared",
+            }
+            invalid_choice = await client.post(f"{KIT_URL}/new", data=data | {"status": "Retired"})
+            assert invalid_choice.status_code == 422, invalid_choice.text
+            invalid_widget = await client.post(f"{KIT_URL}/new", data=data | {"category": "other"})
+            assert invalid_widget.status_code == 422, invalid_widget.text
+            created = await client.post(f"{KIT_URL}/new", data=data)
+            assert created.status_code == 303, created.text
+            detail = created.headers["Location"]
+            detail_page = await client.get(detail)
+            assert ">Retired</dd>" in detail_page.text
+            grid = await client.get(KIT_URL)
+            assert ">Retired</div>" in grid.text
+            api = await client.get(f"/v0{detail}")
+            assert api.json()["status"] == "R"
+
+            edit = await client.get(f"{detail}/edit")
+            assert '<option value="R" selected>Retired</option>' in edit.text
+            assert '<option value="Update category"></option>' in edit.text
+            assert '<option value="Shared code"></option>' in edit.text
+            edited = await client.post(
+                f"{detail}/edit", data=data | {"category": "Update category", "location": "South"}
+            )
+            assert edited.status_code == 303, edited.text
+            async with app.sessions() as session:
+                saved = await session.scalar(select(Kit).where(Kit.code == "KIT-CHOICES"))
+                assert saved is not None
+                assert saved.status == "R"
+                assert saved.category == "Update category"
+    finally:
+        await app.engine.dispose()
 
 
 @pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER=1")

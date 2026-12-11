@@ -31,6 +31,7 @@ from obox.views import (
     ModelView,
     Slot,
 )
+from obox.widgets import Widget
 
 if TYPE_CHECKING:
     from obox.contrib.analytics.registry import DashboardPage
@@ -118,6 +119,7 @@ class Route:
     index_view: type[IndexView] = IndexView
     dashboard: "DashboardPage | None" = None
     authenticated_only: bool = False
+    form_widgets: dict[str, Widget] = field(default_factory=dict[str, Widget], hash=False)
 
 
 INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True)
@@ -557,6 +559,8 @@ class Registry:
                 "history": ("GET", "/{item_id}/history"),
             }[name]
             add(method, api + suffix, "api", name, name in view.public_apis)
+        shared_widgets = {field_name(name): widget for name, widget in view.form_widgets.items()}
+        unused_widgets = set(shared_widgets)
         for declaration in view.views:
             public = declaration in view.public_views
             if declaration == "comments":
@@ -589,35 +593,37 @@ class Registry:
                 name = declaration
             if name not in ("read", "create", "update", "delete"):
                 raise ValueError(f"{resource.key}: unknown HTML action {name}")
-            if form:
-                widget_fields = set(map(field_name, form.widgets))
-                declared_fields = set(map(field_name, form.fields))
-                form_fields = (
-                    resource.schemas["create"].model_fields.keys()
-                    if name == "create" and not declared_fields
-                    else declared_fields
-                )
-                if invalid_widgets := widget_fields - form_fields:
-                    raise ValueError(
-                        f"{resource.key}: invalid form widget fields {sorted(invalid_widgets)}"
-                    )
-                unsupported = widget_fields & (
-                    resource.relations.keys()
-                    | resource.foreign_relations.keys()
-                    | resource.attachments.keys()
-                )
-                unsupported |= widget_fields - resource.columns.keys()
-                if unsupported:
-                    raise ValueError(
-                        f"{resource.key}: widgets require scalar model fields {sorted(unsupported)}"
-                    )
-                invalid: set[str] = (
-                    set(map(field_name, form.fields)) - resource.schemas[name].model_fields.keys()
-                    if name != "delete"
-                    else set()
-                )
-                if invalid:
+            declared_fields = set(map(field_name, form.fields)) if form else set[str]()
+            form_fields = declared_fields
+            if name in {"create", "update"}:
+                schema_fields = resource.schemas[name].model_fields.keys()
+                if invalid := declared_fields - schema_fields:
                     raise ValueError(f"{resource.key}: invalid form fields {sorted(invalid)}")
+                form_fields = declared_fields or set(schema_fields)
+            form_widgets = (
+                {key: widget for key, widget in shared_widgets.items() if key in form_fields}
+                if name in {"create", "update"}
+                else {}
+            )
+            unused_widgets.difference_update(form_widgets)
+            if form:
+                form_widgets.update(
+                    {field_name(key): widget for key, widget in form.widgets.items()}
+                )
+            if invalid_widgets := form_widgets.keys() - form_fields:
+                raise ValueError(
+                    f"{resource.key}: invalid form widget fields {sorted(invalid_widgets)}"
+                )
+            unsupported = form_widgets.keys() & (
+                resource.relations.keys()
+                | resource.foreign_relations.keys()
+                | resource.attachments.keys()
+            )
+            unsupported |= form_widgets.keys() - resource.columns.keys()
+            if unsupported:
+                raise ValueError(
+                    f"{resource.key}: widgets require scalar model fields {sorted(unsupported)}"
+                )
             path = (
                 html
                 + {
@@ -627,9 +633,11 @@ class Registry:
                     "delete": "/{item_id}/delete",
                 }[name]
             )
-            add("GET", path, "html", name, public, form=form)
+            add("GET", path, "html", name, public, form=form, form_widgets=form_widgets)
             if name != "read":
-                add("POST", path, "html", name, public, form=form)
+                add("POST", path, "html", name, public, form=form, form_widgets=form_widgets)
+        if unused_widgets:
+            raise ValueError(f"{resource.key}: invalid form widget fields {sorted(unused_widgets)}")
         custom_permissions = set(ACTIONS)
         if "history" not in view.apis and "history" not in view.views:
             custom_permissions.remove("history")

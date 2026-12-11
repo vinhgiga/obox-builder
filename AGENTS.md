@@ -1,6 +1,7 @@
 # Best practices
 
 - Less code is better
+- Do not modify docs or README files unless explicitly requested by the user.
 
 ## Coding standards
 

@@ -21,6 +21,7 @@ from obox.query.operators import ORDERED_TYPES
 from obox.query.state import Json, invalid, is_array, is_object, parse_query
 from obox.resource.meta import Resource
 from obox.resource.service import Records
+from obox.schema.choices import choice_options
 from obox.schema.registry import field_type_for
 from obox.web.context import Context
 from obox.web.i18n import Localizer
@@ -160,7 +161,9 @@ def field_options(fields: Fields, resource: Resource, operation: str) -> list[Js
     return options
 
 
-def display_value(value: Any) -> Any:
+def display_value(value: Any, choices: dict[str, str] | None = None) -> Any:
+    if choices and isinstance(value, str):
+        return choices.get(value, value)
     if is_array(value):
         return ", ".join(str(display_value(item)) for item in value)
     if is_object(value):
@@ -241,6 +244,7 @@ async def grid_route(
     cols: list[Json] = []
     for name in selected:
         metadata = resource.columns.get(name)
+        schema_field = resource.schemas["read"].model_fields.get(name)
         value_type = field_kind(resource, name)
         spec = (
             field_type_for(metadata.column.type)
@@ -259,6 +263,7 @@ async def grid_route(
                 "template": spec.cell if spec is not None else "",
                 "numeric": value_type in NUMERIC,
                 "value_type": value_type,
+                "choices": choice_options(schema_field.annotation)[0] if schema_field else {},
             }
         )
     partial = ""
