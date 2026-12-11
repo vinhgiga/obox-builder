@@ -3,12 +3,16 @@
 Set `UV_FIND_LINKS` to the directory containing the Obox wheel if you install
 from a local wheel.
 
-Add each installed app to `Settings.apps` in `settings.py`.
-Use `uv run obox makemigrations --message initial` and `uv run obox migrate`
-to prepare the database. Run `just dev` and open `/`.
+Run `uv run obox migrate` to prepare the database, then `uv run obox dev` and
+open `http://127.0.0.1:8000/`. Use `uv run obox check` to check the project.
+
+Run `uv run obox createapp NAME` to scaffold an app, then add it to
+`Settings.apps` in `settings.py`. After defining your models, run
+`uv run obox makemigrations --message initial` and `uv run obox migrate`.
 
 `main.py` loads `settings.py` by default. Set `OBOX_SETTINGS_MODULE` to use a
 different Python module.
 
 Set `admin_enabled = True` to manage users at `/user` and roles at `/role`.
-Run `uv run obox createsuperuser` after migrations. Enable secure cookies in production.
+Run `uv run obox createsuperuser` after migrations. For deployment, serve
+`main:app` with an ASGI server and enable secure cookies over HTTPS.

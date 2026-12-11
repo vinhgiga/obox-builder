@@ -2,6 +2,13 @@
 
 ## Breaking changes
 
+Use `obox createproject` and `obox createapp` to scaffold projects and apps.
+Update scripts that call `obox startproject` or `obox startapp`.
+
 ## Improvements
+
+Use `obox dev` from the project directory to run `main:app` with reload, or
+specify a different ASGI app with `--entrypoint`. The CLI also runs with
+`python -m obox`.
 
 ## Fixes

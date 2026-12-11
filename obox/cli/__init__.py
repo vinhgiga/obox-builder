@@ -1,5 +1,8 @@
 import asyncio
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,8 +19,7 @@ from obox.migrations import Migrations
 
 from ._common import registry_for, run_operation
 from .jobs import jobs
-from .scaffold import startapp as generate_app
-from .scaffold import startproject as generate_project
+from .scaffold import create_app, create_project
 
 cli = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 cli.add_typer(jobs, name="jobs")
@@ -45,14 +47,56 @@ def migrate_operation(
 
 
 @cli.command()
-def startproject(path: Path) -> None:
-    run_operation(lambda: generate_project(path))
+def createproject(path: Path) -> None:
+    """Scaffold a project in a new or empty directory."""
+    run_operation(lambda: create_project(path))
 
 
 @cli.command()
-def startapp(name: str) -> None:
-    run_operation(lambda: generate_app(name))
+def createapp(name: str) -> None:
+    """Scaffold an app in the current directory."""
+    run_operation(lambda: create_app(name))
     typer.echo(f"Add {name!r} to Settings.apps.")
+
+
+@cli.command()
+def dev(
+    ctx: typer.Context,
+    entrypoint: Annotated[str, typer.Option(help="ASGI app as module:attribute.")] = "main:app",
+    host: Annotated[str, typer.Option()] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=0, max=65535)] = 8000,
+) -> None:
+    """Run the development server with reload from the project directory."""
+    module, _, attribute = entrypoint.partition(":")
+    if not module or not attribute:
+        raise typer.BadParameter("Expected module:attribute", param_hint="--entrypoint")
+
+    env = os.environ.copy()
+    if ctx.obj:
+        env["OBOX_SETTINGS_MODULE"] = ctx.obj
+
+    def serve() -> None:
+        # The Uvicorn reloader keeps running if the first server process cannot import the app.
+        check_import = (
+            "from pkgutil import resolve_name\nfrom sys import argv\nresolve_name(argv[1])"
+        )
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", check_import, entrypoint], env=env, check=False
+        )
+        if result.returncode:
+            raise typer.Exit(result.returncode)
+
+        command = [sys.executable, "-m", "uvicorn", entrypoint, "--reload"]
+        command.extend(["--host", host, "--port", str(port)])
+        with subprocess.Popen(command, env=env) as server:  # noqa: S603
+            try:
+                code = server.wait()
+            except KeyboardInterrupt:
+                # The server also receives Ctrl+C and needs time to stop its worker.
+                code = server.wait()
+        raise typer.Exit(code)
+
+    run_operation(serve)
 
 
 @cli.command()

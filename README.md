@@ -43,7 +43,7 @@ uv sync
 cd examples/polls_project
 uv run obox migrate
 uv run obox createsuperuser
-uv run uvicorn main:app --reload
+uv run obox dev
 ```
 
 Open `http://127.0.0.1:8000/`, sign in, and select **Polls**, then **Question**. Use
@@ -78,27 +78,47 @@ The HTML UI serves Tabler UI 1.8.1 and the Tabler Icons 3.55.0 glyphs used by
 Obox's built-in templates. Apps that use additional icons can supply a
 stylesheet through `AppConfig.styles`.
 
-## Start a project
+## Create a project
 
-Install the Obox wheel in your uv environment. For a local wheel, set
-`UV_FIND_LINKS` to the directory containing it so uv can resolve Obox in the
-generated project.
+From an Obox checkout, run `uv build --wheel`. From the directory where you
+want to create the project, set `UV_FIND_LINKS` to the absolute path of the
+wheel's directory so uv can resolve Obox in the generated project.
 
 ```sh
-obox startproject demo
+uvx --from /path/to/obox-0.8.0-py3-none-any.whl obox createproject demo
 cd demo
-uv run obox startapp polls
+uv run obox migrate
+uv run obox dev
+```
+
+With pip, create and activate a Python 3.12+ virtual environment outside the new
+project directory. Run `python -m venv .venv`, then `source .venv/bin/activate`
+on Unix or `.\.venv\Scripts\Activate.ps1` in PowerShell. Install the wheel and
+run the same commands with that environment's Python.
+
+```sh
+python -m pip install /path/to/obox-0.8.0-py3-none-any.whl
+python -m obox createproject demo
+cd demo
+python -m obox migrate
+python -m obox dev
 ```
 
 The generated `main.py` serves `app = Obox()` directly and loads `settings.py`
-by default. Set `OBOX_SETTINGS_MODULE` to use a different Python module.
+by default. Open `http://127.0.0.1:8000/`. Use `uv run obox createsuperuser`
+after migrations to create a sign-in account and `uv run obox check` to check
+the project. Set `OBOX_SETTINGS_MODULE` to use a different settings module.
+On Windows, run `obox dev` in a terminal so the reloader can restart the server.
 
-Add `"polls"` to `Settings.apps` in `settings.py`. Declare your models and
-views, then run `uv run obox makemigrations -m initial`, `uv run obox migrate`
-and `just dev`. The default database is SQLite. Set `OBOX_DATABASE_URL` to
-a `postgresql+asyncpg://` URL to use PostgreSQL. Enable
-`OBOX_ADMIN_ENABLED=true` to expose the superuser administration pages. Use
-secure cookies when serving the application over HTTPS.
+To add an app, run `uv run obox createapp polls` and add `"polls"` to
+`Settings.apps` in `settings.py`. Declare your models and views, then run
+`uv run obox makemigrations -m initial` and `uv run obox migrate`.
+
+The default database is SQLite. Set `OBOX_DATABASE_URL` to a
+`postgresql+asyncpg://` URL to use PostgreSQL. Enable `OBOX_ADMIN_ENABLED=true`
+to expose the superuser administration pages. For deployment, serve `main:app`
+with your ASGI server, for example `python -m uvicorn main:app`. Enable secure
+cookies when serving the application over HTTPS.
 
 ## Internationalization and localization
 

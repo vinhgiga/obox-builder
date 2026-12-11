@@ -1,5 +1,5 @@
 dev:
-    uv run uvicorn main:app --reload
+    uv run obox dev
 
 test:
     uv run python -m pytest

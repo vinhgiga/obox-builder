@@ -9,7 +9,7 @@ typecheck:
     uv run pyright
 
 dev:
-    cd examples/polls_project && uv run uvicorn main:app --reload
+    cd examples/polls_project && uv run obox dev
 
 build-font:
     uv run --script tools/build_font.py

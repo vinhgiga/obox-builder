@@ -4,23 +4,24 @@ from pathlib import Path
 from subprocess import run
 from sys import executable
 
-from obox.cli.scaffold import startproject
-
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples/polls_project/polls"
 
 
-def cli(directory: Path, *args: str, expected: int = 0) -> str:
-    command = [str(Path(executable).parent / "obox"), *args]
-    result = run(command, cwd=directory, capture_output=True, text=True, check=False)  # noqa: S603
+def cli(directory: Path, *args: str, expected: int = 0, as_module: bool = False) -> str:
+    console_script = Path(executable).parent / "obox"
+    entrypoint = [executable, "-m", "obox"] if as_module else [str(console_script)]
+    result = run(  # noqa: S603
+        [*entrypoint, *args], cwd=directory, capture_output=True, text=True, check=False, timeout=30
+    )
     assert result.returncode == expected, result.stdout + result.stderr
     return result.stdout + result.stderr
 
 
 def test_scaffold_copy_and_migrations(tmp_path: Path):
     root = tmp_path / "Demo_Project"
-    startproject(root)
-    cli(root, "startapp", "notes")
+    cli(tmp_path, "--settings", "missing_settings", "createproject", root.name)
+    assert "Add 'notes' to Settings.apps." in cli(root, "createapp", "notes")
     assert 'name = "demo-project"' in (root / "pyproject.toml").read_text()
     assert (root / ".env.example").is_file()
     assert '["obox.contrib.auth"]' in (root / "settings.py").read_text()
@@ -66,6 +67,30 @@ def test_scaffold_copy_and_migrations(tmp_path: Path):
     assert "upgrade operations" in cli(root, "check", expected=1)
     cli(root, "downgrade", "notes", "base")
     cli(root, "downgrade", "polls", "base")
+
+
+def test_createproject_here(tmp_path: Path):
+    root = tmp_path / "demo"
+    root.mkdir()
+    cli(root, "createproject", ".", as_module=True)
+    assert (root / "main.py").is_file()
+    assert not (root / ".venv").exists()
+    assert "must be a new or empty directory" in cli(root, "createproject", ".", expected=1)
+    for name in ("startproject", "startapp"):
+        assert f"No such command '{name}'" in cli(root, name, expected=2)
+
+
+def test_dev_reports_import_failure(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("OBOX_SETTINGS_MODULE", "original")
+    (tmp_path / "broken.py").write_text(
+        "import os\n"
+        'assert os.environ["OBOX_SETTINGS_MODULE"] == "alternate"\n'
+        'raise ImportError("broken ASGI app")\n'
+    )
+    output = cli(
+        tmp_path, "--settings", "alternate", "dev", "--entrypoint", "broken:app", expected=1
+    )
+    assert "ImportError: broken ASGI app" in output
 
 
 def test_polls_reference_size():

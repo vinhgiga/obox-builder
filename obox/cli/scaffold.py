@@ -24,7 +24,7 @@ def _write_scaffold(path: Path, kind: str, replacements: dict[str, str]) -> None
             file.write(source)
 
 
-def startproject(path: Path) -> None:
+def create_project(path: Path) -> None:
     name = path.resolve().name.replace("_", "-").lower()
     if not re.fullmatch(r"[a-z][a-z0-9-]*", name):
         raise ValueError("Project directory must have a valid Python distribution name")
@@ -34,7 +34,7 @@ def startproject(path: Path) -> None:
     _write_scaffold(path, "project", {"__project_name__": name})
 
 
-def startapp(name: str) -> None:
+def create_app(name: str) -> None:
     if (
         not re.fullmatch(r"[a-z][a-z0-9_]*", name)
         or keyword.iskeyword(name)

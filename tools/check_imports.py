@@ -11,7 +11,7 @@ LAYERS = (
     ("db", "schema", "widgets"),
     ("query", "resource"),
     ("views",),
-    ("apps", "auth", "cli", "conf", "migrations"),
+    ("__main__", "apps", "auth", "cli", "conf", "migrations"),
     ("web", "testing"),
 )
 LAYER = {name: level for level, packages in enumerate(LAYERS, 1) for name in packages}
