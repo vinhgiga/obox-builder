@@ -1,4 +1,5 @@
 <div class="dashboard" data-dashboard>
+  {% if description %}<p class="dashboard-description text-secondary">{{ _(description) }}</p>{% endif %}
   {% for lane in range(lanes) %}<span id="dashboard-lane-{{ lane }}" hidden></span>{% endfor %}
   {% set count = namespace(value=0) %}
   {% for row in dashboard.layout %}

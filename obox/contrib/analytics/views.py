@@ -83,5 +83,6 @@ type DashboardPanel = Number | Bar | Donut | Pivot
 class Dashboard:
     name: ClassVar[str] = ""
     title: ClassVar[str] = ""
+    description: ClassVar[str] = ""
     source: ClassVar[type[ModelView[Any]] | None] = None
     layout: ClassVar[list[str | tuple[str, ...]]] = []

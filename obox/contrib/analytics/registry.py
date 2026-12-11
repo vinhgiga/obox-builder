@@ -35,6 +35,7 @@ class DashboardSlot:
 class DashboardPage:
     path: str
     title: str
+    description: str
     layout: list[tuple[str, ...]]
     panels: dict[str, DashboardSlot]
 
@@ -75,7 +76,13 @@ def add_dashboard(registry: Registry, app: InstalledApp, view: object) -> None:
     ):
         raise ValueError(f"{key}: layout must contain each named panel exactly once")
     path = app.page_path(name)
-    page = DashboardPage(path, view.title or name.replace("_", " ").title(), layout, panels)
+    page = DashboardPage(
+        path,
+        view.title or name.replace("_", " ").title(),
+        view.description,
+        layout,
+        panels,
+    )
     for suffix, action in (("", "dashboard"), (PANEL_PATH, "dashboard_panel")):
         registry.add_route(
             Route("GET", path + suffix, "html", action, f"{key}.view", app=app, dashboard=page)

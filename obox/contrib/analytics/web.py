@@ -93,6 +93,7 @@ async def dashboard_route(
             ctx.locale.gettext(dashboard.title),
             route=route,
             dashboard=dashboard,
+            description=dashboard.description,
             panel_urls={
                 name: ctx.url_for(panel_route, panel=url_slug(name)) for name in dashboard.panels
             },
