@@ -3,6 +3,7 @@ import json
 import os
 import re
 from contextlib import contextmanager
+from datetime import date, datetime
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
@@ -180,6 +181,51 @@ def broken_panel(monkeypatch):
         return await load(slot, *args)
 
     monkeypatch.setattr(dashboard, "panel_rows", fail)
+
+
+async def test_rolling_months_fill_gaps_and_apply_scope(framework, framework_app, monkeypatch):
+    class January(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 20, tzinfo=tz)
+
+    monkeypatch.setattr(dashboard, "datetime", January)
+    async with framework.sessions.begin() as session:
+        await session.execute(
+            insert(Order),
+            [
+                {
+                    "reference": str(i),
+                    "distributor": "A",
+                    "revenue": 1,
+                    "scheduled_on": day,
+                    "paid": paid,
+                    "visible": visible,
+                }
+                for i, (day, paid, visible) in enumerate(
+                    [
+                        (date(2025, 10, 31), True, True),
+                        (date(2025, 11, 1), True, True),
+                        (date(2025, 12, 1), False, True),
+                        (date(2025, 12, 1), True, False),
+                        (date(2026, 1, 31), True, True),
+                        (date(2026, 2, 1), True, True),
+                    ]
+                )
+            ],
+        )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
+    ) as client:
+        await login(client)
+        response = await client.get("/dashboard-app/monthly/panel/orders")
+        assert response.status_code == 200
+        match = re.search(r"data-dashboard-chart='([^']+)'", response.text)
+        assert match is not None
+        chart = json.loads(unescape(match[1]))
+        assert chart["labels"] == ["11/2025", "12/2025", "01/2026"]
+        assert chart["datasets"][0]["data"] == [1, 0, 1]
+        assert "data-mark=" not in response.text
 
 
 async def test_panel_error(framework_app, sales, broken_panel):

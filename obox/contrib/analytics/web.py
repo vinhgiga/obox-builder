@@ -1,6 +1,7 @@
 import asyncio
 import math
 from dataclasses import dataclass
+from datetime import date, datetime
 from functools import partial
 from typing import Any
 from urllib.parse import urlencode
@@ -12,7 +13,7 @@ from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry, Route
 from obox.contrib.analytics.registry import DashboardSlot
-from obox.contrib.analytics.views import Bar, Donut, Number, Pivot
+from obox.contrib.analytics.views import Bar, Donut, Months, Number, Pivot
 from obox.core.errors import RequestError, not_found
 from obox.core.i18n import gettext_noop
 from obox.core.names import url_slug
@@ -41,13 +42,14 @@ def total(values: list[Any]) -> Any:
 
 
 async def panel_rows(
-    slot: DashboardSlot, ctx: Context, registry: Registry, limit: int
+    slot: DashboardSlot, ctx: Context, registry: Registry, limit: int, months: list[date]
 ) -> list[tuple[Any, ...]]:
     fields = Fields(ctx, partial(registry.resolve_relation, ctx=ctx, surface="html"))
     dialect = ctx.session.get_bind().dialect.name
     compiler = Compiler(fields, slot.resource, dialect, depth=3)
     operator, name = slot.metric
-    state = parse_query({"by": list(slot.by), "where": slot.where, operator: {name: True}})
+    by = [{"field": slot.by[0], "interval": "month"}, *slot.by[1:]] if months else list(slot.by)
+    state = parse_query({"by": by, "where": slot.where, operator: {name: True}})
     try:
         async with asyncio.timeout(PANEL_TIMEOUT):
             if dialect == "postgresql":
@@ -55,6 +57,14 @@ async def panel_rows(
                     text(f"SET LOCAL statement_timeout = {PANEL_TIMEOUT * 1000}")
                 )
             conditions = await compiler.conditions_for(state)
+            if callable(slot.panel.where):
+                conditions.append(slot.panel.where())
+            if months:
+                panel = slot.panel
+                assert isinstance(panel, Bar)
+                assert isinstance(panel.x, Months)
+                field = slot.resource.columns[panel.x.field].attribute
+                conditions.extend((field >= months[0], field < months[-1]))
             statement, _ = await compiler.group(state, conditions)
             result = await ctx.session.execute(statement.limit(limit + 1))
             return [tuple(row) for row in result]
@@ -98,7 +108,15 @@ async def dashboard_route(
     panel = slot.panel
     title = ctx.locale.gettext(panel.title or label(name))
     limit = 1000 if isinstance(panel, Pivot) else 12 if isinstance(panel, Donut) else 100
-    result = await panel_rows(slot, ctx, registry, limit)
+    months: list[date] = []
+    if isinstance(panel, Bar) and isinstance(panel.x, Months):
+        today = datetime.now(ctx.locale.timezone).date()
+        current = 12 * (today.year - 1) + today.month - 1
+        months = [
+            date(index // 12 + 1, index % 12 + 1, 1)
+            for index in range(max(0, current + 1 - panel.x.count), current + 2)
+        ]
+    result = await panel_rows(slot, ctx, registry, limit, months)
     args: dict[str, Any] = {"title": title, "panel": panel}
 
     def format_value(value: Any) -> object:
@@ -112,24 +130,38 @@ async def dashboard_route(
         args["number"] = format_value(result[0][0])
     elif len(result) > limit:
         args["notice"] = GROUP_LIMIT
-    elif not result:
+    elif not result and (not months or len(slot.by) > 1):
         args["notice"] = gettext_noop("No data.")
     else:
         cells = {(row[0], row[1] if len(slot.by) == 2 else None): row[-1] for row in result}
-        xs = list(dict.fromkeys(x for x, _ in cells))
-        ys = sorted({y for _, y in cells}, key=lambda y: (y is None, y))
+        if months:
+            cells = {
+                (date.fromisoformat(x) if isinstance(x, str) else x, y): value
+                for (x, y), value in cells.items()
+            }
+        xs = months[:-1] if months else list(dict.fromkeys(x for x, _ in cells))
+        ys = (
+            sorted({y for _, y in cells}, key=lambda y: (y is None, y))
+            if len(slot.by) > 1
+            else [None]
+        )
+        missing = 0 if months and slot.metric[0] == "_count" else None
         if isinstance(panel, Pivot) and (len(xs) > 50 or len(ys) > 20):
             args["notice"] = GROUP_LIMIT
         else:
             grid = slot.grid if slot.grid and ctx.allows(slot.grid.permission) else None
-            first = next(key for key, alias in slot.resource.aliases.items() if alias == slot.by[0])
+            assert slot.by
+            first_alias = slot.by[0]
+            first = next(
+                key for key, alias in slot.resource.aliases.items() if alias == first_alias
+            )
             metric_label = ctx.locale.gettext("Count" if slot.metric[0] == "_count" else "Sum")
 
             def group_label(value: Any) -> object:
                 return ctx.locale.gettext("(Empty)") if value is None else ctx.locale.format(value)
 
             def cell(x: Any, y: Any) -> Cell:
-                value = cells.get((x, y))
+                value = cells.get((x, y), missing)
                 href = ""
                 if grid is not None and (x, y) in cells:
                     group = dict(zip(slot.by, (x, y)[: len(slot.by)], strict=True))
@@ -147,10 +179,14 @@ async def dashboard_route(
                     return False, -value
 
                 xs.sort(key=rank)
+            labels = [f"{x:%m/%Y}" if months else group_label(x) for x in xs]
             args.update(
                 heading=ctx.locale.gettext(field_label(slot.resource, first)),
                 columns=[group_label(y) for y in ys] if len(slot.by) == 2 else [metric_label],
-                rows=[(group_label(x), [cell(x, y) for y in ys]) for x in xs],
+                rows=[
+                    (caption, [cell(x, y) for y in ys])
+                    for x, caption in zip(xs, labels, strict=True)
+                ],
             )
             if isinstance(panel, Pivot) and panel.totals:
                 args["grand_total"] = format_value(total(list(cells.values())))
@@ -163,7 +199,10 @@ async def dashboard_route(
                     ]
             if isinstance(panel, (Bar, Donut)):
                 values = [
-                    [float(value) if (value := cells.get((x, y))) is not None else None for x in xs]
+                    [
+                        float(value) if (value := cells.get((x, y), missing)) is not None else None
+                        for x in xs
+                    ]
                     for y in ys
                 ]
                 numbers = [value for series in values for value in series if value is not None]
@@ -176,14 +215,17 @@ async def dashboard_route(
                 else:
                     args["chart"] = {
                         "type": "doughnut" if isinstance(panel, Donut) else "bar",
-                        "labels": [group_label(x) for x in xs],
+                        "labels": labels,
                         "stacked": isinstance(panel, Bar) and panel.stacked,
                         "datasets": [
                             {
                                 "label": caption,
                                 "data": series,
+                                "backgroundColor": panel.colors.get(str(y))
+                                if isinstance(panel, Bar)
+                                else None,
                             }
-                            for caption, series in zip(args["columns"], values, strict=True)
+                            for caption, series, y in zip(args["columns"], values, ys, strict=True)
                         ],
                     }
     html = await renderer.fragment("obox_analytics/dashboard_panel.html", ctx=ctx, **args)

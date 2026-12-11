@@ -22,7 +22,7 @@ async function mountChart(canvas) {
     if (!canvas.isConnected) return;
     const datasets = config.datasets.map((series, index) => ({
       ...series,
-      backgroundColor: donut ? config.labels.map((_, i) => colors[i % colors.length]) : colors[index % colors.length],
+      backgroundColor: series.backgroundColor ?? (donut ? config.labels.map((_, i) => colors[i % colors.length]) : colors[index % colors.length]),
     }));
     plot.hidden = false;
     const chart = new globalThis.Chart(canvas, {

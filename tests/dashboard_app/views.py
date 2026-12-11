@@ -1,11 +1,11 @@
 from obox import GridView, ModelResource, ModelView
-from obox.contrib.analytics import Bar, Count, Dashboard, Donut, Number, Pivot, Sum
+from obox.contrib.analytics import Bar, Count, Dashboard, Donut, Months, Number, Pivot, Sum
 
 from .models import Order, ReturnRequest
 
 
 class OrderResource(ModelResource[Order]):
-    group = ["distributor", "sales_region", "revenue"]
+    group = ["distributor", "sales_region", "revenue", "scheduled_on"]
     filter = ["distributor", "sales_region", "paid"]
 
     def scope(self):
@@ -50,3 +50,9 @@ class RevenueDashboard(Dashboard):
     )
     returns = Number(Count(), source=ReturnRequestView)
     return_reasons = Donut(by="reason", value=Count(), source=ReturnRequestView)
+
+
+class MonthlyDashboard(Dashboard):
+    source = OrderView
+    layout = ["orders"]
+    orders = Bar(x=Months("scheduled_on", 3), y=Count(), where=lambda: Order.paid.is_(True))

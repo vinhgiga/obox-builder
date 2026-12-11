@@ -4,6 +4,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sqlalchemy.sql.elements import ColumnElement
+
     from obox.views import ModelView
 
 
@@ -21,11 +25,23 @@ type Metric = Count | Sum
 type Scalar = str | int | float | bool | None
 
 
+@dataclass(frozen=True, slots=True)
+class Months:
+    """A rolling window of calendar months, including the current month."""
+
+    field: str
+    count: int = 12
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Panel:
+    """A panel uses resource filters or an application-defined SQL predicate."""
+
     title: str = ""
     source: type[ModelView[Any]] | None = None
-    where: dict[str, Scalar] = field(default_factory=dict[str, Scalar])
+    where: dict[str, Scalar] | Callable[[], ColumnElement[bool]] = field(
+        default_factory=dict[str, Scalar]
+    )
     currency: str | None = None
 
 
@@ -36,12 +52,13 @@ class Number(Panel):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Bar(Panel):
-    x: str
+    x: str | Months
     y: Metric
     series: str | None = None
     stacked: bool = False
     order: Literal["x", "-y"] = "x"
     drill: bool = True
+    colors: dict[str, str] = field(default_factory=dict[str, str])
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

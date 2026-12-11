@@ -1,3 +1,5 @@
+from datetime import date
+
 from obox.db import Base
 from sqlalchemy.orm import Mapped
 
@@ -9,6 +11,7 @@ class Order(Base):
     revenue: Mapped[int]
     paid: Mapped[bool]
     visible: Mapped[bool]
+    scheduled_on: Mapped[date | None]
 
 
 class ReturnRequest(Base):

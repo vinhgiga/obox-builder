@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Any, cast
 
 from obox.apps.registry import IDENTIFIER, Route
-from obox.contrib.analytics.views import Bar, Count, Dashboard, Donut, Number, Pivot, Sum
+from obox.contrib.analytics.views import Bar, Count, Dashboard, Donut, Months, Number, Pivot, Sum
 from obox.core.errors import RequestError
 from obox.core.names import snake_case
 from obox.query.compiler import NUMERIC
@@ -89,11 +90,15 @@ def bind_dashboard_panel(
     if page is None or (page.app is not app and page.app.name not in app.config.depends_on):
         raise ValueError(f"{key}: source must be a registered ModelView in the app or depends_on")
     resource = page.resource
+    months = panel.x if isinstance(panel, Bar) and isinstance(panel.x, Months) else None
     fields: tuple[str, ...] = ()
     if isinstance(panel, Bar):
         if panel.order not in ("x", "-y") or (panel.stacked and panel.series is None):
             raise ValueError(f"{key}: invalid bar order or missing series for stacked bars")
-        fields = (panel.x,) if panel.series is None else (panel.x, panel.series)
+        x = panel.x.field if isinstance(panel.x, Months) else panel.x
+        fields = (x,) if panel.series is None else (x, panel.series)
+        if months is not None and not 1 <= months.count <= 100:
+            raise ValueError(f"{key}: month count must be between 1 and 100")
     elif isinstance(panel, Donut):
         fields = (panel.by,)
     elif isinstance(panel, Pivot):
@@ -102,7 +107,13 @@ def bind_dashboard_panel(
         raise ValueError(f"{key}: group fields must be distinct")
 
     grid = None
-    if not isinstance(panel, Number) and panel.drill and page.grids:
+    if (
+        not isinstance(panel, Number)
+        and panel.drill
+        and page.grids
+        and months is None
+        and not callable(panel.where)
+    ):
         target = "" if "" in page.grids else next(iter(page.grids))
         grid = next(
             route
@@ -121,13 +132,25 @@ def bind_dashboard_panel(
             or name not in resource.aliases
             or name in resource.hidden
             or name not in resource.allowed[operation]
-            or (kinds is not None and column.python_type not in kinds)
+            or (
+                kinds is not None
+                and column.python_type not in kinds
+                and not (
+                    str in kinds
+                    and isinstance(column.python_type, type)
+                    and issubclass(column.python_type, str)
+                )
+            )
         ):
             raise ValueError(f"{key}: {name!r} is not a supported {operation} field")
         return column.python_type
 
     for name in fields:
-        check(name, "group", {str, int, bool})
+        check(
+            name,
+            "group",
+            {date} if months is not None and name == months.field else {str, int, bool},
+        )
         if grid is not None:
             check(name, "filter")
     metric = cast(object, panel.y if isinstance(panel, Bar) else panel.value)
@@ -141,7 +164,7 @@ def bind_dashboard_panel(
     if panel.currency is not None and not re.fullmatch(r"[A-Z]{3}", panel.currency):
         raise ValueError(f"{key}: currency must be a three-letter uppercase code")
     where: Json = {}
-    for name, value in panel.where.items():
+    for name, value in ({} if callable(panel.where) else panel.where).items():
         kind = check(name, "filter")
         try:
             value_as(value, kind, name, strict=True)
