@@ -6,4 +6,5 @@ JOBS_APP = "obox.contrib.jobs"
 
 class JobsConfig(AppConfig):
     name = JOBS_APP
+    bundled = True
     migration_metadata = JobsBase.metadata

@@ -14,10 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.responses import FileResponse, JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from obox.apps.registry import INDEX_ROUTE, InstalledApp, Registry, Route
+from obox.apps.registry import Registry
+from obox.apps.routes import INDEX_ROUTE, InstalledApp, Route
 from obox.conf import Settings, settings
 from obox.contrib.auth import AuthResult, csrf_check, login_user, read_principal
-from obox.contrib.auth.apps import ADMIN_PATHS, LOGIN_ROUTE
+from obox.contrib.auth.apps import ADMIN_PATHS, LOGIN_ROUTE, get_auth_config
 from obox.contrib.auth.web import (
     account_route,
     administration,
@@ -58,7 +59,7 @@ class Obox:
     def __init__(self, config: Settings | None = None, *, settings_module: str | None = None):
         self.config = config if config is not None else settings.get(settings_module)
         self.registry = Registry(self.config)
-        auth = self.registry.auth_config
+        auth = get_auth_config(self.registry)
         self._request_auth: RequestAuth | None = None
         if auth is not None and auth.request_auth is not None:
             resolve = import_object(auth.request_auth)
@@ -134,7 +135,7 @@ class Obox:
         self, request: Request, response: Response | None = None, *, user_id: int
     ) -> Response:
         """Issue an Obox session after an application verifies a user's identity."""
-        auth = self.registry.auth_config
+        auth = get_auth_config(self.registry)
         if auth is None or self._request_auth is not None:
             raise RuntimeError("sign_in requires Obox-managed sessions")
         cookie = Response()
@@ -287,7 +288,7 @@ class Obox:
             payload = error.payload()
             payload["error"]["message"] = locale.gettext(str(error))
             return JSONResponse(payload, status_code=error.status)
-        auth = self.registry.auth_config
+        auth = get_auth_config(self.registry)
         if error.status == 401 and auth is not None and auth.login_enabled:
             return navigate(request, request.url_for(LOGIN_ROUTE).path)
         if route.dashboard is not None and route.action == "dashboard_panel" and ctx is not None:

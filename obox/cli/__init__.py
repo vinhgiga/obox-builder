@@ -12,6 +12,7 @@ import typer
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from obox.contrib.auth import create_user
+from obox.contrib.auth.apps import get_auth_config
 from obox.contrib.comments.service import collect_notifications
 from obox.contrib.files.service import collect_files
 from obox.db.engine import make_engine
@@ -241,7 +242,7 @@ def createsuperuser(
 ) -> None:
     async def operation() -> None:
         registry = registry_for(ctx)
-        auth = registry.auth_config
+        auth = get_auth_config(registry)
         if auth is None:
             raise ValueError("Install obox.contrib.auth in Settings.apps before creating a user")
         engine = make_engine(registry.settings.database_url)

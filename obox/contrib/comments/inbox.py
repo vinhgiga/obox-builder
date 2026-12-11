@@ -7,7 +7,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
-from obox.apps.registry import Registry, Route
+from obox.apps.registry import Registry
+from obox.apps.routes import Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.auth.models import User
 from obox.contrib.comments.apps import INBOX_ROUTE

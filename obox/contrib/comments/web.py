@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.responses import JSONResponse, Response
 
-from obox.apps.registry import Route
+from obox.apps.routes import Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.comments.queries import feed_page, serialize, thread_page
 from obox.contrib.comments.schemas import (

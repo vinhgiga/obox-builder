@@ -10,7 +10,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from starlette.responses import FileResponse, JSONResponse, Response
 
-from obox.apps.registry import Registry, Route
+from obox.apps.registry import Registry
+from obox.apps.routes import Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.comments.models import Comment, Discussion
 from obox.contrib.comments.service import FILE_FIELD, UPLOAD_RULE, record_key

@@ -11,9 +11,9 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy import Column, Table, inspect
 from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
 
-from obox.contrib.files.fields import AttachmentList
 from obox.core.callbacks import invoke
 from obox.db import Base
+from obox.db.attachments import AttachmentList
 from obox.db.types import field_name
 from obox.resource import ModelResource
 from obox.resource.context import ResourceContext

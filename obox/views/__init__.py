@@ -98,6 +98,10 @@ class IndexView:
     template: ClassVar[str] = "obox/index.html"
 
 
+class AppPage:
+    provider: ClassVar[str]
+
+
 class HomeView:
     title: ClassVar[str] = ""
     template: ClassVar[str] = "obox/home.html"
@@ -143,6 +147,7 @@ class ModelView[T: Base]:
 
 
 __all__ = [
+    "AppPage",
     "FormView",
     "GridView",
     "HomeView",

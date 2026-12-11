@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, ClassVar
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from obox.apps.config import AppConfig
+from obox.apps.routes import Route
 from obox.conf import Settings
 from obox.contrib.auth import authenticate, default_password_validator
 from obox.contrib.auth.models import AuthBase, User
@@ -11,7 +12,7 @@ from obox.core.errors import RequestError
 from obox.core.principal import SUPERUSER_PERMISSION, Principal
 
 if TYPE_CHECKING:
-    from obox.apps.registry import Route
+    from obox.apps.registry import Registry
 
 AUTH_APP = "obox.contrib.auth"
 LOGIN_PATH = "/obox/auth/login"
@@ -24,6 +25,8 @@ USER_PATH = ADMIN_PATHS["admin_user"] + "/{user_id}"
 
 class AuthConfig(AppConfig):
     name = AUTH_APP
+    bundled = True
+    features = ["auth"]
     migration_metadata = AuthBase.metadata
     password_login: ClassVar[bool] = True
     login_template: ClassVar[str] = "obox/login.html"
@@ -54,9 +57,9 @@ class AuthConfig(AppConfig):
     async def login_destination(self, session: AsyncSession, principal: Principal) -> str | None:
         return None
 
-    def routes(self, settings: Settings) -> list["Route"]:
-        from obox.apps.registry import Route
-
+    def routes(self, settings: Settings) -> list[Route]:
+        if self.name != AUTH_APP:
+            raise ValueError(f"{self.__class__.__name__}: AuthConfig must configure {AUTH_APP}")
         routes = [Route("GET", "/v0/auth/csrf", "api", "csrf", "", True)]
         if self.login_enabled:
             routes.append(Route("GET", LOGIN_PATH, "html", "login", "", True, name=LOGIN_ROUTE))
@@ -138,3 +141,10 @@ class AuthConfig(AppConfig):
                 for method in ("GET", "POST")
             )
         return routes
+
+
+def get_auth_config(registry: "Registry") -> AuthConfig | None:
+    config = registry.auth_config
+    if config is not None and not isinstance(config, AuthConfig):
+        raise ValueError(f"{config.name}: auth routes require an AuthConfig")
+    return config

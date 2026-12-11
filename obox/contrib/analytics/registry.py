@@ -5,15 +5,15 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, cast
 
-from obox.apps.registry import IDENTIFIER, Route
+from obox.apps.routes import Route
 from obox.contrib.analytics.views import Bar, Count, Dashboard, Donut, Months, Number, Pivot, Sum
 from obox.core.errors import RequestError
-from obox.core.names import snake_case
+from obox.core.names import IDENTIFIER, snake_case
 from obox.query.compiler import NUMERIC
 from obox.query.operators import value_as
 
 if TYPE_CHECKING:
-    from obox.apps.registry import InstalledApp, Registry
+    from obox.apps.routes import InstalledApp, ModelPage
     from obox.contrib.analytics.views import DashboardPanel
     from obox.query.state import Json
     from obox.resource.meta import Resource
@@ -40,18 +40,20 @@ class DashboardPage:
     panels: dict[str, DashboardSlot]
 
 
-def add_dashboard(registry: Registry, app: InstalledApp, view: object) -> None:
+def dashboard_routes(
+    app: InstalledApp, view: object, pages: list[ModelPage], routes: list[Route]
+) -> list[Route]:
     if not isinstance(view, type) or not issubclass(view, Dashboard):
         raise ValueError(f"{app.label}: pages requires Dashboard subclasses")
     name = view.name or snake_case(view.__name__.removesuffix("Dashboard"))
     key = f"{app.label}.{name}"
     if not IDENTIFIER.fullmatch(name) or any(
-        page.app is app and page.name == name for page in registry.pages
+        page.app is app and page.name == name for page in pages
     ):
         raise ValueError(f"Invalid or duplicate dashboard {key}")
     attributes = {k: v for base in reversed(view.__mro__) for k, v in vars(base).items()}
     panels = {
-        k: bind_dashboard_panel(registry, app, view, v, f"{key}.{k}")
+        k: bind_dashboard_panel(app, view, v, f"{key}.{k}", pages, routes)
         for k, v in attributes.items()
         if isinstance(v, (Number, Bar, Donut, Pivot))
     }
@@ -83,17 +85,22 @@ def add_dashboard(registry: Registry, app: InstalledApp, view: object) -> None:
         layout,
         panels,
     )
-    for suffix, action in (("", "dashboard"), (PANEL_PATH, "dashboard_panel")):
-        registry.add_route(
-            Route("GET", path + suffix, "html", action, f"{key}.view", app=app, dashboard=page)
-        )
+    return [
+        Route("GET", path + suffix, "html", action, f"{key}.view", app=app, dashboard=page)
+        for suffix, action in [("", "dashboard"), (PANEL_PATH, "dashboard_panel")]
+    ]
 
 
 def bind_dashboard_panel(
-    registry: Registry, app: InstalledApp, view: type[Dashboard], panel: DashboardPanel, key: str
+    app: InstalledApp,
+    view: type[Dashboard],
+    panel: DashboardPanel,
+    key: str,
+    pages: list[ModelPage],
+    routes: list[Route],
 ) -> DashboardSlot:
     source = panel.source or view.source
-    page = next((page for page in registry.pages if page.view is source), None)
+    page = next((page for page in pages if page.view is source), None)
     if page is None or (page.app is not app and page.app.name not in app.config.depends_on):
         raise ValueError(f"{key}: source must be a registered ModelView in the app or depends_on")
     resource = page.resource
@@ -124,7 +131,7 @@ def bind_dashboard_panel(
         target = "" if "" in page.grids else next(iter(page.grids))
         grid = next(
             route
-            for route in registry.routes
+            for route in routes
             if route.page is page
             and route.grid == target
             and route.method == "GET"

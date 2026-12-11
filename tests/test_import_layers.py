@@ -27,6 +27,17 @@ from tools.check_imports import check_imports
         ("apps/example.py", "from fastapi import Request", "HTTP libraries belong"),
         ("apps/example.py", "from obox import Obox", "use a direct module import"),
         (
+            "apps/example.py",
+            "from typing import TYPE_CHECKING\n"
+            "if TYPE_CHECKING:\n    from obox.contrib.analytics.views import Dashboard",
+            "obox.apps cannot import obox.contrib",
+        ),
+        (
+            "apps/example.py",
+            "from importlib import import_module\nimport_module('obox.contrib.auth.apps')",
+            "obox.apps cannot import obox.contrib",
+        ),
+        (
             "query/example.py",
             "from importlib import import_module as load\nload('obox.apps.registry')",
             "layer 3 cannot import layer 5",
@@ -68,6 +79,47 @@ from obox import AppConfig, ModelResource, ModelView
 
 web = {"fastapi", "starlette", "jinja2", "obox.web"}
 assert web.isdisjoint(sys.modules), web.intersection(sys.modules)
+"""
+    result = run(  # noqa: S603
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_contrib_routes_import_without_registry() -> None:
+    script = """
+import sys
+
+from obox.contrib.analytics.apps import AnalyticsConfig
+from obox.contrib.analytics.registry import dashboard_routes
+from obox.contrib.auth.apps import AuthConfig
+from obox.contrib.comments.apps import CommentsConfig
+from obox.contrib.files.apps import FilesConfig
+
+assert "obox.apps.registry" not in sys.modules
+"""
+    result = run(  # noqa: S603
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_registry_loads_without_contrib() -> None:
+    script = """
+import sys
+
+from obox.apps.registry import Registry
+from obox.conf import Settings
+
+Registry(Settings(apps=[], _env_file=None))
+unexpected = {name for name in sys.modules if name.split('.')[:2] == ['obox', 'contrib']}
+assert not unexpected, unexpected
 """
     result = run(  # noqa: S603
         [sys.executable, "-c", script],

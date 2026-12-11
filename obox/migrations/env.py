@@ -2,7 +2,7 @@ from typing import Literal
 
 from alembic import context
 
-from obox.contrib.files.fields import AttachmentList
+from obox.db.attachments import AttachmentList
 
 config = context.config
 options = config.attributes["obox_options"]

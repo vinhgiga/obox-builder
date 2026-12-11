@@ -11,8 +11,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from starlette.responses import HTMLResponse
 
-from obox.apps.registry import Registry, Route
-from obox.contrib.analytics.registry import DashboardSlot
+from obox.apps.registry import Registry
+from obox.apps.routes import Route
+from obox.contrib.analytics.registry import DashboardPage, DashboardSlot
 from obox.contrib.analytics.views import Bar, Donut, Months, Number, Pivot
 from obox.core.errors import RequestError, not_found
 from obox.core.i18n import gettext_noop
@@ -81,7 +82,7 @@ async def dashboard_route(
     route: Route, ctx: Context, renderer: Renderer, registry: Registry
 ) -> HTMLResponse:
     dashboard = route.dashboard
-    assert dashboard is not None
+    assert isinstance(dashboard, DashboardPage)
     if route.action == "dashboard":
         panel_route = next(
             item
@@ -256,7 +257,7 @@ async def dashboard_error(
     route: Route, ctx: Context, renderer: Renderer, status: int
 ) -> HTMLResponse:
     dashboard = route.dashboard
-    assert dashboard is not None
+    assert isinstance(dashboard, DashboardPage)
     name = ctx.request.path_params["panel"]
     slot = dashboard.panels.get(name.replace("-", "_"))
     title = (slot.panel.title if slot else "") or label(name)

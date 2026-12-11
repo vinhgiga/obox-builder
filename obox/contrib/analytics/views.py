@@ -3,12 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from obox.views import AppPage
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from sqlalchemy.sql.elements import ColumnElement
 
     from obox.views import ModelView
+
+ANALYTICS_APP = "obox.contrib.analytics"
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +84,8 @@ class Pivot(Panel):
 type DashboardPanel = Number | Bar | Donut | Pivot
 
 
-class Dashboard:
+class Dashboard(AppPage):
+    provider = ANALYTICS_APP
     name: ClassVar[str] = ""
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""

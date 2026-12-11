@@ -86,10 +86,12 @@ def imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[str, int]]:
             yield resolve_name(module.value, package), node.lineno
 
 
-def violation(level: int, name: str) -> str:
+def violation(module: str, level: int, name: str) -> str:
     if name == "obox":
         return "use a direct module import inside Obox"
     if name.startswith("obox."):
+        if module.partition(".")[0] == "apps" and name.split(".")[1] == "contrib":
+            return "obox.apps cannot import obox.contrib"
         target = module_layer(name.removeprefix("obox."))
         if target is None:
             return "import target has no assigned layer"
@@ -118,7 +120,7 @@ def check_imports(package_root: Path) -> list[str]:
         package = ".".join(("obox", *relative.parts[:-1]))
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for name, lineno in imported_modules(tree, package):
-            if message := violation(level, name):
+            if message := violation(module, level, name):
                 errors.append(f"obox/{relative}:{lineno}: {name}: {message}")
     return errors
 

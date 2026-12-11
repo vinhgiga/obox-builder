@@ -2,7 +2,8 @@ from typing import Any
 
 from starlette.responses import JSONResponse, Response
 
-from obox.apps.registry import Registry, Route
+from obox.apps.registry import Registry
+from obox.apps.routes import Route
 from obox.contrib.history.service import read_history
 from obox.core.i18n import gettext_noop
 from obox.web.context import Context

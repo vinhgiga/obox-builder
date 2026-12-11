@@ -284,7 +284,7 @@ def test_history_route_cannot_be_public(monkeypatch):
 
 
 def test_history_requires_extension():
-    with pytest.raises(ValueError, match=r"history requires obox\.contrib\.history"):
+    with pytest.raises(ValueError, match=r"history requires a provider in Settings\.apps"):
         Registry(Settings(apps=["obox.contrib.auth", "tests.fixture_app"], _env_file=None))
 
 

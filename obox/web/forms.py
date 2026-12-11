@@ -10,7 +10,7 @@ from sqlalchemy import select
 from starlette.datastructures import FormData
 from starlette.responses import Response
 
-from obox.apps.registry import HOME_ROUTE, Route
+from obox.apps.routes import HOME_ROUTE, Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.files.fields import ACCESS
 from obox.contrib.files.web import display_files, file_url, upload_urls

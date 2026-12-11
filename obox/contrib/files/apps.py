@@ -1,5 +1,5 @@
 from obox.apps.config import AppConfig
-from obox.apps.registry import Route
+from obox.apps.routes import Route
 from obox.conf import Settings
 from obox.contrib.files.fields import ACCESS, CREATE_UPLOAD_PATH, UPLOAD_PATH
 from obox.contrib.files.models import FilesBase
@@ -21,7 +21,9 @@ FILE_ROUTES = {
 
 class FilesConfig(AppConfig):
     name = "obox.contrib.files"
+    bundled = True
     depends_on = ["obox.contrib.auth"]
+    features = ["files"]
     migration_metadata = FilesBase.metadata
     scripts = ["files.js"]
 

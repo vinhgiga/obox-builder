@@ -84,7 +84,7 @@ class Migrations:
                 app.config.migration_metadata or Base.metadata,
                 url,
                 tuple(names[name] for name in app.config.depends_on),
-                bundled=app.is_contrib,
+                bundled=app.config.bundled,
             )
             for app in registry.apps
         ]

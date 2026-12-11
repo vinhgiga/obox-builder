@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from fastapi.encoders import jsonable_encoder
 from starlette.responses import HTMLResponse
 
-from obox.apps.registry import Route
+from obox.apps.routes import Route
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden, unauthorized
 from obox.core.i18n import gettext_noop

@@ -4,7 +4,9 @@ from typing import Any
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, select_autoescape
 from starlette.responses import HTMLResponse
 
-from obox.apps.registry import Registry, Route
+from obox.apps.registry import Registry
+from obox.apps.routes import Route
+from obox.contrib.auth.apps import get_auth_config
 from obox.core.i18n import gettext_noop
 from obox.core.names import url_slug
 from obox.core.principal import SUPERUSER_PERMISSION
@@ -79,7 +81,7 @@ class Renderer:
         return {
             ctx.url_for(self.home_routes[app.name]): ctx.locale.gettext(label(app.label))
             for app in self.registry.apps
-            if not app.is_contrib
+            if not app.config.bundled
         }
 
     def can_admin(self, ctx: Context) -> bool:
@@ -193,7 +195,7 @@ class Renderer:
         is_fragment = request.headers.get("HX-Request") == "true" and (
             request.headers.get("HX-History-Restore-Request") != "true"
         )
-        auth = self.registry.auth_config
+        auth = get_auth_config(self.registry)
         host_logout = (
             ctx.url_for(auth.logout_route)
             if ctx.user is not None

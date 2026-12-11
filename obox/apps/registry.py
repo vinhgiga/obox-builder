@@ -1,20 +1,28 @@
 import ast
 import re
-from dataclasses import dataclass, field
 from importlib import import_module
 from importlib.util import find_spec, resolve_name
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 from sqlalchemy.orm import configure_mappers
 
 from obox.apps.config import AppConfig
+from obox.apps.routes import (
+    ASSET_ROUTE,
+    HOME_PATH,
+    HOME_ROUTE,
+    INDEX_ROUTE,
+    STATIC_ROUTE,
+    InstalledApp,
+    ModelPage,
+    Route,
+)
 from obox.conf import Settings
-from obox.contrib.auth.apps import AUTH_APP, AuthConfig
 from obox.core.errors import forbidden
 from obox.core.imports import import_object
-from obox.core.names import snake_case, url_slug
+from obox.core.names import IDENTIFIER, snake_case, url_slug
 from obox.core.principal import SUPERUSER_PERMISSION, valid_permission
 from obox.db import Base
 from obox.db.types import field_name, model_argument
@@ -22,115 +30,23 @@ from obox.resource import ModelResource
 from obox.resource.context import ResourceContext
 from obox.resource.meta import Resource
 from obox.schema import Schema
-from obox.views import (
-    Action,
-    FormView,
-    GridView,
-    HomeView,
-    IndexView,
-    ModelView,
-    Slot,
-)
-from obox.widgets import Widget
+from obox.views import Action, AppPage, FormView, GridView, HomeView, ModelView, Slot
 
-if TYPE_CHECKING:
-    from obox.contrib.analytics.registry import DashboardPage
-
-HOME_PATH = "/obox"
-HOME_ROUTE = "obox-home"
-ASSET_ROUTE = "obox-assets"
-STATIC_ROUTE = "obox-app-static"
-ANALYTICS_APP = "obox.contrib.analytics"
-HISTORY_APP = "obox.contrib.history"
-FILES_APP = "obox.contrib.files"
-COMMENTS_APP = "obox.contrib.comments"
-ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete", "history", "comments"})
-PUBLIC = ACTIONS - {"update", "delete", "history", "comments"}
-COMMENT_ROUTES = [
-    ("GET", "/comments", "comments"),
-    ("GET", "/comments/mentions", "comment_mentions"),
-    ("POST", "/comments", "comment_create"),
-    ("PATCH", "/comments/{comment_id}", "comment_edit"),
-    ("DELETE", "/comments/{comment_id}", "comment_delete"),
-    ("PUT", "/comments/{comment_id}/reactions/{emoji}", "comment_reaction"),
-    ("DELETE", "/comments/{comment_id}/reactions/{emoji}", "comment_reaction"),
-    ("PUT", "/comments/{comment_id}/resolved", "comment_resolved"),
-    ("DELETE", "/comments/{comment_id}/resolved", "comment_resolved"),
-    ("PUT", "/following", "comment_follow"),
+__all__ = [
+    "ASSET_ROUTE",
+    "HOME_PATH",
+    "HOME_ROUTE",
+    "INDEX_ROUTE",
+    "STATIC_ROUTE",
+    "InstalledApp",
+    "ModelPage",
+    "Registry",
+    "Route",
 ]
-IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
+
+ACTIONS = frozenset({"list", "query", "read", "create", "update", "delete"})
+PUBLIC = ACTIONS - {"update", "delete"}
 SLUG = re.compile(r"[a-z][a-z0-9_-]*")
-
-
-@dataclass(slots=True)
-class InstalledApp:
-    config: AppConfig[Any]
-    path: Path
-    home_view: type[HomeView] = HomeView
-
-    @property
-    def name(self) -> str:
-        return self.config.name
-
-    @property
-    def label(self) -> str:
-        return self.name.rsplit(".", 1)[-1]
-
-    @property
-    def slug(self) -> str:
-        return url_slug(self.label)
-
-    @property
-    def is_contrib(self) -> bool:
-        return self.name.startswith("obox.contrib.")
-
-    @property
-    def home_path(self) -> str:
-        return f"{HOME_PATH}/apps/{self.slug}"
-
-    def page_path(self, name: str) -> str:
-        return f"/{self.slug}/{url_slug(name)}"
-
-
-@dataclass(slots=True)
-class ModelPage:
-    app: InstalledApp
-    view: type[ModelView[Any]]
-    resource: Resource
-    name: str
-    grids: dict[str, type[GridView[Any]]] = field(default_factory=dict[str, type[GridView[Any]]])
-    slots: dict[str, dict[str, Slot]] = field(default_factory=dict[str, dict[str, Slot]])
-
-    @property
-    def path(self) -> str:
-        return self.app.page_path(self.name)
-
-
-@dataclass(frozen=True, slots=True)
-class Route:
-    method: str
-    path: str
-    surface: str
-    action: str
-    permission: str
-    public: bool = False
-    page: ModelPage | None = None
-    grid: str = ""
-    form: type[FormView[Any]] | None = None
-    custom: str = ""
-    app: InstalledApp | None = None
-    index_view: type[IndexView] = IndexView
-    dashboard: "DashboardPage | None" = None
-    authenticated_only: bool = False
-    form_widgets: dict[str, Widget] = field(default_factory=dict[str, Widget], hash=False)
-    name: str = ""
-
-    @property
-    def route_name(self) -> str:
-        return self.name or f"{self.method.lower()}_{self.path}"
-
-
-INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True, name=HOME_ROUTE)
 
 
 def optional_module(name: str) -> ModuleType | None:
@@ -178,16 +94,25 @@ class Registry:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.apps = self.load_apps(settings.apps)
-        installed = {app.name for app in self.apps}
-        self.auth_config = next(
-            (app.config for app in self.apps if isinstance(app.config, AuthConfig)), None
-        )
+        configs = {app.name: app.config for app in self.apps}
+        features: dict[str, AppConfig[Any]] = {}
+        self.model_actions: dict[str, AppConfig[Any]] = {}
+        for config in configs.values():
+            for feature in config.features:
+                if feature in features:
+                    raise ValueError(f"Duplicate provider for {feature}")
+                features[feature] = config
+            for action in config.model_actions:
+                if action in ACTIONS or action in self.model_actions:
+                    raise ValueError(f"Duplicate model action {action}")
+                self.model_actions[action] = config
+        self.auth_config = features.get("auth")
         self.auth_enabled = self.auth_config is not None
-        self.history_enabled = HISTORY_APP in installed
-        self.files_enabled = FILES_APP in installed
-        self.comments_enabled = COMMENTS_APP in installed
+        self.history_enabled = "history" in features
+        self.files_enabled = "files" in features
+        self.comments_enabled = "comments" in features
         if settings.admin_enabled and not self.auth_enabled:
-            raise ValueError(f"admin_enabled requires {AUTH_APP} in Settings.apps")
+            raise ValueError("admin_enabled requires an auth provider in Settings.apps")
         self.pages: list[ModelPage] = []
         self.by_model: dict[type[Base], list[ModelPage]] = {}
         self.routes: list[Route] = []
@@ -210,17 +135,15 @@ class Registry:
         self.validate_fields()
         self.check_imports()
         for page in self.pages:
-            if page.resource.attachments and not self.files_enabled:
-                raise ValueError(
-                    f"{page.resource.key}: attachments require {FILES_APP} in Settings.apps"
-                )
-            if page.resource.history and not self.history_enabled:
-                message = f"{page.resource.key}: history requires {HISTORY_APP} in Settings.apps"
-                raise ValueError(message)
-            if page.resource.config.comments and not self.comments_enabled:
-                raise ValueError(
-                    f"{page.resource.key}: comments require {COMMENTS_APP} in Settings.apps"
-                )
+            for enabled, feature in [
+                (bool(page.resource.attachments), "files"),
+                (bool(page.resource.history), "history"),
+                (page.resource.config.comments, "comments"),
+            ]:
+                if enabled and feature not in features:
+                    raise ValueError(
+                        f"{page.resource.key}: {feature} requires a provider in Settings.apps"
+                    )
             self.add_page_routes(page)
             operations = {route.action for route in self.routes if route.page is page}
             for operation in operations & {"create", "update", "delete"}:
@@ -232,13 +155,14 @@ class Registry:
         for app in self.apps:
             for name, form in app.config.forms:
                 self.add_form_routes(app, name, form)
-            if app.config.pages:
-                if ANALYTICS_APP not in installed:
-                    raise ValueError(f"{app.name}: pages requires {ANALYTICS_APP} in Settings.apps")
-                from obox.contrib.analytics.registry import add_dashboard
-
-                for dashboard in app.config.pages:
-                    add_dashboard(self, app, dashboard)
+            for view in cast("list[object]", app.config.pages):
+                if not isinstance(view, type) or not issubclass(view, AppPage):
+                    raise ValueError(f"{app.name}: pages requires AppPage subclasses")
+                provider = configs.get(view.provider)
+                if provider is None:
+                    raise ValueError(f"{app.name}: pages requires {view.provider} in Settings.apps")
+                for route in provider.page_routes(self, app, view):
+                    self.add_route(route)
         self.add_framework_routes()
 
     @staticmethod
@@ -250,10 +174,10 @@ class Registry:
             name = config.name
             if package.__file__ is None:
                 raise ValueError(f"{name}: AppConfig.name must identify an application package")
-            if (name == AUTH_APP) != isinstance(config, AuthConfig):
-                raise ValueError(f"{entry}: AuthConfig must configure {AUTH_APP}")
             app = InstalledApp(config, Path(package.__file__).parent)
-            reserved = app.label == "obox" or (app.label == "auth" and name != AUTH_APP)
+            reserved = app.label == "obox" or (
+                app.label == "auth" and "auth" not in config.features
+            )
             if name in discovered or app.label in labels or reserved:
                 raise ValueError(f"Duplicate or reserved app name {name}")
             discovered[name] = app
@@ -283,7 +207,7 @@ class Registry:
     def add_framework_routes(self) -> None:
         self.add_route(INDEX_ROUTE)
         for app in self.apps:
-            if not app.is_contrib:
+            if not app.config.bundled:
                 self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
             for route in app.config.routes(self.settings):
                 self.add_route(route)
@@ -507,15 +431,11 @@ class Registry:
             raise ValueError(f"{resource.key}: public actions must be exposed")
         if len(set(view.apis)) != len(view.apis) or len(set(view.views)) != len(view.views):
             raise ValueError(f"{resource.key}: duplicate actions")
+        custom_permissions = set(ACTIONS)
 
         def add(
             method: str, path: str, surface: str, action: str, public: bool = False, **extra: Any
         ) -> None:
-            if action == "history" and not extra.get("custom"):
-                if public:
-                    raise ValueError(f"{resource.key}: history cannot be public")
-                if not resource.history:
-                    raise ValueError(f"{resource.key}: history route requires history columns")
             if public and (
                 action not in PUBLIC
                 or resource.explicit["read"] is None
@@ -533,7 +453,9 @@ class Registry:
                     f"{resource.key}: attachment writes require an authenticated route"
                 )
             if public and action == "create" and not self.auth_enabled:
-                raise ValueError(f"{resource.key}: public create requires {AUTH_APP} for CSRF")
+                raise ValueError(
+                    f"{resource.key}: public create requires an auth provider for CSRF"
+                )
             permission = extra.pop("permission", "list" if action == "query" else action)
             self.add_route(
                 Route(
@@ -548,27 +470,18 @@ class Registry:
                 )
             )
 
-        def add_comments(base: str, surface: str, public: bool) -> None:
-            if public:
-                raise ValueError(f"{resource.key}: comments cannot be public")
-            if not resource.config.comments:
-                raise ValueError(f"{resource.key}: comments route requires comments = True")
-            if self.files_enabled and any(
-                resource.aliases.get(name) == "comments" for name in resource.attachments
-            ):
-                raise ValueError(
-                    f"{resource.key}: attachment alias 'comments' is reserved for comments"
-                )
-            for method, suffix, action in COMMENT_ROUTES:
-                permission = "comments" if action in {"comments", "comment_follow"} else "comment"
-                add(method, f"{base}/{{item_id}}{suffix}", surface, action, permission=permission)
+        def add_model_routes(action: str, base: str, surface: str, public: bool) -> None:
+            provider = self.model_actions[action]
+            for route in provider.model_routes(self, page, action, base, surface, public):
+                self.add_route(route)
+                custom_permissions.add(route.permission.rsplit(".", 1)[-1])
 
         for name in view.apis:
+            if name in self.model_actions:
+                add_model_routes(name, api, "api", name in view.public_apis)
+                continue
             if name not in ACTIONS:
                 raise ValueError(f"{resource.key}: unknown API action {name}")
-            if name == "comments":
-                add_comments(api, "api", name in view.public_apis)
-                continue
             method, suffix = {
                 "list": ("GET", ""),
                 "query": ("POST", ":query"),
@@ -576,18 +489,14 @@ class Registry:
                 "create": ("POST", ""),
                 "update": ("PATCH", "/{item_id}"),
                 "delete": ("DELETE", "/{item_id}"),
-                "history": ("GET", "/{item_id}/history"),
             }[name]
             add(method, api + suffix, "api", name, name in view.public_apis)
         shared_widgets = {field_name(name): widget for name, widget in view.form_widgets.items()}
         unused_widgets = set(shared_widgets)
         for declaration in view.views:
             public = declaration in view.public_views
-            if declaration == "comments":
-                add_comments(html, "html", public)
-                continue
-            if declaration == "history":
-                add("GET", f"{html}/{{item_id}}/history", "html", "history", public)
+            if isinstance(declaration, str) and declaration in self.model_actions:
+                add_model_routes(declaration, html, "html", public)
                 continue
             if declaration == "list" or (
                 isinstance(declaration, type) and issubclass(declaration, GridView)
@@ -658,13 +567,6 @@ class Registry:
                 add("POST", path, "html", name, public, form=form, form_widgets=form_widgets)
         if unused_widgets:
             raise ValueError(f"{resource.key}: invalid form widget fields {sorted(unused_widgets)}")
-        custom_permissions = set(ACTIONS)
-        if "history" not in view.apis and "history" not in view.views:
-            custom_permissions.remove("history")
-        if "comments" in view.apis or "comments" in view.views:
-            custom_permissions.add("comment")
-        else:
-            custom_permissions.remove("comments")
         for name in dir(view):
             spec = getattr(getattr(view, name), "__obox_action__", None)
             if not isinstance(spec, Action):

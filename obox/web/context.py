@@ -4,7 +4,7 @@ from urllib.parse import quote
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from obox.apps.registry import ASSET_ROUTE, HOME_PATH, HOME_ROUTE, STATIC_ROUTE, Route
+from obox.apps.routes import ASSET_ROUTE, HOME_PATH, HOME_ROUTE, STATIC_ROUTE, Route
 from obox.core.principal import Principal
 from obox.web.i18n import Localizer
 

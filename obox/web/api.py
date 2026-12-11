@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create
 from pydantic.alias_generators import to_camel
 from starlette.responses import JSONResponse
 
-from obox.apps.registry import Route
+from obox.apps.routes import Route
 from obox.contrib.comments.web import comment_contract, comments_route
 from obox.contrib.history.service import HistoryPage
 from obox.core.callbacks import invoke

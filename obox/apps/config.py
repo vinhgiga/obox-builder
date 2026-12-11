@@ -6,12 +6,12 @@ from pydantic_settings import BaseSettings
 from sqlalchemy import MetaData
 from typing_extensions import TypeVar
 
-from obox.views import FormView
+from obox.views import AppPage, FormView
 
 if TYPE_CHECKING:
-    from obox.apps.registry import Route
+    from obox.apps.registry import Registry
+    from obox.apps.routes import InstalledApp, ModelPage, Route
     from obox.conf import Settings
-    from obox.contrib.analytics.views import Dashboard
 
 SettingsT = TypeVar("SettingsT", bound=BaseSettings, default=BaseSettings)
 
@@ -23,15 +23,34 @@ def app_settings(cls: type[BaseSettings]) -> BaseSettings:
 
 class AppConfig(Generic[SettingsT]):
     name: ClassVar[str]
+    bundled: ClassVar[bool] = False
     depends_on: ClassVar[list[str]] = []
+    features: ClassVar[list[str]] = []
+    model_actions: ClassVar[list[str]] = []
     migration_metadata: ClassVar[MetaData | None] = None
     forms: ClassVar[list[tuple[str, type[FormView[Any]]]]] = []
-    pages: ClassVar[list[type["Dashboard"]]] = []
+    pages: ClassVar[list[type[AppPage]]] = []
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
 
     def routes(self, settings: "Settings") -> list["Route"]:
         return []
+
+    def page_routes(
+        self, registry: "Registry", app: "InstalledApp", view: type[AppPage]
+    ) -> list["Route"]:
+        raise ValueError(f"{app.name}: {self.name} cannot register {view.__name__}")
+
+    def model_routes(
+        self,
+        registry: "Registry",
+        page: "ModelPage",
+        action: str,
+        base: str,
+        surface: str,
+        public: bool,
+    ) -> list["Route"]:
+        raise ValueError(f"{page.resource.key}: {self.name} cannot register {action}")
 
     @classmethod
     def get_settings(cls) -> SettingsT:
