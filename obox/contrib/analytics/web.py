@@ -28,6 +28,7 @@ LANES = 4
 PANEL_TIMEOUT = 10
 TIMEOUT_MESSAGE = gettext_noop("The panel took too long to load.")
 GROUP_LIMIT = gettext_noop("Too many groups. Narrow the panel's source data.")
+ALL_RECORDS = gettext_noop("All records")
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +190,24 @@ async def dashboard_route(
                     for x, caption in zip(xs, labels, strict=True)
                 ],
             )
+            if isinstance(panel, (Bar, Donut)) and grid is not None:
+                def drill_url(group: dict[str, Any]) -> str:
+                    where = (
+                        {"AND": [slot.where, group]}
+                        if slot.where and group
+                        else slot.where or group
+                    )
+                    return ctx.url_for(grid) + "?" + urlencode(
+                        {"where": dump(where), "dashboard_modal": "1"}
+                    )
+
+                args["tabs"] = [
+                    *(
+                        {"label": caption, "url": drill_url({first_alias: x})}
+                        for x, caption in zip(xs, labels, strict=True)
+                    ),
+                    {"label": ctx.locale.gettext(ALL_RECORDS), "url": drill_url({})},
+                ]
             if isinstance(panel, Pivot) and panel.totals:
                 args["grand_total"] = format_value(total(list(cells.values())))
                 if panel.columns is not None:

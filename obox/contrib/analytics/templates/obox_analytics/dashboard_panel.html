@@ -31,13 +31,24 @@
   </div>
 {% endmacro %}
 <div class="card-body">
-  <h2 class="dashboard-panel-title">{{ title }}</h2>
+  <div class="dashboard-panel-heading">
+    <h2 class="dashboard-panel-title">{{ title }}</h2>
+    {% if chart is defined %}
+      <button class="dashboard-expand" type="button" data-dashboard-open
+              aria-label="{{ _('Open chart details') }}" title="{{ _('Open chart details') }}">
+        <i class="ti ti-arrows-maximize" aria-hidden="true"></i>
+      </button>
+    {% endif %}
+  </div>
   {% if number is defined %}
     <div class="dashboard-number">{{ number }}</div>
   {% elif notice is defined %}
     <p class="text-secondary mb-0">{{ _(notice) }}</p>
   {% elif chart is defined %}
-    <div class="dashboard-plot" hidden><canvas aria-hidden="true" data-dashboard-chart='{{ chart|tojson }}'></canvas></div>
+    <div class="dashboard-plot" hidden>
+      <canvas aria-hidden="true" data-dashboard-chart='{{ chart|tojson }}'
+              data-dashboard-tabs='{{ tabs|default([])|tojson }}'></canvas>
+    </div>
     <details class="dashboard-chart-table" open>
       <summary>{{ _('View data table') }}</summary>
       {{ table() }}

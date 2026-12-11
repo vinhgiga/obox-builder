@@ -196,6 +196,45 @@ function addItem(grid, kind, list) {
   return item;
 }
 
+function configureFilter(grid, where) {
+  if (!where || !Object.keys(where).length) return;
+  const root = grid.querySelector("[data-filter-group][data-depth='0']");
+  if (!root) return;
+  const join = Object.keys(where).find((key) => ["AND", "OR"].includes(key));
+  const clauses = join ? where[join] : [where];
+  root.dataset.logic = join ?? "AND";
+  for (const clause of clauses) {
+    for (const [name, raw] of Object.entries(clause)) {
+      if (["AND", "OR", "NOT"].includes(name)) continue;
+      const item = addItem(grid, "condition", root.querySelector(":scope > [data-conditions]"));
+      const field = item.querySelector("[data-field]");
+      field.value = name;
+      const operators = raw && typeof raw === "object" ? raw : { equals: raw };
+      const entry = Object.entries(operators).find(([key]) => key !== "mode");
+      if (!entry) {
+        item.remove();
+        continue;
+      }
+      const [operator, value] = entry;
+      const control = item.querySelector("[data-operator]");
+      const kind = field.selectedOptions[0]?.dataset.kind;
+      control.value = value === null || (value === "" && kind === "text") ? "empty" : operator;
+      if (!field.value || !control.value) {
+        item.remove();
+        continue;
+      }
+      filterInput(item);
+      if (control.value === "empty") continue;
+      const input = kind === "boolean"
+        ? item.querySelector("[data-boolean]")
+        : item.querySelector("obox-datepicker input");
+      input.value = String(value);
+    }
+  }
+  const { count } = readFilter(root);
+  markMenu(root.closest("[data-grid-form]").querySelector("[data-menu=filter]"), count);
+}
+
 function updatePicker(menu) {
   const picker = menu.querySelector("[data-order-picker]");
   const chosen = new Set([...menu.querySelectorAll("[data-order-field]")].map((field) => field.value));
@@ -280,6 +319,7 @@ function configure(grid) {
   }
   const initial = JSON.parse(grid.dataset.query);
   const sort = JSON.parse(grid.dataset.sort ?? "[]");
+  configureFilter(grid, initial.where);
   for (const [kind, terms] of [["group", initial.by ? initial.orderBy ?? [] : []], ["sort", sort]]) {
     const list = form.querySelector("[data-order-rules=" + kind + "]");
     if (!list) continue;

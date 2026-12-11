@@ -379,7 +379,7 @@ async def grid_route(
         )
     )
     query_path = ctx.url_for(query_route)
-    if drill is not None:
+    if drill is not None and ctx.request.query_params.get("dashboard_modal") != "1":
         query_path += "?" + urlencode({"where": drill})
     previous_query = (
         dump({**raw, "skip": max(0, query.skip - query.take), "take": query.take})
@@ -482,7 +482,7 @@ async def grid_route(
         search=field_options(records.fields, resource, "search"),
         sorts=field_options(records.fields, resource, "sort"),
         groups=groups,
-        initial=dump(raw),
+        initial=dump({**raw, **({"where": drill_where} if drill_where is not None else {})}),
         clear_drill=ctx.url_for(route) if drill_where is not None else "",
         messages={message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
         group_labels=[

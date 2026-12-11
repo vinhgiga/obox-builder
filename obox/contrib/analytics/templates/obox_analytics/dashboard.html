@@ -25,4 +25,28 @@
       <button type="button" class="btn btn-sm" data-dashboard-retry>{{ _('Try again') }}</button>
     </div>
   </template>
+  <dialog class="dashboard-modal" data-dashboard-modal aria-labelledby="dashboard-modal-title"
+          data-loading="{{ _('Loading records…') }}" data-load-error="{{ _('Could not load data.') }}"
+          data-empty="{{ _('No record view is available.') }}">
+    <div class="dashboard-modal-content">
+      <header class="dashboard-modal-header">
+        <h2 id="dashboard-modal-title"></h2>
+        <button class="dashboard-modal-close" type="button" data-dashboard-close
+                aria-label="{{ _('Close chart') }}" title="{{ _('Close chart') }}">
+          <i class="ti ti-x" aria-hidden="true"></i>
+        </button>
+      </header>
+      <div class="dashboard-modal-plot">
+        <canvas data-dashboard-modal-chart></canvas>
+      </div>
+      <div class="dashboard-modal-toolbar" data-dashboard-toolbar hidden>
+        <nav class="dashboard-modal-tabs" data-dashboard-tabs role="tablist"
+             aria-label="{{ _('Chart data') }}"></nav>
+      </div>
+      <section id="dashboard-modal-data" class="dashboard-modal-data" data-dashboard-data role="tabpanel" tabindex="0"
+               aria-live="polite">
+        <p class="text-secondary">{{ _('No record view is available.') }}</p>
+      </section>
+    </div>
+  </dialog>
 </div>

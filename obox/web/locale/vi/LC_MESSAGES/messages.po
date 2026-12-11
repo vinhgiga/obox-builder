@@ -99,6 +99,10 @@ msgstr "Mọi bình luận"
 msgid "All conditions match"
 msgstr "Thỏa tất cả điều kiện"
 
+#: obox/contrib/analytics/web.py:31
+msgid "All records"
+msgstr "Tất cả bản ghi"
+
 #: obox/contrib/history/templates/obox/history.html:8
 msgid "Anonymous"
 msgstr "Ẩn danh"
@@ -181,6 +185,10 @@ msgstr "Chọn một trường"
 msgid "Choose a value"
 msgstr "Chọn một giá trị"
 
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:44
+msgid "Chart data"
+msgstr "Dữ liệu biểu đồ"
+
 #: obox/contrib/files/web.py:223
 msgid "Chunk exceeds the upload limit"
 msgstr "Phần dữ liệu vượt giới hạn tải lên"
@@ -188,6 +196,10 @@ msgstr "Phần dữ liệu vượt giới hạn tải lên"
 #: obox/web/templates/obox/grid.html:73
 msgid "Clear dashboard filter"
 msgstr "Xóa bộ lọc dashboard"
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:35
+msgid "Close chart"
+msgstr "Đóng biểu đồ"
 
 #: obox/web/templates/obox/detail.html:26
 msgid "Close comments"
@@ -230,6 +242,10 @@ msgstr "Chứa"
 #: obox/web/templates/obox/detail.html:33
 msgid "Could not load comments. Try again."
 msgstr "Không thể tải bình luận. Hãy thử lại."
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:29
+msgid "Could not load data."
+msgstr "Không thể tải dữ liệu."
 
 #: obox/web/grid.py:32
 msgid "Could not load records."
@@ -621,6 +637,10 @@ msgstr "Đang tải bình luận…"
 msgid "Loading panel…"
 msgstr "Đang tải bình luận…"
 
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:29
+msgid "Loading records…"
+msgstr "Đang tải dữ liệu…"
+
 #: obox/web/grid.py:36
 msgid "Low → high"
 msgstr "Thấp → cao"
@@ -750,6 +770,11 @@ msgstr "Không có bản ghi nào phù hợp."
 msgid "No notifications yet."
 msgstr "Chưa có thông báo."
 
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:30
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:48
+msgid "No record view is available."
+msgstr "Không có chế độ xem bản ghi."
+
 #: obox/web/templates/obox/inline_form.html:67
 msgid "No records."
 msgstr "Không có bản ghi."
@@ -802,6 +827,10 @@ msgstr "Mở lịch"
 #, python-brace-format
 msgid "Open calendar for {field}"
 msgstr "Mở lịch cho {field}"
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard_panel.html:38
+msgid "Open chart details"
+msgstr "Mở chi tiết biểu đồ"
 
 #: obox/contrib/comments/templates/obox_comments/inbox.html:22
 msgid "Open comments"

@@ -97,6 +97,10 @@ msgstr ""
 msgid "All conditions match"
 msgstr ""
 
+#: obox/contrib/analytics/web.py:31
+msgid "All records"
+msgstr ""
+
 #: obox/contrib/history/templates/obox/history.html:8
 msgid "Anonymous"
 msgstr ""
@@ -179,12 +183,20 @@ msgstr ""
 msgid "Choose a value"
 msgstr ""
 
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:44
+msgid "Chart data"
+msgstr ""
+
 #: obox/contrib/files/web.py:223
 msgid "Chunk exceeds the upload limit"
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:73
 msgid "Clear dashboard filter"
+msgstr ""
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:35
+msgid "Close chart"
 msgstr ""
 
 #: obox/web/templates/obox/detail.html:26
@@ -227,6 +239,10 @@ msgstr ""
 #: obox/contrib/comments/templates/obox_comments/thread.html:120
 #: obox/web/templates/obox/detail.html:33
 msgid "Could not load comments. Try again."
+msgstr ""
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:29
+msgid "Could not load data."
 msgstr ""
 
 #: obox/web/grid.py:32
@@ -617,6 +633,10 @@ msgstr ""
 msgid "Loading panel…"
 msgstr ""
 
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:29
+msgid "Loading records…"
+msgstr ""
+
 #: obox/web/grid.py:36
 msgid "Low → high"
 msgstr ""
@@ -746,6 +766,11 @@ msgstr ""
 msgid "No notifications yet."
 msgstr ""
 
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:30
+#: obox/contrib/analytics/templates/obox_analytics/dashboard.html:48
+msgid "No record view is available."
+msgstr ""
+
 #: obox/web/templates/obox/inline_form.html:67
 msgid "No records."
 msgstr ""
@@ -797,6 +822,10 @@ msgstr ""
 #: obox/web/templates/obox/datepicker.html:11
 #, python-brace-format
 msgid "Open calendar for {field}"
+msgstr ""
+
+#: obox/contrib/analytics/templates/obox_analytics/dashboard_panel.html:38
+msgid "Open chart details"
 msgstr ""
 
 #: obox/contrib/comments/templates/obox_comments/inbox.html:22
