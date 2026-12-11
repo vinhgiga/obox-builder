@@ -4,13 +4,15 @@ from pathlib import Path
 
 import httpx
 import pytest
-from obox import ModelResource, Obox
+from obox import ModelResource, Obox, Schema
 from obox.conf import Settings
 from obox.contrib.auth import create_user
 from obox.contrib.auth.models import Role, role_permissions, user_roles
 from obox.contrib.history.models import history_table
+from obox.core.errors import RequestError
 from obox.migrations import Migrations
-from sqlalchemy import insert
+from pydantic import Field
+from sqlalchemy import insert, select
 
 from tests.conftest import mount_obox, serve
 from tests.test_foundation import PASSWORD, login
@@ -44,6 +46,56 @@ async def polls(tmp_path, monkeypatch, request):
             QuestionView, "views", [view for view in QuestionView.views if view != "history"]
         )
         monkeypatch.setattr(QuestionView, "apis", [a for a in QuestionView.apis if a != "history"])
+    if variant == "create_hook":
+        from polls.models import Choice, Question
+        from polls.views import ChoiceView, QuestionGrid, QuestionResource, QuestionView
+
+        class ChoiceOutput(Schema):
+            text: str
+
+        class ChoiceCreate(ChoiceOutput):
+            votes: int
+
+        class QuestionCreate(Schema):
+            text: str = Field(alias="headline")
+            pub_date: datetime = Field(alias="pubDate")
+            choices: list[ChoiceCreate]
+
+        class QuestionOutput(Schema):
+            text: str
+            pub_date: datetime
+
+        class QuestionUpdate(Schema):
+            text: str
+
+        class ChoiceResource(ModelResource[Choice]):
+            read_schema = ChoiceOutput
+            update_schema = ChoiceOutput
+
+            async def save_model(self, item, data, *, operation):
+                assert item.text == data.text
+                if operation == "create":
+                    item.votes += 1
+                await super().save_model(item, data, operation=operation)
+                if item.text == "Reject after flush":
+                    raise RequestError(422, "INVALID_INPUT", "Choice rejected")
+
+        class QuestionHookResource(ModelResource[Question]):
+            schema = QuestionResource.schema
+            read_schema = QuestionOutput
+            create_schema = QuestionCreate
+            update_schema = QuestionUpdate
+            history = QuestionResource.history
+
+            async def save_model(self, item, data, *, operation):
+                assert item.text == data.text
+                assert isinstance(data, QuestionCreate if operation == "create" else QuestionUpdate)
+                item.text = f"{item.text} ({operation})"
+                await super().save_model(item, data, operation=operation)
+
+        monkeypatch.setattr(ChoiceView, "resource", ChoiceResource, raising=False)
+        monkeypatch.setattr(QuestionView, "resource", QuestionHookResource)
+        monkeypatch.setattr(QuestionGrid, "summaries", {})
     app = Obox(
         Settings(
             apps=["obox.contrib.auth", "obox.contrib.history", "polls"],
@@ -156,6 +208,74 @@ async def test_read_schema_only_choices(polls):
             assert form.status_code == 200
             assert 'name="choices"' not in form.text
             assert "data-inline-rows" not in form.text
+
+
+@pytest.mark.parametrize("polls", ["create_hook"], indirect=True)
+async def test_create_schema_and_save_hooks(polls):
+    from polls.models import Choice, Question
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=mount_obox(polls)), base_url="http://test"
+    ) as client:
+        headers = await login(client)
+        api_url = f"/v0{QUESTION}"
+        openapi = (await client.get("/openapi.json")).json()
+        create_body = openapi["paths"][api_url]["post"]["requestBody"]
+        assert set(create_body["content"]["application/json"]["schema"]["properties"]) == {
+            "headline",
+            "pubDate",
+            "choices",
+        }
+        form = await client.get(f"{QUESTION}/new")
+        assert form.status_code == 200, form.text
+        assert 'name="inline.choices.votes"' in form.text
+        values = {
+            "_csrf": headers["X-CSRF-Token"],
+            "text": "HTML",
+            "pub_date": "2026-12-06T09:00",
+            "inline.choices.id": ["", ""],
+            "inline.choices.text": ["First", "Reject after flush"],
+            "inline.choices.votes": ["2", "3"],
+        }
+        rejected = await client.post(f"{QUESTION}/new", data=values)
+        assert rejected.status_code == 422, rejected.text
+        assert "Choice rejected" in rejected.text
+        assert 'value="First"' in rejected.text
+        async with polls.sessions() as session:
+            assert not (await session.scalars(select(Question))).all()
+            assert not (await session.scalars(select(Choice))).all()
+            assert not (await session.scalars(select(history_table.c.id))).all()
+
+        wrong_id = await client.post(
+            f"{QUESTION}/new", data=values | {"inline.choices.id": ["1", ""]}
+        )
+        assert wrong_id.status_code == 422, wrong_id.text
+        created = await client.post(
+            f"{QUESTION}/new", data=values | {"inline.choices.text": ["First", "Second"]}
+        )
+        assert created.status_code == 303, created.text
+        html_id = created.headers["location"].rsplit("/", 1)[-1]
+        history = (await client.get(f"{api_url}/{html_id}/history")).json()["data"]
+        assert history[0]["changes"]["text"] == {"new": "HTML (create)"}
+
+        json_values = {
+            "headline": "API",
+            "pubDate": "2026-12-06T09:00",
+            "choices": [{"text": "Third", "votes": 5}],
+        }
+        wrong_schema = await client.post(api_url, headers=headers, json=json_values | {"text": "x"})
+        assert wrong_schema.status_code == 422, wrong_schema.text
+        api_created = await client.post(api_url, headers=headers, json=json_values)
+        assert api_created.status_code == 201, api_created.text
+        assert api_created.json()["text"] == "API (create)"
+        updated = await client.patch(
+            f"{api_url}/{html_id}", headers=headers, json={"text": "Edited"}
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["text"] == "Edited (update)"
+        async with polls.sessions() as session:
+            stored = await session.execute(select(Choice.text, Choice.votes).order_by(Choice.id))
+            assert stored.all() == [("First", 3), ("Second", 4), ("Third", 6)]
 
 
 async def test_question_inline_crud(polls):

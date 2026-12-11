@@ -15,7 +15,14 @@ from obox.apps.registry import Registry, Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.comments.models import Comment, Discussion
 from obox.contrib.comments.service import FILE_FIELD, UPLOAD_RULE, record_key
-from obox.contrib.files.fields import ACCESS, IMAGES, UPLOAD_PATH, VIDEOS, AttachmentList
+from obox.contrib.files.fields import (
+    ACCESS,
+    CREATE_UPLOAD_PATH,
+    IMAGES,
+    UPLOAD_PATH,
+    VIDEOS,
+    AttachmentList,
+)
 from obox.contrib.files.models import File
 from obox.contrib.files.service import IDS, blob_path
 from obox.core.errors import RequestError, forbidden, not_found
@@ -41,10 +48,11 @@ class RenameUpload(Schema):
     filename: str
 
 
-def upload_url(ctx: Context, resource: Resource, field: str) -> str:
+def upload_url(ctx: Context, resource: Resource, field: str, *, creating: bool = False) -> str:
     app, page = resource.key.split(".", 1)
+    path = CREATE_UPLOAD_PATH if creating else UPLOAD_PATH
     return ctx.url(
-        UPLOAD_PATH.format(app=url_slug(app), resource=url_slug(page), field=quote(field, safe=""))
+        path.format(app=url_slug(app), resource=url_slug(page), field=quote(field, safe=""))
     )
 
 
@@ -267,8 +275,11 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
     if page is None or ctx.user is None:
         raise not_found()
     resource = page.resource
+    creating = route.path.startswith(CREATE_UPLOAD_PATH)
+    field = params["field"]
     comments = (
-        params["field"] == "comments"
+        not creating
+        and field == "comments"
         and registry.comments_enabled
         and resource.config.comments
         and any(
@@ -276,16 +287,21 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
             for candidate in registry.routes
         )
     )
-    name = next(
-        (name for name in resource.attachments if resource.aliases.get(name) == params["field"]), ""
-    )
     if comments:
         name = FILE_FIELD + resource.key
         rule = UPLOAD_RULE
-    elif name:
-        rule = resource.attachments[name]
     else:
-        raise not_found()
+        if creating:
+            name = field
+            if name not in resource.schemas["create"].model_fields:
+                raise not_found()
+        else:
+            name = next(
+                (name for name in resource.attachments if resource.aliases.get(name) == field), ""
+            )
+        if name not in resource.attachments or name in resource.hidden:
+            raise not_found()
+        rule = resource.attachments[name]
     if route.method != "GET":
         csrf_check(ctx.csrf_token, ctx.request.headers.get("X-CSRF-Token", ""))
 
@@ -318,6 +334,8 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
 
     if route.action == "file_create":
         raw = NewUpload.model_validate(await body(ctx.request))
+        if creating and raw.record_id is not None:
+            raise RequestError(422, "INVALID_INPUT", "Omit the record ID for creation", "recordId")
         target = (
             await authorize_comment(raw.record_id)
             if comments
@@ -359,6 +377,7 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
         or file.table_name != resource.table_name
         or file.field != name
         or file.status in {"retired", "deleting"}
+        or (creating and (file.owner_id is not None or file.target_id is not None))
     ):
         raise not_found()
     if comments:

@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -34,6 +34,14 @@ class ModelResource[T: Base]:
 
     def scope(self) -> ColumnElement[bool] | Sequence[ColumnElement[bool]] | Any:
         return ()
+
+    async def save_model(
+        self, item: T, data: Schema, *, operation: Literal["create", "update"]
+    ) -> None:
+        """Save the populated model before inline rows and attachments are saved."""
+        if operation == "create":
+            self.session.add(item)
+        await self.session.flush()
 
 
 __all__ = ["ModelResource"]

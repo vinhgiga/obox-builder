@@ -206,15 +206,20 @@ class Resource:
             raise ValueError(f"{self.key}: inline {name!r} needs a writable parent key")
         return owner
 
-    def inline_fields(self, name: str, schema: type[Schema], target: Resource) -> list[str]:
+    def inline_fields(
+        self, name: str, schema: type[Schema], target: Resource, operation: str
+    ) -> list[str]:
         owner = self.inline_owner(name, target)
         fields = [field for field in schema.model_fields if field != target.pk.name]
-        available = (
-            target.columns.keys()
-            & target.aliases.keys()
-            & target.schemas["create"].model_fields.keys()
-            & target.schemas["update"].model_fields.keys()
-        )
+        if operation == "delete":
+            return [
+                field
+                for field in fields
+                if field != owner and field in target.columns and field in target.aliases
+            ]
+        available = target.columns.keys() & target.schemas["create"].model_fields.keys()
+        if operation != "create":
+            available &= target.aliases.keys() & target.schemas["update"].model_fields.keys()
         if not fields or set(fields) - available or owner in fields:
             raise ValueError(f"{self.key}: inline {name!r} must declare writable child columns")
         return fields

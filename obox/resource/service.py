@@ -304,7 +304,7 @@ class Records:
             ) or 0
         return {"data": data, "meta": meta}, items, len(rows) > state.take
 
-    async def resolve(self, name: str, value: Any) -> Any:
+    async def resolve(self, name: str, value: Any, *, require_public_id: bool = True) -> Any:
         field = self.resource.relations[name]
         rel = field.relation
         assert rel is not None
@@ -315,7 +315,7 @@ class Records:
         if rel.uselist and not is_array(value):
             raise RequestError(422, "INVALID_INPUT", "Expected a list of IDs", name)
         target = self.fields.target(self.resource, name, name)
-        if target.pk.name not in target.aliases:
+        if require_public_id and target.pk.name not in target.aliases:
             raise forbidden()
         values = value if rel.uselist else [value]
         ids = [value_as(item, target.pk.python_type, name) for item in values]
@@ -353,9 +353,11 @@ class Records:
         parent: Base,
         rows: list[Schema],
         changes: InlineChanges | None,
+        *,
+        creating: bool = False,
     ) -> None:
         resource = self.resource
-        target, existing = await self.inline_members(name, parent)
+        target, existing = await self.inline_members(name, None if creating else parent)
         child = Records(self.fields, target, self.prepare_write)
         keys = (
             changes.keys
@@ -385,7 +387,7 @@ class Records:
             if current is None:
                 self.fields.target(resource, name, name, action="create")
                 data[owner] = getattr(parent, resource.pk.name)
-                await child.persist("create", data, by_name=True)
+                await child.persist("create", data, by_name=True, inline_parent_key=owner)
             elif any(getattr(current, field) != value for field, value in data.items()):
                 self.fields.target(resource, name, name, action="update")
                 await child.persist("update", data, current, by_name=True)
@@ -403,6 +405,7 @@ class Records:
         *,
         by_name: bool | None = None,
         inline_changes: dict[str, InlineChanges] | None = None,
+        inline_parent_key: str | None = None,
     ) -> Base:
         resource = self.resource
         if resource.history and self.prepare_write is None:
@@ -419,6 +422,7 @@ class Records:
         inline_schemas = resource.inlines(op)
         nested: dict[str, list[Schema]] = {}
         attachments: dict[str, list[UUID]] = {}
+        validated: Schema | None = None
         record_id = str(getattr(item, resource.pk.name)) if item is not None else ""
         if op == "delete":
             assert item is not None
@@ -463,7 +467,6 @@ class Records:
                     )
             if item is None:
                 item = resource.model()
-                self.ctx.session.add(item)
             for name in schema.model_fields:
                 if name in resource.attachments:
                     if name in attachments:
@@ -479,7 +482,11 @@ class Records:
                         nested[name] = value
                     continue
                 if name in resource.foreign_relations and value is not None:
-                    await self.resolve(resource.foreign_relations[name], value)
+                    await self.resolve(
+                        resource.foreign_relations[name],
+                        value,
+                        require_public_id=name != inline_parent_key,
+                    )
                 if name in resource.relations:
                     value = await self.resolve(name, value)
                     if op == "update":
@@ -490,11 +497,16 @@ class Records:
                     setattr(item, name, value)
                 elif name in resource.relations:
                     setattr(item, name, value)
+        assert item is not None
         try:
-            await self.ctx.session.flush()
+            if validated is None:
+                await self.ctx.session.flush()
+            else:
+                await resource.config(self.ctx, resource.model).save_model(
+                    item, validated, operation="create" if op == "create" else "update"
+                )
         except IntegrityError as error:
             raise RequestError(409, "CONFLICT", "Record violates a database constraint") from error
-        assert item is not None
         if attachments:
             await save_attachments(
                 self.ctx,
@@ -504,7 +516,9 @@ class Records:
                 operation=op,
             )
         for name, rows in nested.items():
-            await self.save_inline(name, item, rows, (inline_changes or {}).get(name))
+            await self.save_inline(
+                name, item, rows, (inline_changes or {}).get(name), creating=op == "create"
+            )
         if op != "delete":
             deferred = inspect(item).unloaded & resource.columns.keys()
             if deferred:

@@ -69,6 +69,20 @@ as a fallback. With neither configured, Obox generates inputs from model
 columns and the relationships listed in `relations`. A field declared only in
 `read_schema` does not enable writes to that relationship.
 
+A create form gets its fields from the selected create schema. Use
+`FormView.fields` to choose or reorder fields, and declare `widgets` with or
+without a field list. On create, inline rows use the child resource's create
+schema, and attachments can be uploaded through fields declared for create.
+
+Override the async `ModelResource.save_model(self, item, data, *, operation)`
+method to customize model-backed form, API, and inline writes. The model
+already has its validated input assigned. For example, set `item.created_by`
+from `self.ctx.user` when `operation == "create"`, then await
+`super().save_model(item, data, operation=operation)` to flush the model and
+obtain its ID. Flush any further model changes before returning so history
+records them. Inline rows and attachments are saved after the hook, and Obox
+commits the request transaction.
+
 In REST, a `choices` array
 replaces the current set of choices in scope. An entry with an `id` edits an
 existing choice, and an entry without an `id` creates one. A PATCH that omits

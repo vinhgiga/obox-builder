@@ -211,6 +211,7 @@ async def load_inlines(
             ):
                 raise
             continue
-        fields = records.resource.inline_fields(name, schema, target)
-        sections.append(Inline(name, target, schema, fields, records, children, permissions))
+        fields = records.resource.inline_fields(name, schema, target, operation)
+        if fields:
+            sections.append(Inline(name, target, schema, fields, records, children, permissions))
     return sections

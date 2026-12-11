@@ -218,7 +218,7 @@ class Registry:
                     relation = page.resource.relations[name].relation
                     if relation is not None:
                         target = self.relation(relation.mapper.class_).resource
-                        page.resource.inline_fields(name, schema, target)
+                        page.resource.inline_fields(name, schema, target, operation)
         for app in self.apps:
             for name, form in app.config.forms:
                 self.add_form_routes(app, name, form)
@@ -592,7 +592,12 @@ class Registry:
             if form:
                 widget_fields = set(map(field_name, form.widgets))
                 declared_fields = set(map(field_name, form.fields))
-                if invalid_widgets := widget_fields - declared_fields:
+                form_fields = (
+                    resource.schemas["create"].model_fields.keys()
+                    if name == "create" and not declared_fields
+                    else declared_fields
+                )
+                if invalid_widgets := widget_fields - form_fields:
                     raise ValueError(
                         f"{resource.key}: invalid form widget fields {sorted(invalid_widgets)}"
                     )

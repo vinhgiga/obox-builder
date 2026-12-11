@@ -11,6 +11,7 @@ from obox.schema.registry import FieldType, field_types, widgets
 
 ACCESS = "files.attachment.access"
 UPLOAD_PATH = "/obox/files/{app}/{resource}/{field}"
+CREATE_UPLOAD_PATH = "/obox/files-create/{app}/{resource}/{field}"
 IMAGES = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",

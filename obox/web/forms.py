@@ -161,7 +161,10 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         name
         for name in names
         if name not in inline_names
-        and (name not in resource.attachments or (ctx.allows(ACCESS) and name in resource.aliases))
+        and (
+            name not in resource.attachments
+            or (ctx.allows(ACCESS) and (operation == "create" or name in resource.aliases))
+        )
     ]
     form_data: FormData | None = None
     if ctx.request.method == "POST":
@@ -237,21 +240,17 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                                 gettext_noop("Select a valid option"),
                                 name,
                             )
-                if inlines or resource.attachments:
-                    changes: dict[str, InlineChanges] = {}
-                    if operation != "delete":
-                        for inline in inlines:
-                            data[inline.name], changes[inline.name] = inline.input(form_data)
-                    async with ctx.session.begin_nested():
-                        saved = await records.persist(
-                            operation, data, item, by_name=True, inline_changes=changes
-                        )
-                    item = saved
-                else:
-                    item = await records.persist(operation, data, item, by_name=True)
+                changes: dict[str, InlineChanges] = {}
+                if operation != "delete":
+                    for inline in inlines:
+                        data[inline.name], changes[inline.name] = inline.input(form_data)
+                item = await records.persist(
+                    operation, data, item, by_name=True, inline_changes=changes
+                )
             except RequestError as error:
                 if error.status != 422:
                     raise
+                await ctx.session.rollback()
                 rows = await form_fields(ctx, route, records, names, None, record_id, data=data)
                 submitted: list[tuple[Inline, list[InlineRow]]] = []
                 for inline in inlines:
@@ -370,7 +369,11 @@ async def form_fields(
                 {
                     "name": name,
                     "label": field_label(resource, name),
-                    "url": upload_url(ctx, resource, resource.public_name(name)),
+                    "url": (
+                        upload_url(ctx, resource, name, creating=True)
+                        if route.action == "create"
+                        else upload_url(ctx, resource, resource.public_name(name))
+                    ),
                     "record_id": record_id,
                     "actor": str(user.id) if user else "",
                     "files": files,

@@ -174,7 +174,11 @@ def api_contract(route: Route) -> tuple[Any, dict[str, Any]]:
     elif route.action in {"create", "update"}:
         model = resource.schemas[route.action]
 
-    if model is not None and model.model_fields and route.method != "GET":
+    if (
+        model is not None
+        and (model.model_fields or route.action == "create")
+        and route.method != "GET"
+    ):
         schema = model.model_json_schema()
         if "$defs" in schema:
             # Keep nested refs independent of the router prefix with a URL-compatible base.

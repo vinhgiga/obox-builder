@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from obox import Obox
+from obox import Obox, Schema
 from obox.conf import Settings
 from obox.contrib.auth import create_user
 from obox.contrib.auth.models import Role, User, role_permissions, user_roles
@@ -29,6 +29,25 @@ PNG = base64.b64decode(
 PNG_SIZE = len(PNG)
 
 
+@pytest.fixture
+def create_only_attachment(request, monkeypatch):
+    if not getattr(request, "param", False):
+        return
+    from tests.files_app.views import DocumentResource
+
+    class DocumentOutput(Schema):
+        id: int
+        title: str
+        file_ids: list[UUID]
+
+    class DocumentCreate(Schema):
+        title: str
+        other_files: list[UUID]
+
+    monkeypatch.setattr(DocumentResource, "read_schema", DocumentOutput)
+    monkeypatch.setattr(DocumentResource, "create_schema", DocumentCreate)
+
+
 @pytest.fixture(
     params=[
         "sqlite",
@@ -38,7 +57,7 @@ PNG_SIZE = len(PNG)
         ),
     ]
 )
-async def files_app(tmp_path, request):
+async def files_app(tmp_path, request, create_only_attachment):
     app = Obox(
         Settings(
             apps=[
@@ -121,6 +140,53 @@ async def append(client, csrf, path, offset, data):
         },
         content=data,
     )
+
+
+@pytest.mark.parametrize("create_only_attachment", [True], indirect=True)
+async def test_upload_field_only_in_create_schema(files_app):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=mount_obox(files_app)), base_url="http://test"
+    ) as client:
+        csrf = await login(client)
+        path = "/obox/files-create/files-app/document/other_files"
+        form = await client.get(f"{HTML}/new")
+        assert form.status_code == 200, form.text
+        assert f'data-url="{path}"' in form.text
+        assert 'name="file_ids"' not in form.text
+        payload = {"filename": "photo.png", "size": PNG_SIZE}
+        assert (
+            await client.post(path, headers=csrf, json=payload | {"recordId": "100"})
+        ).status_code == 422
+        assert (
+            await client.post(path.replace("other_files", "file_ids"), headers=csrf, json=payload)
+        ).status_code == 404
+        started = await client.post(path, headers=csrf, json=payload)
+        assert started.status_code == 201, started.text
+        file_id = started.json()["id"]
+        upload = f"{path}/{file_id}"
+        assert (await append(client, csrf, upload, 0, PNG)).status_code == 200
+        assert (await client.get(f"{upload}/state")).json()["status"] == "ready"
+        assert (await client.get(upload)).content == PNG
+
+        created = await client.post(
+            f"{HTML}/new",
+            data={
+                "_csrf": csrf["X-CSRF-Token"],
+                "title": "Create attachment",
+                "other_files": f'["{file_id}"]',
+            },
+        )
+        assert created.status_code == 303, created.text
+        item_id = created.headers["location"].rsplit("/", 1)[-1]
+        record = await client.get(f"{API}/{item_id}")
+        assert record.status_code == 200, record.text
+        assert "other_files" not in record.json()
+        assert (await client.get(upload)).status_code == 404
+        assert (await client.get(f"{upload}/state")).status_code == 404
+        async with files_app.sessions() as session:
+            file = await session.get(File, UUID(file_id))
+            assert file is not None
+            assert file.owner_id == item_id
 
 
 async def test_resume_claim_download_and_cleanup(files_app):
@@ -259,6 +325,8 @@ async def test_attachment_widget_resumes_after_reload(files_app, tmp_path):
             await page.wait_for_url(f"{url}/obox")
             await page.goto(f"{url}{HTML}/new")
             widget = page.locator("obox-attachments").first
+            upload_url = await widget.get_attribute("data-url")
+            assert upload_url == "/obox/files-create/files-app/document/file_ids"
             picker = widget.locator("[data-pick]")
             await page.evaluate("customElements.whenDefined('obox-attachments')")
             original = tmp_path / "first.png"
@@ -280,11 +348,11 @@ async def test_attachment_widget_resumes_after_reload(files_app, tmp_path):
                 else:
                     await route.continue_()
 
-            await page.route(f"**{FILES}/*", interrupt)
+            await page.route(f"**{upload_url}/*", interrupt)
             await picker.set_input_files(original)
             await expect(widget.get_by_role("alert")).to_have_text("Interrupted")
             assert len(upload_post) == 1
-            await page.unroute(f"**{FILES}/*", interrupt)
+            await page.unroute(f"**{upload_url}/*", interrupt)
             await page.reload()
             resumed = page.expect_request(
                 lambda request: request.method == "PATCH" and request.url == upload_post[0]
