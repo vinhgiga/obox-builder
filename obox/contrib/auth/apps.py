@@ -1,9 +1,20 @@
-from obox.apps.config import AppConfig
-from obox.apps.registry import Route
-from obox.conf import Settings
-from obox.contrib.auth.models import AuthBase
-from obox.core.principal import SUPERUSER_PERMISSION
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, ClassVar
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from obox.apps.config import AppConfig
+from obox.conf import Settings
+from obox.contrib.auth import authenticate, default_password_validator
+from obox.contrib.auth.models import AuthBase, User
+from obox.core.errors import RequestError
+from obox.core.principal import SUPERUSER_PERMISSION, Principal
+
+if TYPE_CHECKING:
+    from obox.apps.registry import Route
+
+AUTH_APP = "obox.contrib.auth"
+LOGIN_PATH = "/obox/auth/login"
 ADMIN_PATHS = {"admin_user": "/user", "admin_role": "/role"}
 PROFILE_PATH = "/profile"
 RESET_PATH = "/reset-password"
@@ -11,29 +22,59 @@ USER_PATH = ADMIN_PATHS["admin_user"] + "/{user_id}"
 
 
 class AuthConfig(AppConfig):
-    name = "obox.contrib.auth"
+    name = AUTH_APP
     migration_metadata = AuthBase.metadata
+    password_login: ClassVar[bool] = True
+    login_template: ClassVar[str] = "obox/login.html"
+    login_links: ClassVar[list[tuple[str, str]]] = []
+    login_router: ClassVar[str | None] = None
+    request_auth: ClassVar[str | None] = None
+    logout_route: ClassVar[str | None] = None
 
-    def routes(self, settings: Settings) -> list[Route]:
-        routes = [
-            Route(method, path, surface, action, "", True)
-            for method, path, surface, action in (
-                ("GET", "/obox/auth/login", "html", "login"),
-                ("POST", "/obox/auth/login", "html", "login"),
-                ("POST", "/obox/auth/logout", "html", "logout"),
-                ("GET", "/v0/auth/csrf", "api", "csrf"),
-                ("POST", "/v0/auth/login", "api", "login"),
-                ("POST", "/v0/auth/logout", "api", "logout"),
+    @property
+    def password_login_enabled(self) -> bool:
+        return self.password_login and self.request_auth is None
+
+    @property
+    def login_enabled(self) -> bool:
+        return self.password_login_enabled or bool(self.login_links)
+
+    async def authenticate_credentials(
+        self, session: AsyncSession, credentials: Mapping[str, object]
+    ) -> User | None:
+        username, password = credentials.get("username"), credentials.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            raise RequestError(422, "INVALID_INPUT", "Username and password are required")
+        return await authenticate(session, username, password)
+
+    async def validate_password(self, password: str, *, username: str) -> str | None:
+        return await default_password_validator(password, username=username)
+
+    async def login_destination(self, session: AsyncSession, principal: Principal) -> str | None:
+        return None
+
+    def routes(self, settings: Settings) -> list["Route"]:
+        from obox.apps.registry import Route
+
+        routes = [Route("GET", "/v0/auth/csrf", "api", "csrf", "", True)]
+        if self.login_enabled:
+            routes.append(Route("GET", LOGIN_PATH, "html", "login", "", True))
+        if self.password_login_enabled:
+            routes.extend(
+                Route("POST", path, surface, "login", "", True)
+                for path, surface in ((LOGIN_PATH, "html"), ("/v0/auth/login", "api"))
             )
-        ]
-        routes.extend(
-            Route(method, path, "html", action, "", authenticated_only=True)
-            for method, path, action in (
-                ("GET", PROFILE_PATH, "profile"),
-                ("GET", RESET_PATH, "reset_password"),
-                ("POST", RESET_PATH, "reset_password"),
+        if self.request_auth is None:
+            routes.extend(
+                Route("POST", path, surface, "logout", "", True)
+                for path, surface in (("/obox/auth/logout", "html"), ("/v0/auth/logout", "api"))
             )
-        )
+        routes.append(Route("GET", PROFILE_PATH, "html", "profile", "", authenticated_only=True))
+        if self.password_login_enabled:
+            routes.extend(
+                Route(method, RESET_PATH, "html", "reset_password", "", authenticated_only=True)
+                for method in ("GET", "POST")
+            )
         if settings.admin_enabled:
             routes.extend(
                 Route(method, path, "html", action, SUPERUSER_PERMISSION)

@@ -6,7 +6,7 @@
       <div><dt>{{ _('Roles') }}</dt><dd class="mb-0">{{ roles|join(', ') or '—' }}</dd></div>
     </dl>
   </div>
-  <div class="card-footer">
+  {% if password_login %}<div class="card-footer">
     <a class="btn btn-outline-secondary" href="{{ ctx.url('/reset-password') }}">{{ _('Change password') }}</a>
-  </div>
+  </div>{% endif %}
 </div>

@@ -1,0 +1,8 @@
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ ctx.url('/obox/auth/login') }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input name="username" required>
+  <input type="password" name="password" required>
+  <input name="tenant" required>
+  <button type="submit">Sign in to the fixture app</button>
+</form>

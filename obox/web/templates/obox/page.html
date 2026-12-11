@@ -18,13 +18,17 @@
           <div class="app-menu-panel">
             <a href="{{ ctx.url('/profile') }}">{{ _('Profile') }}</a>
             {% for url, name in admin_links.items() %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
-            <form method="post" action="{{ ctx.url('/obox/auth/logout') }}">
-              <input type="hidden" name="_csrf" value="{{ csrf }}">
-              <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</button>
-            </form>
+            {% if host_logout %}
+              <a href="{{ host_logout }}" hx-boost="false"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</a>
+            {% elif obox_logout %}
+              <form method="post" action="{{ ctx.url('/obox/auth/logout') }}">
+                <input type="hidden" name="_csrf" value="{{ csrf }}">
+                <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</button>
+              </form>
+            {% endif %}
           </div>
         </details>
-      {% elif auth_enabled %}
+      {% elif login_enabled %}
         <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url('/obox/auth/login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
       {% endif %}
     </div>

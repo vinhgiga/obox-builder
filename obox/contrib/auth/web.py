@@ -1,6 +1,8 @@
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import Response
 from sqlalchemy import delete, insert, select
@@ -9,22 +11,23 @@ from starlette.responses import JSONResponse
 from obox.apps.registry import HOME_PATH, Route
 from obox.conf import Settings
 from obox.contrib.auth import (
-    authenticate,
     create_user,
     csrf_check,
     issue_session,
+    login_user,
     passwords,
     read_session,
     revoke_session,
     revoke_user_sessions,
     set_password,
+    user_principal,
 )
-from obox.contrib.auth.apps import PROFILE_PATH, USER_PATH
+from obox.contrib.auth.apps import LOGIN_PATH, PROFILE_PATH, USER_PATH, AuthConfig
 from obox.contrib.auth.models import Role, User, role_permissions, user_roles
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, not_found, unauthorized
 from obox.core.principal import SUPERUSER_PERMISSION
-from obox.query.state import Json, is_object
+from obox.query.state import is_object
 from obox.web.context import Context
 from obox.web.http import body, navigate
 from obox.web.render import Renderer
@@ -55,41 +58,76 @@ async def new_session(
     return csrf
 
 
+async def login_response(ctx: Context, auth: AuthConfig, user: User) -> Response:
+    principal = await user_principal(ctx.session, user)
+    destination = await auth.login_destination(ctx.session, principal)
+    if destination and destination.startswith("/") and not destination.startswith("//"):
+        path = unquote(urlsplit(destination).path)
+        if (
+            not path.startswith("//")
+            and "\\" not in path
+            and not {".", ".."}.intersection(path.split("/"))
+            and not any(ord(char) < 32 or ord(char) == 127 for char in destination + path)
+        ):
+            url = quote(destination, safe="/%:?#[]@!$&'()*+,;=")
+            return navigate(ctx.request, ctx.url(url))
+    return navigate(ctx.request, ctx.url(HOME_PATH))
+
+
+async def login_page(
+    ctx: Context, renderer: Renderer, auth: AuthConfig, csrf: str, error: RequestError | None = None
+) -> Response:
+    return await renderer.page(
+        ctx,
+        auth.login_template,
+        ctx.locale.gettext("Sign in"),
+        csrf=csrf,
+        error=str(error) if error is not None else None,
+        status=error.status if error is not None else 200,
+        password_login=auth.password_login_enabled,
+        login_links=[(label, ctx.request.url_for(name).path) for label, name in auth.login_links],
+    )
+
+
 async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str) -> Response:
     request = ctx.request
     settings = renderer.registry.settings
+    auth = renderer.registry.auth_config
+    assert auth is not None
     api = surface == "api"
     if action == "csrf" or (action == "login" and request.method == "GET"):
         response = Response()
-        token = ctx.csrf_token or await new_session(ctx, response, settings)
+        token = ctx.csrf_token
+        if not token and auth.request_auth is None and (api or auth.password_login_enabled):
+            token = await new_session(ctx, response, settings)
+        if api and not token:
+            raise RequestError(403, "CSRF_FAILED", "CSRF token missing or invalid")
         output = (
             JSONResponse({"csrfToken": token})
             if api
-            else await renderer.page(
-                ctx,
-                "obox/login.html",
-                ctx.locale.gettext("Sign in"),
-                csrf=token,
-            )
+            else await login_page(ctx, renderer, auth, token)
         )
         if cookie := response.headers.get("set-cookie"):
             output.headers["set-cookie"] = cookie
         output.headers["Cache-Control"] = "no-store"
         return output
+    data: Mapping[str, object]
     if api:
         csrf_check(ctx.csrf_token, request.headers.get("X-CSRF-Token", ""))
         raw: object = await body(request) if action == "login" else {}
         if not is_object(raw):
             raise RequestError(422, "INVALID_INPUT", "Expected an object")
-        data: Json = raw
+        data = raw
     else:
         form = await request.form()
         csrf_check(ctx.csrf_token, str(form.get("_csrf", "")))
-        data = dict(form)
+        data = {key: value for key, value in form.items() if key != "_csrf"}
     if action == "logout":
         await revoke_session(ctx.session, request.cookies.get(COOKIE))
         response = (
-            Response(status_code=204) if api else navigate(request, ctx.url("/obox/auth/login"))
+            Response(status_code=204)
+            if api
+            else navigate(request, ctx.url(LOGIN_PATH if auth.login_enabled else HOME_PATH))
         )
         response.delete_cookie(
             COOKIE,
@@ -99,18 +137,17 @@ async def auth_route(ctx: Context, renderer: Renderer, action: str, surface: str
             samesite="lax",
         )
         return response
-    username, password = data.get("username"), data.get("password")
-    if not isinstance(username, str) or not isinstance(password, str):
-        raise RequestError(422, "INVALID_INPUT", "Username and password are required")
     try:
-        user = await authenticate(ctx.session, username, password)
+        verified = await auth.authenticate_credentials(ctx.session, data)
+        user = await login_user(ctx.session, verified.id) if verified is not None else None
+        if user is None:
+            raise RequestError(401, "UNAUTHORIZED", "Invalid username or password")
     except RequestError as error:
-        if api:
+        if api or error.status not in {401, 403, 422}:
             raise
-        return await renderer.page(
-            ctx, "obox/login.html", ctx.locale.gettext("Sign in"), error=str(error), status=401
-        )
-    response = Response(status_code=204) if api else navigate(request, ctx.url(HOME_PATH))
+        await ctx.session.rollback()
+        return await login_page(ctx, renderer, auth, ctx.csrf_token, error)
+    response = Response(status_code=204) if api else await login_response(ctx, auth, user)
     await new_session(ctx, response, settings, user)
     return response
 
@@ -131,6 +168,8 @@ def require_regular_user(user: User) -> None:
 
 async def account_route(route: Route, ctx: Context, renderer: Renderer) -> Response:
     assert ctx.user is not None
+    auth = renderer.registry.auth_config
+    assert auth is not None
     if route.action == "profile":
         roles = await ctx.session.scalars(
             select(Role.name)
@@ -139,7 +178,11 @@ async def account_route(route: Route, ctx: Context, renderer: Renderer) -> Respo
             .order_by(Role.name)
         )
         return await renderer.page(
-            ctx, "obox/profile.html", ctx.locale.gettext("Profile"), roles=roles.all()
+            ctx,
+            "obox/profile.html",
+            ctx.locale.gettext("Profile"),
+            roles=roles.all(),
+            password_login=auth.password_login_enabled,
         )
 
     request = ctx.request
@@ -166,7 +209,9 @@ async def account_route(route: Route, ctx: Context, renderer: Renderer) -> Respo
                     passwords.verify, current, user.password_hash
                 ):
                     raise RequestError(422, "INVALID_INPUT", "Current password is incorrect")
-            await set_password(ctx.session, user, password)
+            await set_password(
+                ctx.session, user, password, validate_password=auth.validate_password
+            )
         except RequestError as failure:
             error = str(failure)
         else:
@@ -191,6 +236,8 @@ async def account_route(route: Route, ctx: Context, renderer: Renderer) -> Respo
 
 async def administration(route: Route, ctx: Context, renderer: Renderer) -> Response:
     session = ctx.session
+    auth = renderer.registry.auth_config
+    assert auth is not None
     user_page = route.action == "admin_user"
     permissions = renderer.registry.permissions - {SUPERUSER_PERMISSION}
     if ctx.request.method == "POST":
@@ -206,7 +253,12 @@ async def administration(route: Route, ctx: Context, renderer: Renderer) -> Resp
             return record
 
         if user_page and action == "user-create":
-            await create_user(session, name, str(form.get("password", "")))
+            await create_user(
+                session,
+                name,
+                str(form.get("password", "")),
+                validate_password=auth.validate_password,
+            )
         elif user_page and action in {"user-active", "user-password", "user-role"}:
             user = await account_user(ctx, str(form.get("user", "")), lock=True)
             require_regular_user(user)
@@ -232,7 +284,12 @@ async def administration(route: Route, ctx: Context, renderer: Renderer) -> Resp
                 user.active = not user.active
                 await revoke_user_sessions(session, user.id)
             else:
-                await set_password(session, user, str(form.get("password", "")))
+                await set_password(
+                    session,
+                    user,
+                    str(form.get("password", "")),
+                    validate_password=auth.validate_password,
+                )
         elif not user_page and action in {"role-create", "role-save", "role-delete"}:
             if action == "role-delete":
                 await session.delete(await lookup(Role, "role"))

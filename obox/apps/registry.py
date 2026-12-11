@@ -11,7 +11,9 @@ from sqlalchemy.orm import configure_mappers
 
 from obox.apps.config import AppConfig
 from obox.conf import Settings
+from obox.contrib.auth.apps import AUTH_APP, AuthConfig
 from obox.core.errors import forbidden
+from obox.core.imports import import_object
 from obox.core.names import snake_case, url_slug
 from obox.core.principal import SUPERUSER_PERMISSION, valid_permission
 from obox.db import Base
@@ -35,7 +37,6 @@ if TYPE_CHECKING:
 
 HOME_PATH = "/obox"
 ANALYTICS_APP = "obox.contrib.analytics"
-AUTH_APP = "obox.contrib.auth"
 HISTORY_APP = "obox.contrib.history"
 FILES_APP = "obox.contrib.files"
 COMMENTS_APP = "obox.contrib.comments"
@@ -141,12 +142,37 @@ def local_subclasses(module: ModuleType | None, base: type) -> list[type]:
     )
 
 
+def load_app_config(entry: str) -> tuple[AppConfig[Any], ModuleType]:
+    try:
+        package = import_module(entry)
+    except ModuleNotFoundError as error:
+        if error.name is None or not (entry == error.name or entry.startswith(error.name + ".")):
+            raise
+        if "." not in entry:
+            raise
+        candidate = import_object(entry)
+        if not isinstance(candidate, type) or not issubclass(candidate, AppConfig):
+            raise ValueError(f"{entry}: expected an AppConfig class") from None
+        config = cast(AppConfig[Any], candidate())
+        return config, import_module(config.name)
+    configs = local_subclasses(optional_module(f"{entry}.apps"), AppConfig)
+    if len(configs) != 1:
+        raise ValueError(f"{entry}: expected exactly one AppConfig in apps.py")
+    config = cast(AppConfig[Any], configs[0]())
+    if config.name != entry:
+        raise ValueError(f"{entry}: AppConfig.name must match the package name")
+    return config, package
+
+
 class Registry:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.apps = self.load_apps(settings.apps)
         installed = {app.name for app in self.apps}
-        self.auth_enabled = AUTH_APP in installed
+        self.auth_config = next(
+            (app.config for app in self.apps if isinstance(app.config, AuthConfig)), None
+        )
+        self.auth_enabled = self.auth_config is not None
         self.history_enabled = HISTORY_APP in installed
         self.files_enabled = FILES_APP in installed
         self.comments_enabled = COMMENTS_APP in installed
@@ -209,14 +235,13 @@ class Registry:
     def load_apps(names: list[str]) -> list[InstalledApp]:
         discovered: dict[str, InstalledApp] = {}
         labels: set[str] = set()
-        for name in names:
-            package = import_module(name)
-            configs = local_subclasses(optional_module(f"{name}.apps"), AppConfig)
-            if len(configs) != 1:
-                raise ValueError(f"{name}: expected exactly one AppConfig in apps.py")
-            config = cast(AppConfig[Any], configs[0]())
-            if config.name != name or package.__file__ is None:
-                raise ValueError(f"{name}: AppConfig.name must match the package name")
+        for entry in names:
+            config, package = load_app_config(entry)
+            name = config.name
+            if package.__file__ is None:
+                raise ValueError(f"{name}: AppConfig.name must identify an application package")
+            if (name == AUTH_APP) != isinstance(config, AuthConfig):
+                raise ValueError(f"{entry}: AuthConfig must configure {AUTH_APP}")
             app = InstalledApp(config, Path(package.__file__).parent)
             reserved = app.label == "obox" or (app.label == "auth" and name != AUTH_APP)
             if name in discovered or app.label in labels or reserved:
@@ -237,7 +262,7 @@ class Registry:
                 visit(dependency, (*stack, name))
             ordered[name] = app
 
-        for name in names:
+        for name in discovered:
             visit(name)
         return list(ordered.values())
 

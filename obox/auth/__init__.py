@@ -1,4 +1,5 @@
 from obox.contrib.auth import (
+    AuthResult,
     Role,
     User,
     authenticate,
@@ -10,8 +11,11 @@ from obox.contrib.auth import (
     revoke_session,
     token_hash,
 )
+from obox.contrib.auth.apps import AuthConfig
 
 __all__ = [
+    "AuthConfig",
+    "AuthResult",
     "Role",
     "User",
     "authenticate",

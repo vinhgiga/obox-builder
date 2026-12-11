@@ -188,6 +188,15 @@ class Renderer:
         is_fragment = request.headers.get("HX-Request") == "true" and (
             request.headers.get("HX-History-Restore-Request") != "true"
         )
+        auth = self.registry.auth_config
+        host_logout = (
+            request.url_for(auth.logout_route).path
+            if ctx.user is not None
+            and auth is not None
+            and auth.request_auth is not None
+            and auth.logout_route is not None
+            else None
+        )
         html = await self.fragment(
             "obox/page.html" if is_fragment else "obox/shell.html",
             title=title,
@@ -203,6 +212,9 @@ class Renderer:
             resource_tabs=tabs,
             is_grid=is_grid,
             auth_enabled=self.registry.auth_enabled,
+            login_enabled=auth is not None and auth.login_enabled,
+            obox_logout=auth is not None and auth.request_auth is None,
+            host_logout=host_logout,
             comments_enabled=self.registry.comments_enabled,
             admin=bool(admin_links),
             admin_links=admin_links,

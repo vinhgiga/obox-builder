@@ -241,13 +241,20 @@ def createsuperuser(
 ) -> None:
     async def operation() -> None:
         registry = registry_for(ctx)
-        if not registry.auth_enabled:
+        auth = registry.auth_config
+        if auth is None:
             raise ValueError("Install obox.contrib.auth in Settings.apps before creating a user")
         engine = make_engine(registry.settings.database_url)
         try:
             sessions = async_sessionmaker(engine, expire_on_commit=False)
             async with sessions.begin() as session:
-                await create_user(session, username, password, superuser=True)
+                await create_user(
+                    session,
+                    username,
+                    password,
+                    superuser=True,
+                    validate_password=auth.validate_password,
+                )
         finally:
             await engine.dispose()
 
