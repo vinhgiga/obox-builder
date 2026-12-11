@@ -245,7 +245,8 @@ class Renderer:
         links = self.admin_links(ctx)
         for route in self.grids(ctx):
             assert route.page is not None
-            links[ctx.url_for(route)] = ctx.locale.gettext(label(route.grid or route.page.name))
+            title = route.page.grids[route.grid].title or label(route.grid or route.page.name)
+            links[ctx.url_for(route)] = ctx.locale.gettext(title)
         return links
 
     def grids(self, ctx: Context) -> list[Route]:
@@ -265,4 +266,7 @@ def label(name: str) -> str:
 
 
 def view_label(route: Route) -> str:
-    return label(route.grid) if route.grid else gettext_noop("Grid view")
+    assert route.page is not None
+    return route.page.grids[route.grid].title or (
+        label(route.grid) if route.grid else gettext_noop("Grid view")
+    )

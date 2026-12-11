@@ -80,14 +80,17 @@ class Group:
 
 
 def action_routes(renderer: Renderer, route: Route, ctx: Context) -> dict[str, Route]:
-    return {
-        candidate.action: candidate
-        for candidate in renderer.registry.routes
-        if candidate.page is route.page
-        and candidate.method == "GET"
-        and candidate.surface == "html"
-        and (candidate.public or ctx.allows(candidate.permission))
-    }
+    routes: dict[str, Route] = {}
+    for candidate in renderer.registry.routes:
+        if (
+            candidate.page is route.page
+            and candidate.method == "GET"
+            and candidate.surface == "html"
+            and (candidate.public or ctx.allows(candidate.permission))
+            and (not candidate.grid or candidate.action not in routes)
+        ):
+            routes[candidate.action] = candidate
+    return routes
 
 
 def action_links(
@@ -252,6 +255,9 @@ async def grid_route(
             drill_where = parse_query({"where": json.loads(drill)}).where
         except (ValueError, RecursionError) as error:
             raise invalid("Invalid drill-down filter", "where") from error
+    base_where = grid.where or drill_where
+    if grid.where and drill_where:
+        base_where = {"AND": [grid.where, drill_where]}
 
     declared = page.slots[route.grid]
     selected = [field_name(name) for name in grid.fields] or list(resource.aliases)
@@ -356,7 +362,7 @@ async def grid_route(
     if query.by is not None and group_path:
         raise invalid("Group paths require a record query", "group_path")
     result, items, more = await records.query(
-        query, grid=True, group_path=group_path, base_where=drill_where
+        query, grid=True, group_path=group_path, base_where=base_where
     )
     rows = result["data"]
     query_route = (
@@ -411,7 +417,7 @@ async def grid_route(
                 **{key: raw[key] for key in ("where", "search") if key in raw},
             }
         )
-        total_result, _, _ = await records.query(total_state, grid=True, base_where=drill_where)
+        total_result, _, _ = await records.query(total_state, grid=True, base_where=base_where)
         if total_result["data"]:
             totals = total_result["data"][0]
             record_count = totals["_count"].pop("_all")
@@ -469,7 +475,7 @@ async def grid_route(
     return await renderer.page(
         ctx,
         grid.template,
-        ctx.locale.gettext((route.grid or page.name).replace("_", " ").title()),
+        ctx.locale.gettext(grid.title or (route.grid or page.name).replace("_", " ").title()),
         route=route,
         **args,
         filters=field_options(records.fields, resource, "filter"),

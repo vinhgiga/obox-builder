@@ -105,7 +105,9 @@ class HomeView:
 
 class GridView[T: Base]:
     name: ClassVar[str] = ""
+    title: ClassVar[str] = ""
     fields: ClassVar[Sequence[FieldName]] = []
+    where: ClassVar[dict[str, Any] | None] = None
     pin_left: ClassVar[Sequence[FieldName]] = []
     sort: ClassVar[Sequence[FieldName]] = []
     group: ClassVar[Sequence[FieldName]] = []
