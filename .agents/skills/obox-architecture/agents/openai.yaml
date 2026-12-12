@@ -1,0 +1,4 @@
+interface:
+  display_name: "Obox Architecture"
+  short_description: "Trace Obox apps, resources, routes, and permissions"
+  default_prompt: "Use $obox-architecture to trace a change through Obox and identify the owning layer and relevant tests."
