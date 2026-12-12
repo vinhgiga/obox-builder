@@ -6,15 +6,19 @@ if TYPE_CHECKING:
     from obox.resource import ModelResource
     from obox.schema import Schema
     from obox.views import (
+        CreateView,
+        DeleteView,
+        DetailView,
         FormView,
         GridView,
         HomeView,
         Html,
         IndexView,
         ModelView,
+        UpdateView,
         action,
         computed,
-        slot,
+        field,
     )
     from obox.web.application import Obox
     from obox.web.context import Context
@@ -24,6 +28,9 @@ __all__ = [
     "AppConfig",
     "Autocomplete",
     "Context",
+    "CreateView",
+    "DeleteView",
+    "DetailView",
     "FormView",
     "GridView",
     "HomeView",
@@ -34,9 +41,10 @@ __all__ = [
     "Obox",
     "Schema",
     "Select",
+    "UpdateView",
     "action",
     "computed",
-    "slot",
+    "field",
 ]
 
 _EXPORT_MODULE = {
@@ -46,27 +54,13 @@ _EXPORT_MODULE = {
     "Obox": "obox.web.application",
     "Schema": "obox.schema",
     "Select": "obox.widgets",
-    **dict.fromkeys(
-        (
-            "FormView",
-            "GridView",
-            "HomeView",
-            "Html",
-            "IndexView",
-            "ModelView",
-            "action",
-            "computed",
-            "slot",
-        ),
-        "obox.views",
-    ),
     "Autocomplete": "obox.widgets",
 }
 
 
 def __getattr__(name: str) -> object:
-    if name not in _EXPORT_MODULE:
+    if name not in __all__:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(import_module(_EXPORT_MODULE[name]), name)
+    value = getattr(import_module(_EXPORT_MODULE.get(name, "obox.views")), name)
     globals()[name] = value
     return value

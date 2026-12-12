@@ -9,10 +9,9 @@ if TYPE_CHECKING:
 
 
 class HistoryConfig(AppConfig):
-    name = "obox.contrib.history"
+    name = "history"
     bundled = True
-    depends_on = ["obox.contrib.auth"]
-    features = ["history"]
+    depends_on = ["auth"]
     model_actions = ["history"]
     migration_metadata = history_table.metadata
     scripts = ["record-history.js"]
@@ -34,6 +33,11 @@ class HistoryConfig(AppConfig):
             raise ValueError(f"{key}: history route requires history columns")
         return [
             Route(
-                "GET", f"{base}/{{item_id}}/history", surface, action, f"{key}.history", page=page
+                "GET",
+                f"{base}/{{item_id}}/history",
+                surface,
+                action,
+                page.resource.identity.permission("history"),
+                page=page,
             )
         ]

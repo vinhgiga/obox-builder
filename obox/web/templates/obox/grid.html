@@ -81,7 +81,7 @@
           {% for column in columns %}
             <div class="grid-field" data-reorder-item>
               <label class="form-check form-switch">
-                <input class="form-check-input" type="checkbox" data-column-toggle="{{ column.name }}" checked>
+                <input class="form-check-input" type="checkbox" data-column-toggle="{{ column.name }}"{% if not column.hidden %} checked{% endif %}>
                 <span class="form-check-label">{{ _(column.label) }}</span>
               </label>
               {% set pin_label = _('Pin {field} to the left', field=_(column.label)) %}

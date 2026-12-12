@@ -94,7 +94,7 @@ async def standalone_form_route(route: Route, ctx: Context, renderer: Renderer) 
     }
     return await renderer.page(
         ctx,
-        form.template,
+        form.template_name,
         ctx.locale.gettext(label(route.path.rsplit("/", 1)[-1])),
         route=route,
         status=status,
@@ -104,6 +104,8 @@ async def standalone_form_route(route: Route, ctx: Context, renderer: Renderer) 
 
 async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Records) -> Response:
     resource = records.resource
+    view = route.html_view
+    assert view is not None
     item = (
         await records.get(ctx.request.path_params["item_id"])
         if "item_id" in ctx.request.path_params
@@ -111,7 +113,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     )
     operation = route.action
     record_id = str(getattr(item, resource.pk.name)) if item is not None else None
-    routes = action_routes(renderer, route, ctx)
+    routes = action_routes(route, ctx)
     actions = action_links(ctx, routes, record_id)
     if operation == "read":
         assert item is not None
@@ -121,7 +123,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         tables, inline_kinds = read_inline_tables(records, record)
         return await renderer.page(
             ctx,
-            "obox/detail.html",
+            view.template_name,
             ctx.locale.gettext(label(route.page.name)),
             route=route,
             operation=operation,
@@ -134,18 +136,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             actions=actions,
         )
 
-    submit = (
-        route
-        if route.method == "POST"
-        else next(
-            candidate
-            for candidate in renderer.registry.routes
-            if candidate.page is route.page
-            and candidate.surface == route.surface
-            and candidate.method == "POST"
-            and candidate.action == operation
-        )
-    )
+    submit = route.submit
     form_action = (
         ctx.url_for(submit, item_id=record_id) if record_id is not None else ctx.url_for(submit)
     )
@@ -159,8 +150,8 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         title = ctx.locale.gettext(
             message, resource=ctx.locale.gettext(route.page.name.replace("_", " "))
         )
-    template = route.form.template if route.form else "obox/form.html"
-    fields: Sequence[FieldName] = route.form.fields if route.form else []
+    template = view.template_name
+    fields: Sequence[FieldName] = view.fields
     names = (
         list(map(field_name, fields))
         if fields
@@ -188,7 +179,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
         csrf_check(ctx.csrf_token, str(form_data.get("_csrf", "")))
     inlines = await load_inlines(records, operation, item, renderer.registry.permissions, form_data)
     if form_data is not None:
-        handler = getattr(route.form(), "handle", None) if route.form else None
+        handler = getattr(view(), "handle", None)
         if handler is not None:
             result = await invoke(handler, ctx, form_data, item)
             if isinstance(result, Response):
@@ -400,7 +391,7 @@ async def form_fields(
             result.append(
                 {
                     "name": name,
-                    "label": field_label(resource, name),
+                    "label": field_label(resource, name, route.action),
                     "url": urls["create"],
                     "urls": urls,
                     "record_id": record_id,
@@ -507,7 +498,7 @@ async def form_fields(
         result.append(
             {
                 "name": name,
-                "label": field_label(resource, name),
+                "label": field_label(resource, name, route.action),
                 "kind": kind,
                 "value": value,
                 "options": options,

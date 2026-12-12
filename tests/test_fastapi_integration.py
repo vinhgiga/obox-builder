@@ -98,9 +98,9 @@ async def test_obox_serves_asgi_directly(framework, monkeypatch):
     async def shutdown():
         events.append("shutdown")
 
-    config = next(app.config for app in framework.registry.apps if app.label == "fixture_app")
-    monkeypatch.setattr(config, "on_startup", startup)
-    monkeypatch.setattr(config, "on_shutdown", shutdown)
+    config = next(app.config for app in framework.registry.apps if app.name == "fixture_app")
+    monkeypatch.setattr(config, "startup", startup)
+    monkeypatch.setattr(config, "shutdown", shutdown)
 
     async with serve(framework) as url, httpx.AsyncClient(base_url=url) as client:
         assert events == ["startup"]
@@ -134,9 +134,9 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
     async def dependency():
         events.append("dependency")
 
-    config = next(app.config for app in framework.registry.apps if app.label == "fixture_app")
-    monkeypatch.setattr(config, "on_startup", startup)
-    monkeypatch.setattr(config, "on_shutdown", shutdown)
+    config = next(app.config for app in framework.registry.apps if app.name == "fixture_app")
+    monkeypatch.setattr(config, "startup", startup)
+    monkeypatch.setattr(config, "shutdown", shutdown)
     app = FastAPI(
         title="Existing service",
         version="2.3",

@@ -1,9 +1,7 @@
 import hashlib
 import hmac
 import time
-from dataclasses import dataclass
 from secrets import token_urlsafe
-from typing import Protocol
 
 from pwdlib import PasswordHash
 from sqlalchemy import delete, select
@@ -16,29 +14,11 @@ from obox.core.principal import Principal
 from .models import LoginSession, Role, User, role_permissions, user_roles
 
 passwords = PasswordHash.recommended()
-LENGTH_ERROR = "Enter a password of 8-1024 characters"
 
 
-@dataclass(frozen=True, slots=True)
-class AuthResult:
-    user_id: int | None = None
-    csrf_token: str = ""
-
-
-class PasswordValidator(Protocol):
-    async def __call__(self, password: str, *, username: str) -> str | None: ...
-
-
-async def default_password_validator(password: str, *, username: str) -> str | None:
-    return None if len(password) >= 8 else LENGTH_ERROR
-
-
-async def check_password(password: str, username: str, validate: PasswordValidator) -> None:
-    error = (
-        await validate(password, username=username) if 1 <= len(password) <= 1024 else LENGTH_ERROR
-    )
-    if error is not None:
-        raise RequestError(422, "INVALID_INPUT", error)
+def check_password(password: str) -> None:
+    if not 8 <= len(password) <= 1024:
+        raise RequestError(422, "INVALID_INPUT", "Enter a password of 8-1024 characters")
 
 
 def token_hash(value: str) -> str:
@@ -77,11 +57,6 @@ async def user_principal(session: AsyncSession, user: User) -> Principal:
     return Principal(user.id, user.username, user.superuser, grants)
 
 
-async def login_user(session: AsyncSession, user_id: int) -> User | None:
-    user = await session.get(User, user_id, populate_existing=True, with_for_update=True)
-    return user if user is not None and user.active else None
-
-
 def issue_session(session: AsyncSession, ttl: int, user: User | None) -> tuple[str, str]:
     token = token_urlsafe(32)
     csrf = token_urlsafe(32)
@@ -111,10 +86,8 @@ async def set_password(
     session: AsyncSession,
     user: User,
     password: str,
-    *,
-    validate_password: PasswordValidator = default_password_validator,
 ) -> None:
-    await check_password(password, user.username, validate_password)
+    check_password(password)
     user.password_hash = await invoke(passwords.hash, password)
     await revoke_user_sessions(session, user.id)
 
@@ -160,13 +133,12 @@ async def create_user(
     password: str,
     *,
     superuser: bool = False,
-    validate_password: PasswordValidator = default_password_validator,
 ) -> User:
     if not username.strip() or len(username) > 150:
         raise RequestError(
             422, "INVALID_INPUT", "Enter a username and a password of 8-1024 characters"
         )
-    await check_password(password, username, validate_password)
+    check_password(password)
     user = User(
         username=username,
         password_hash=await invoke(passwords.hash, password),
@@ -178,4 +150,4 @@ async def create_user(
     return user
 
 
-__all__ = ["AuthResult", "Role", "User"]
+__all__ = ["Role", "User"]

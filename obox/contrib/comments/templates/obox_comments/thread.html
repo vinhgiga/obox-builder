@@ -5,10 +5,7 @@
       {{ _('Edit comment') if editing else (_('Write a reply') if parent else _('Write a comment')) }}
     </label>
     <textarea class="form-control" name="text" rows="3" data-comment-text
-              id="comment-text-{{ 'edit-' if editing else 'post-' }}{{ id }}" aria-autocomplete="list"
-              aria-controls="comment-mentions-{{ 'edit-' if editing else 'post-' }}{{ id }}">{{ text }}</textarea>
-    <div class="comment-mentions" id="comment-mentions-{{ 'edit-' if editing else 'post-' }}{{ id }}" role="group"
-         aria-label="{{ _('Mention suggestions') }}" data-mention-options hidden></div>
+              id="comment-text-{{ 'edit-' if editing else 'post-' }}{{ id }}">{{ text }}</textarea>
     {% if upload and not editing %}
       {% with field=upload, read_only=false %}{% include "obox_files/widget.html" %}{% endwith %}
     {% endif %}
@@ -17,14 +14,14 @@
   </form>
 {% endmacro %}
 
-{% macro text_segments(text, people) %}
-  {%- for kind, value in segments(text, people) -%}
-    {% if kind == 'mention' %}<span class="comment-mention">{{ value }}</span>{% elif kind == 'link' %}<a href="{{ value }}" hx-boost="false" rel="nofollow">{{ value }}</a>{% else %}{{ value }}{% endif %}
+{% macro text_segments(text) %}
+  {%- for kind, value in segments(text) -%}
+    {% if kind == 'link' %}<a href="{{ value }}" hx-boost="false" rel="nofollow">{{ value }}</a>{% else %}{{ value }}{% endif %}
   {%- endfor -%}
 {% endmacro %}
 
 {% macro body(comment) %}
-  <p class="comment-text mb-0">{{ text_segments(comment.text, comment.mentioned) }}</p>
+  <p class="comment-text mb-0">{{ text_segments(comment.text) }}</p>
 {% endmacro %}
 
 {% macro item(comment, root=false) %}
@@ -41,7 +38,7 @@
     {% else %}
       {% if comment.text.splitlines()|length > 12 %}
         <details class="comment-long-text">
-          <summary><span class="comment-short">{{ text_segments(comment.text.splitlines()[:12]|join('\n'), comment.mentioned) }}</span>
+          <summary><span class="comment-short">{{ text_segments(comment.text.splitlines()[:12]|join('\n')) }}</span>
             <span class="comment-expand">{{ _('Show more') }}</span><span class="comment-collapse">{{ _('Show less') }}</span></summary>
           {{ body(comment) }}
         </details>
@@ -60,29 +57,6 @@
           </li>
           {% endfor %}
         </ul>
-      {% endif %}
-      {% if comment.reactions or (can_post and reactions) %}
-        <div class="comment-reactions">
-          {% for reaction in comment.reactions %}
-            {% set names = reactors.get(comment.id, {}).get(reaction.emoji, [])|join(', ') %}
-            {% if can_post %}
-              {% set method = 'DELETE' if reaction.reacted else 'PUT' %}
-              <button class="btn btn-sm" type="button" title="{{ names }}" aria-pressed="{{ 'true' if reaction.reacted else 'false' }}"
-                      data-comment-action="{{ comment_url('comment_reaction', method, comment_id=comment.id, emoji=reaction.emoji) }}" data-method="{{ method }}">{{ reaction.emoji }} {{ localize(reaction.count) }}</button>
-            {% else %}<span class="badge" title="{{ names }}">{{ reaction.emoji }} {{ localize(reaction.count) }}</span>{% endif %}
-          {% endfor %}
-          {% set present = comment.reactions|map(attribute='emoji')|list %}
-          {% if can_post and reactions|reject('in', present)|list %}
-            <details class="comment-add-reaction">
-              <summary class="btn btn-sm" aria-label="{{ _('Add reaction') }}"><i class="ti ti-mood-smile" aria-hidden="true"></i></summary>
-              <div class="comment-reaction-options" role="group" aria-label="{{ _('Reactions') }}">
-                {% for emoji in reactions if emoji not in present %}
-                  <button class="btn btn-sm" type="button" data-comment-action="{{ comment_url('comment_reaction', 'PUT', comment_id=comment.id, emoji=emoji) }}" data-method="PUT">{{ emoji }}</button>
-                {% endfor %}
-              </div>
-            </details>
-          {% endif %}
-        </div>
       {% endif %}
     {% endif %}
     {% if can_post %}
@@ -118,7 +92,6 @@
 {% endmacro %}
 
 <section class="comment-thread" hx-boost="false" data-comment-thread data-url="{{ thread_url }}" data-csrf="{{ csrf }}"
-         data-follow-url="{{ comment_url('comment_follow', 'PUT') }}" data-mentions-url="{{ comment_url('comment_mentions') }}"
          data-load-error="{{ _('Could not load comments. Try again.') }}" data-action-error="{{ _('Could not save the comment change. Try again.') }}">
   <header class="comment-thread-header">
     <form class="comment-filters" action="{{ thread_path }}" method="get" data-comment-filter>
@@ -130,20 +103,6 @@
       </select>
       <button class="btn btn-sm" type="submit" aria-label="{{ _('Search') }}"><i class="ti ti-search" aria-hidden="true"></i></button>
     </form>
-    <div class="comment-followers">
-      <div class="comment-follower-avatars" aria-label="{{ _('Followers') }} {{ localize(page.meta.followers.count) }}">
-        {% for user in page.meta.followers.users %}<span class="app-avatar" title="{{ user.username }}" aria-hidden="true">{{ user.username[:2]|upper }}</span>{% endfor %}
-        <span aria-hidden="true">{{ localize(page.meta.followers.count) }}</span>
-      </div>
-      <label><span class="visually-hidden">{{ _('Follow comments') }}</span>
-        <select class="form-select form-select-sm" data-comment-follow>
-          {% if page.meta.following is none %}<option value="" disabled selected>{{ _('Follow comments') }}</option>{% endif %}
-          {% for value, label in [('all', _('All comments')), ('mentions', _('Mentions only')), ('none', _('None'))] %}
-            <option value="{{ value }}"{% if value == page.meta.following %} selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
-      </label>
-    </div>
   </header>
   <p class="text-danger mb-0" role="alert" data-comments-error hidden></p>
   {% if can_post %}{{ editor('new') }}{% endif %}

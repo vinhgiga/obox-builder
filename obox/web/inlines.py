@@ -52,7 +52,7 @@ class Inline:
         return {name: field_kind(self.target, name) for name in self.fields}
 
     def allows(self, action: str) -> bool:
-        permission = f"{self.target.key}.{action}"
+        permission = self.target.identity.permission(action)
         return permission in self.permissions and self.records.ctx.allows(permission)
 
     def input_kind(self, name: str) -> str:

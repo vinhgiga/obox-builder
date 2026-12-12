@@ -25,7 +25,7 @@ def test_principal_uses_three_part_permissions() -> None:
 
 def test_registry_rejects_malformed_route_permissions() -> None:
     registry = Registry(Settings(apps=[], _env_file=None))
-    with pytest.raises(ValueError, match=r"expected app\.resource\.action"):
+    with pytest.raises(ValueError, match=r"expected service\.resource\.action"):
         registry.add_route(Route("GET", "/bad-permission", "api", "read", "bad.read"))
 
 

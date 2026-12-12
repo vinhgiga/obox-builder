@@ -33,7 +33,7 @@ PNG_SIZE = len(PNG)
 def create_only_attachment(request, monkeypatch):
     if not getattr(request, "param", False):
         return
-    from tests.files_app.views import DocumentResource
+    from tests.files_app.views import DocumentView
 
     class DocumentOutput(Schema):
         id: int
@@ -44,8 +44,8 @@ def create_only_attachment(request, monkeypatch):
         title: str
         other_files: list[UUID]
 
-    monkeypatch.setattr(DocumentResource, "read_schema", DocumentOutput)
-    monkeypatch.setattr(DocumentResource, "create_schema", DocumentCreate)
+    monkeypatch.setattr(DocumentView, "read_schema", DocumentOutput)
+    monkeypatch.setattr(DocumentView, "create_schema", DocumentCreate)
 
 
 @pytest.fixture(

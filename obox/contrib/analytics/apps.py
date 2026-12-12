@@ -21,4 +21,4 @@ class AnalyticsConfig(AppConfig):
     def page_routes(
         self, registry: "Registry", app: InstalledApp, view: type[AppPage]
     ) -> list[Route]:
-        return dashboard_routes(app, view, registry.pages, registry.routes)
+        return dashboard_routes(app, view, registry.pages)

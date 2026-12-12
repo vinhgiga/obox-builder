@@ -25,10 +25,6 @@ msgstr ""
 msgid "A comment upload needs a record ID"
 msgstr ""
 
-#: obox/contrib/comments/service.py:148 obox/contrib/comments/service.py:167
-msgid "A mentioned user is unavailable for this record"
-msgstr ""
-
 #: obox/web/grid.py:34
 msgid "A → Z"
 msgstr ""
@@ -63,10 +59,6 @@ msgstr ""
 msgid "Add group field"
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/thread.html:77
-msgid "Add reaction"
-msgstr ""
-
 #: obox/web/templates/obox/grid.html:43
 msgid "Add sort field"
 msgstr ""
@@ -87,10 +79,6 @@ msgstr ""
 
 #: obox/contrib/comments/templates/obox_comments/thread.html:125
 msgid "All"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:139
-msgid "All comments"
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:139
@@ -262,10 +250,6 @@ msgstr ""
 msgid "Could not save the comment change. Try again."
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:11
-msgid "Could not update notifications. Try again."
-msgstr ""
-
 #: obox/web/grid.py:60 obox/web/templates/obox/grid.html:169
 msgid "Count"
 msgstr ""
@@ -319,7 +303,6 @@ msgstr ""
 msgid "Delete {resource}"
 msgstr ""
 
-#: obox/contrib/comments/inbox.py:116
 #: obox/contrib/comments/templates/obox_comments/thread.html:35
 msgid "Deleted user"
 msgstr ""
@@ -490,15 +473,6 @@ msgstr ""
 msgid "Finding…"
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/thread.html:136
-#: obox/contrib/comments/templates/obox_comments/thread.html:138
-msgid "Follow comments"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:132
-msgid "Followers"
-msgstr ""
-
 #: obox/web/templates/obox/grid.html:121
 msgid "Greater than"
 msgstr ""
@@ -612,7 +586,6 @@ msgstr ""
 msgid "Load earlier"
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:30
 #: obox/contrib/history/templates/obox/history.html:38
 msgid "Load more"
 msgstr ""
@@ -649,14 +622,6 @@ msgstr ""
 msgid "Manage"
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:7
-msgid "Mark all read"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/inbox.html:22
-msgid "Mark read"
-msgstr ""
-
 #: obox/web/templates/obox/grid.html:138
 msgid "Match this group"
 msgstr ""
@@ -671,18 +636,6 @@ msgstr ""
 
 #: obox/web/templates/obox/grid.html:170
 msgid "Maximum"
-msgstr ""
-
-#: obox/contrib/comments/service.py:151
-msgid "Mention at most 20 people"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:11
-msgid "Mention suggestions"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:139
-msgid "Mentions only"
 msgstr ""
 
 #: obox/web/grid.py:61
@@ -762,10 +715,6 @@ msgstr ""
 msgid "No matching records."
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:27
-msgid "No notifications yet."
-msgstr ""
-
 #: obox/contrib/analytics/templates/obox_analytics/dashboard.html:30
 #: obox/contrib/analytics/templates/obox_analytics/dashboard.html:48
 msgid "No record view is available."
@@ -790,13 +739,6 @@ msgstr ""
 #: obox/contrib/comments/templates/obox_comments/thread.html:139
 #: obox/contrib/history/templates/obox/history.html:2
 msgid "None"
-msgstr ""
-
-#: obox/contrib/comments/inbox.py:203
-#: obox/contrib/comments/templates/obox_comments/bell.html:2
-#: obox/contrib/comments/templates/obox_comments/bell.html:7
-#: obox/contrib/comments/templates/obox_comments/inbox.html:3
-msgid "Notifications"
 msgstr ""
 
 #: obox/web/grid.py:38
@@ -826,10 +768,6 @@ msgstr ""
 
 #: obox/contrib/analytics/templates/obox_analytics/dashboard_panel.html:38
 msgid "Open chart details"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/inbox.html:22
-msgid "Open comments"
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:167
@@ -866,10 +804,6 @@ msgstr ""
 msgid "Post comment"
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:18
-msgid "Posted an attachment."
-msgstr ""
-
 #: obox/web/templates/obox/results.html:32
 msgid "Previous groups"
 msgstr ""
@@ -892,10 +826,6 @@ msgstr ""
 
 #: obox/query/state.py:33
 msgid "Query exceeds the complexity limit"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:78
-msgid "Reactions"
 msgstr ""
 
 #: obox/web/templates/obox/results.html:28
@@ -1179,17 +1109,8 @@ msgstr ""
 msgid "The panel took too long to load."
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:18
 #: obox/contrib/comments/templates/obox_comments/thread.html:41
 msgid "This comment was deleted."
-msgstr ""
-
-#: obox/contrib/comments/web.py:219
-msgid "This reaction is not allowed"
-msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/inbox.html:18
-msgid "This record is unavailable."
 msgstr ""
 
 #: obox/web/templates/obox/grid.html:71
@@ -1362,4 +1283,3 @@ msgstr ""
 #: obox/web/templates/obox/widgets.html:16
 msgid "— Select —"
 msgstr ""
-

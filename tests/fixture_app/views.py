@@ -3,12 +3,14 @@ from typing import Literal
 from obox import (
     Autocomplete,
     Context,
+    CreateView,
     FormView,
     GridView,
     ModelResource,
     ModelView,
     Schema,
     Select,
+    UpdateView,
     action,
     computed,
 )
@@ -18,17 +20,19 @@ from sqlalchemy import func, select
 from .models import Article, Author, Kit, Notice, Tag, article_tags
 
 
-class AuthorResource(ModelResource[Author]):
+class AuthorResource(ModelResource):
+    model = Author
     relations = ["articles"]
     relation_label = "display_name"
 
 
-class AuthorView(ModelView[Author]):
+class AuthorView(ModelView):
     resource = AuthorResource
-    apis = ["list", "query", "create", "read"]
+    apis = ["list", "create", "read"]
 
 
-class ArticleResource(ModelResource[Article]):
+class ArticleResource(ModelResource):
+    model = Article
     hidden = ["secret"]
     history = ["title", "score", "keywords", "author_id"]
     relations = ["tags"]
@@ -42,17 +46,9 @@ class ArticleResource(ModelResource[Article]):
         return Article.score >= 0
 
 
-class ArticleGrid(GridView[Article]):
+class ArticleGrid(GridView):
     fields = ["title", "created_at", "score", "tags", "tag_count"]
     summaries = {"score": "sum"}
-    tag_count = computed(
-        select(func.count())
-        .select_from(article_tags)
-        .where(
-            article_tags.c.article_id == Article.id,
-        )
-        .scalar_subquery()
-    )
 
 
 class SyncOptions(Schema):
@@ -63,22 +59,30 @@ class SyncPreview(Schema):
     options: SyncOptions
 
 
-class ArticleView(ModelView[Article]):
+class ArticleView(ModelView):
     resource = ArticleResource
-    apis = ["list", "query", "read", "create", "update", "delete", "history"]
-    views = [ArticleGrid, "read", "create", "update", "delete", "history"]
+    tag_count = computed(
+        select(func.count())
+        .select_from(article_tags)
+        .where(
+            article_tags.c.article_id == Article.id,
+        )
+        .scalar_subquery()
+    )
+    apis = ["list", "read", "create", "update", "delete", "history", "sync_data", "preview_sync"]
+    views = [ArticleGrid, "detail", "create", "update", "delete", "history"]
 
-    @action.post(permission="sync")
+    @action(permission="sync")
     def sync_data(self, days_back: int, ctx: Context) -> dict[str, int]:
         return {"days_back": days_back, "is_user": int(ctx.user is not None)}
 
-    @action.post(permission="preview")
+    @action(permission="preview")
     def preview_sync(self, payload: SyncPreview) -> SyncOptions:
         return payload.options
 
 
 class TagView(ModelView[Tag]):
-    apis = ["list", "query", "read", "create"]
+    apis = ["list", "read", "create"]
 
 
 class NoticeSchema(Schema):
@@ -86,20 +90,23 @@ class NoticeSchema(Schema):
     title_text: str = Field(alias="displayTitle")
 
 
-class NoticeResource(ModelResource[Notice]):
-    schema = NoticeSchema
+class NoticeResource(ModelResource):
+    model = Notice
     history = ["title_text"]
 
 
-class NoticeView(ModelView[Notice]):
+class NoticeView(ModelView):
     resource = NoticeResource
-    apis = ["list", "query", "read", "create", "update", "delete", "history"]
-    public_apis = ["query", "read", "create"]
-    views = ["list", "read", "create", "update"]
-    public_views = ["read"]
+    read_schema = create_schema = update_schema = NoticeSchema
+    apis = ["list", "read", "create", "update", "delete", "history"]
+    public_apis = ["list", "read", "create"]
+    views = ["grid", "detail", "create", "update"]
+    public_views = ["detail"]
 
 
-class KitResource(ModelResource[Kit]):
+class KitResource(ModelResource):
+    model = Kit
+
     def scope(self):
         return Kit.code != "KIT-H"
 
@@ -111,7 +118,7 @@ async def custom_kit_categories(ctx: Context) -> list[str]:
     return ["Async category"]
 
 
-class KitCreateForm(FormView[Kit]):
+class KitCreateForm(CreateView):
     fields = ["category", "location", "code", "status"]
     widgets = {
         "category": Autocomplete(),
@@ -119,17 +126,17 @@ class KitCreateForm(FormView[Kit]):
     }
 
 
-class KitUpdateForm(KitCreateForm):
-    action = "update"
+class KitUpdateForm(UpdateView):
+    fields = KitCreateForm.fields
     widgets = {
         "category": Autocomplete(custom_kit_categories),
         "status": Select(KIT_STATUS_OPTIONS),
     }
 
 
-class KitView(ModelView[Kit]):
+class KitView(ModelView):
     resource = KitResource
-    views = ["list", "read", KitCreateForm, KitUpdateForm, "delete"]
+    views = ["grid", "detail", KitCreateForm, KitUpdateForm, "delete"]
 
 
 type CcRecipients = list[Literal["engineering", "qa"]]
@@ -141,9 +148,10 @@ class EmailInput(Schema):
     subject: str = Field(default="Status update", min_length=3)
 
 
-class SendEmailForm(FormView[EmailInput]):
+class SendEmailForm(FormView):
+    name = "send_email"
     schema = EmailInput
-    template = "fixture_app/send_email.html"
+    template_name = "fixture_app/send_email.html"
     success_url = "/obox/apps/fixture-app"
 
     def get_context(self, ctx: Context) -> dict[str, object]:

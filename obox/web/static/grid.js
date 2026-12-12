@@ -200,36 +200,33 @@ function configureFilter(grid, where) {
   if (!where || !Object.keys(where).length) return;
   const root = grid.querySelector("[data-filter-group][data-depth='0']");
   if (!root) return;
-  const join = Object.keys(where).find((key) => ["AND", "OR"].includes(key));
-  const clauses = join ? where[join] : [where];
+  const entries = Object.entries(where);
+  const join = entries.length === 1 && ["AND", "OR"].includes(entries[0][0]) ? entries[0][0] : null;
+  const clauses = join ? where[join] : entries.map(([key, value]) => ({ [key]: value }));
   root.dataset.logic = join ?? "AND";
-  for (const clause of clauses) {
-    for (const [name, raw] of Object.entries(clause)) {
-      if (["AND", "OR", "NOT"].includes(name)) continue;
-      const item = addItem(grid, "condition", root.querySelector(":scope > [data-conditions]"));
-      const field = item.querySelector("[data-field]");
-      field.value = name;
-      const operators = raw && typeof raw === "object" ? raw : { equals: raw };
-      const entry = Object.entries(operators).find(([key]) => key !== "mode");
-      if (!entry) {
-        item.remove();
-        continue;
-      }
-      const [operator, value] = entry;
-      const control = item.querySelector("[data-operator]");
-      const kind = field.selectedOptions[0]?.dataset.kind;
-      control.value = value === null || (value === "" && kind === "text") ? "empty" : operator;
-      if (!field.value || !control.value) {
-        item.remove();
-        continue;
-      }
-      filterInput(item);
-      if (control.value === "empty") continue;
-      const input = kind === "boolean"
-        ? item.querySelector("[data-boolean]")
-        : item.querySelector("obox-datepicker input");
-      input.value = String(value);
+  for (const clause of [clauses].flat()) {
+    const item = addItem(grid, "condition", root.querySelector(":scope > [data-conditions]"));
+    const [name, raw] = Object.entries(clause)[0] ?? [];
+    const field = item.querySelector("[data-field]");
+    const control = item.querySelector("[data-operator]");
+    const operators = raw && typeof raw === "object" ? raw : { equals: raw };
+    const [operator, value] = Object.entries(operators)[0] ?? [];
+    field.value = name;
+    control.value = operator;
+    // Keep advanced DSL clauses intact on sort, regroup and pagination.
+    if (!field.value || !control.value || Object.keys(clause).length !== 1 ||
+        Object.keys(operators).length !== 1 || typeof value === "object" || value === "") {
+      item.dataset.clause = JSON.stringify(clause);
+      const code = document.createElement("code");
+      code.textContent = item.dataset.clause;
+      item.querySelector(".grid-filter-row").replaceChildren(code, item.querySelector("[data-remove]"));
+      continue;
     }
+    filterInput(item);
+    const input = field.selectedOptions[0].dataset.kind === "boolean"
+      ? item.querySelector("[data-boolean]")
+      : item.querySelector("obox-datepicker input");
+    input.value = String(value);
   }
   const { count } = readFilter(root);
   markMenu(root.closest("[data-grid-form]").querySelector("[data-menu=filter]"), count);
@@ -303,11 +300,11 @@ function configure(grid) {
   grid.setAttribute("data-grid-ready", "");
   messages.set(grid, JSON.parse(grid.dataset.messages ?? "{}"));
   const form = grid.querySelector("[data-grid-form]");
-  const { hidden = [], order = [], pinned } = columnPreference(grid);
+  const { hidden, order = [], pinned } = columnPreference(grid);
   const list = form.querySelector(".grid-field-list");
   const fields = new Map([...list.querySelectorAll("[data-column-toggle]")]
     .map((field) => [field.dataset.columnToggle, field]));
-  for (const control of fields.values()) control.checked = !hidden.includes(control.dataset.columnToggle);
+  if (hidden) for (const control of fields.values()) control.checked = !hidden.includes(control.dataset.columnToggle);
   if (pinned) {
     for (const button of list.querySelectorAll("[data-column-pin]")) {
       button.setAttribute("aria-pressed", String(pinned.includes(button.dataset.columnPin)));
@@ -405,7 +402,7 @@ function readFilter(root) {
       if (rule.hasAttribute("data-condition-group")) {
         return groupFilter(rule.querySelector(":scope > [data-filter-group]")) ?? [];
       }
-      const condition = comparison(rule);
+      const condition = rule.dataset.clause ? JSON.parse(rule.dataset.clause) : comparison(rule);
       if (!condition) return [];
       count++;
       return condition;

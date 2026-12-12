@@ -248,7 +248,7 @@ def test_dashboard_startup_validation(framework, monkeypatch):
         layout = ["invalid"]
         invalid = Number(Sum("paid"))
 
-    monkeypatch.setattr(DashboardConfig, "pages", [InvalidDashboard])
+    monkeypatch.setattr(DashboardConfig, "routes", [OrderView, InvalidDashboard])
     with pytest.raises(ValueError, match=r"paid.*not a supported group field"):
         Registry(framework.config)
 
@@ -270,7 +270,7 @@ def test_analytics_is_opt_in(monkeypatch):
 
     monkeypatch.setattr(DashboardConfig, "depends_on", [])
     settings.apps.append("tests.dashboard_app")
-    with pytest.raises(ValueError, match=r"pages requires obox\.contrib\.analytics"):
+    with pytest.raises(ValueError, match=r"routes requires analytics"):
         Registry(settings)
 
 
@@ -357,7 +357,9 @@ async def test_browser_dashboard(framework, sales):
         await donut.click(position=point)
         await expect(page.get_by_text("Broken product", exact=True)).to_be_visible()
         await expect(page.get_by_text("Wrong product", exact=True)).to_have_count(0)
-        await page.go_back()
+        await expect(page.get_by_role("dialog")).to_be_visible()
+        await page.keyboard.press("Escape")
+        await expect(page.get_by_role("dialog")).to_have_count(0)
         pivot = page.locator('[data-dashboard-panel="pivot"]')
         await expect(pivot.locator("tfoot")).to_be_visible()
         await page.set_viewport_size({"width": 360, "height": 800})
@@ -383,6 +385,12 @@ async def test_browser_dashboard(framework, sales):
             "c => Chart.getChart(c).getDatasetMeta(1).data[0].getCenterPoint()"
         )
         await stacked.click(position=point)
+        await expect(page.get_by_text("South order", exact=True)).to_be_visible()
+        await expect(page.get_by_text("North order", exact=True)).to_be_visible()
+        await page.keyboard.press("Escape")
+        table = page.locator('[data-dashboard-panel="by_distributor"] details')
+        await table.locator("summary").click()
+        await table.locator('[data-mark="0-1"]').click()
         await expect(page.get_by_text("South order", exact=True)).to_be_visible()
         await expect(page.get_by_text("North order", exact=True)).to_have_count(0)
         await page.goto(url + "/obox/apps/dashboard-app")

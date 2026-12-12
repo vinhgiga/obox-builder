@@ -1,6 +1,6 @@
 import asyncio
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
@@ -11,12 +11,11 @@ from obox.apps.registry import Registry
 from obox.conf import Settings
 from obox.contrib.auth import create_user
 from obox.contrib.auth.models import Role, User, role_permissions, user_roles
-from obox.contrib.comments.models import Comment, Discussion, Follow, Notification, Reaction
-from obox.contrib.comments.service import collect_notifications
+from obox.contrib.comments.models import Comment, Discussion
 from obox.contrib.files.models import File
 from obox.contrib.jobs.models import Task
 from obox.migrations import Migrations
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, select
 
 from tests.comments_app.models import Entry
 from tests.comments_app.views import EntryResource, EntryView
@@ -146,8 +145,7 @@ async def test_comments_openapi_and_router_prefix(comments_app):
         assert "Bình luận" in detail.text
 
 
-async def test_thread_permissions_replies_and_inbox(comments_app):
-    ids = await users(comments_app)
+async def test_thread_permissions_and_replies(comments_app):
     async with (
         client(comments_app) as admin,
         client(comments_app) as reader,
@@ -162,44 +160,24 @@ async def test_thread_permissions_replies_and_inbox(comments_app):
         assert (await reader.get(HTML)).status_code == 403
         assert (await reader.get(f"{HTML}/comments")).status_code == 200
         assert (await outsider.get(THREAD)).status_code == 404
-        assert (await reader.get(f"{THREAD}/mentions")).status_code == 403
+        assert (await reader.get(f"{THREAD}/mentions")).status_code == 405
         assert (
             await reader.post(THREAD, headers=reader_csrf, json={"text": "Denied"})
         ).status_code == 403
         assert (await writer.post(THREAD, json={"text": "Missing CSRF"})).status_code == 403
-        suggestions = (await writer.get(f"{THREAD}/mentions")).json()
-        assert {item["username"] for item in suggestions} == {"admin", "reader", "writer"}
-        invalid = await writer.post(
-            THREAD, headers=writer_csrf, json={"text": f"@[{ids['outsider']}]"}
-        )
-        assert invalid.status_code == 422
         assert (
-            await reader.put(f"{API}/following", headers=reader_csrf, json={"level": "all"})
-        ).status_code == 200
-        response = await writer.post(
-            THREAD, headers=writer_csrf, json={"text": f"Original @[{ids['reader']}]"}
-        )
+            await writer.post(THREAD, headers=writer_csrf, json={"text": "bad\x00"})
+        ).status_code == 422
+        response = await writer.post(THREAD, headers=writer_csrf, json={"text": "Original"})
         assert response.status_code == 201, response.text
         root = response.json()["id"]
         path = f"{THREAD}/{root}"
-        assert response.json()["mentioned"][str(ids["reader"])]["username"] == "reader"
-        assert (await reader.get(f"{INBOX}/count")).json() == {"unread": 1}
-        assert (await writer.get(f"{INBOX}/count")).json() == {"unread": 0}
-        # A reader with no detail permission can open the standalone comments page.
-        inbox = await reader.get(INBOX)
-        assert "Original @reader" in inbox.text
-        notice = await reader.post(f"{INBOX}/1/read", headers={**reader_csrf, **FRAGMENT})
-        assert notice.json() == {"location": f"{HTML}/comments"}
-
-        emoji = "%F0%9F%91%8D"
-        for _ in range(2):
-            assert (
-                await admin.put(f"{path}/reactions/{emoji}", headers=admin_csrf)
-            ).status_code == 204
+        assert "mentioned" not in response.json()
+        assert (await admin.get(INBOX)).status_code == 404
         assert (await admin.put(f"{path}/resolved", headers=admin_csrf)).status_code == 204
         assert (await admin.get(THREAD)).json()["data"] == []
         resolved = (await admin.get(THREAD, params={"status": "resolved"})).json()["data"][0]
-        assert resolved["reactions"] == [{"emoji": "👍", "count": 1, "reacted": True}]
+        assert resolved["id"] == root
         assert (
             await admin.post(THREAD, headers=admin_csrf, json={"text": "FAQ", "parentId": root})
         ).status_code == 409
@@ -212,35 +190,18 @@ async def test_thread_permissions_replies_and_inbox(comments_app):
         assert (await admin.get(THREAD, params={"q": "this reply"})).json()["data"][0]["replies"][
             0
         ]["id"] == reply["id"]
-        assert (await writer.get(f"{INBOX}/count")).json() == {"unread": 1}
-        assert (
-            await writer.patch(
-                path, headers=writer_csrf, json={"text": f"Edited @[{ids['reader']}]"}
-            )
-        ).json()["editedAt"]
-        assert (await reader.get(f"{INBOX}/count")).json() == {"unread": 1}
-        assert (
-            await writer.patch(
-                path, headers=writer_csrf, json={"text": f"Edited @[{ids['admin']}]"}
-            )
-        ).status_code == 200
-        assert (await admin.get(f"{INBOX}/count")).json() == {"unread": 1}
+        assert (await writer.patch(path, headers=writer_csrf, json={"text": "Edited"})).json()[
+            "editedAt"
+        ]
         assert (await writer.delete(path, headers=writer_csrf)).status_code == 204
         remaining = (await admin.get(THREAD)).json()["data"][0]
         assert remaining["deleted"]
         assert not remaining["text"]
-        assert not remaining["reactions"]
+        assert "reactions" not in remaining
         assert (
             await admin.delete(f"{THREAD}/{reply['id']}", headers=admin_csrf)
         ).status_code == 204
         assert (await admin.get(THREAD)).json()["data"] == []
-        assert (
-            await reader.put(f"{API}/following", headers=reader_csrf, json={"level": "none"})
-        ).status_code == 200
-        assert (
-            await admin.post(THREAD, headers=admin_csrf, json={"text": f"Muted @[{ids['reader']}]"})
-        ).status_code == 201
-        assert (await reader.get(f"{INBOX}/count")).json() == {"unread": 1}
 
 
 async def test_comment_files_hook_and_cleanup(comments_app):
@@ -264,7 +225,6 @@ async def test_comment_files_hook_and_cleanup(comments_app):
         assert failure.status_code == 500
         async with comments_app.sessions() as session:
             assert await session.scalar(select(func.count()).select_from(Comment)) == 0
-            assert await session.scalar(select(func.count()).select_from(Follow)) == 0
             assert await session.scalar(select(func.count()).select_from(Task)) == 0
         response = await admin.post(THREAD, headers=csrf, json={"text": "", "attachments": [key]})
         assert response.status_code == 201, response.text
@@ -287,7 +247,7 @@ async def test_comment_files_hook_and_cleanup(comments_app):
             assert await session.scalar(select(func.count()).select_from(Task)) == 1
 
 
-async def test_feed_paginates_scoped_uuid_records_and_api_only_notices(comments_app):
+async def test_feed_paginates_scoped_uuid_records_and_api_only(comments_app):
     ids = await users(comments_app)
     async with (
         client(comments_app) as admin,
@@ -296,15 +256,11 @@ async def test_feed_paginates_scoped_uuid_records_and_api_only_notices(comments_
     ):
         csrf = await login(admin)
         await login(outsider, "outsider")
-        reader_csrf = await login(reader, "reader")
+        await login(reader, "reader")
         exclusive_thread = f"/v0/comments-app/api-only/{EXCLUSIVE}/comments"
-        posted = await admin.post(
-            exclusive_thread, headers=csrf, json={"text": f"API only @[{ids['reader']}]"}
-        )
+        posted = await admin.post(exclusive_thread, headers=csrf, json={"text": "API only"})
         assert posted.status_code == 201, posted.text
-        notice = await reader.post(f"{INBOX}/1/read", headers={**reader_csrf, **FRAGMENT})
-        assert notice.json() == {"location": ""}
-        assert "API only @reader" in (await reader.get(INBOX)).text
+        assert (await reader.get(FEED)).json()["data"][0]["text"] == "API only"
         async with comments_app.sessions.begin() as session:
             hidden = Discussion(
                 resource="comments_app.entry", table_name=Entry.__tablename__, record_id=str(ENTRY)
@@ -335,9 +291,7 @@ async def test_feed_paginates_scoped_uuid_records_and_api_only_notices(comments_
                     role_permissions.c.permission == "comments_app.api_only.comments",
                 )
             )
-        unavailable = (await reader.get(INBOX)).text
-        assert "This record is unavailable." in unavailable
-        assert "API only" not in unavailable
+        assert (await reader.get(FEED, params={"q": "API only"})).json()["data"] == []
         first = (await outsider.get(FEED, params={"q": "bulk match"})).json()
         assert len(first["data"]) == 50
         assert {row["resource"] for row in first["data"]} == {"comments_app.api_only"}
@@ -348,24 +302,13 @@ async def test_feed_paginates_scoped_uuid_records_and_api_only_notices(comments_
         ).json()
         assert len(second["data"]) == 1
         assert second["meta"]["nextBefore"] is None
-        async with comments_app.sessions.begin() as session:
-            await session.execute(
-                update(Notification).values(read_at=datetime.now(UTC) - timedelta(days=181))
-            )
-            assert (
-                await collect_notifications(session, datetime.now(UTC) - timedelta(days=180)) == 1
-            )
 
 
-async def test_concurrent_reaction_and_record_delete(comments_app):
+async def test_concurrent_post_and_record_delete(comments_app):
     async with client(comments_app) as admin:
         csrf = await login(admin)
         initial = await admin.post(THREAD, headers=csrf, json={"text": "Root"})
-        path = f"{THREAD}/{initial.json()['id']}/reactions/%F0%9F%91%8D"
-        results = await asyncio.gather(*(admin.put(path, headers=csrf) for _ in range(3)))
-        assert [result.status_code for result in results] == [204, 204, 204]
-        async with comments_app.sessions() as session:
-            assert await session.scalar(select(func.count()).select_from(Reaction)) == 1
+        assert initial.status_code == 201
         post, deleted = await asyncio.gather(
             admin.post(THREAD, headers=csrf, json={"text": "Racing post"}),
             admin.delete(f"/v0/comments-app/removal/{ENTRY}", headers=csrf),
@@ -394,16 +337,13 @@ async def test_browser_comments(comments_app):
             await page.wait_for_url(f"{http}/obox")
             await page.goto(f"{http}{HTML}?comments")
             editor = page.get_by_label("Write a comment")
-            await editor.fill("Browsed @rea")
-            await page.get_by_role("button", name="@reader").click()
+            await editor.fill("Browsed")
             await page.locator("[data-comment-form] input[data-pick]").set_input_files(
                 {"name": "photo.png", "mimeType": "image/png", "buffer": PNG}
             )
             await page.get_by_role("link", name="photo.png").wait_for()
             await editor.press("Control+Enter")
-            await (
-                page.locator(".comment-text .comment-mention").filter(has_text="@reader").wait_for()
-            )
+            await page.locator(".comment-text").filter(has_text="Browsed").wait_for()
             await page.get_by_role("link", name="History").click()
             await page.locator("#record-history-panel").wait_for(state="visible")
             await page.locator("#record-comments-panel").wait_for(state="hidden")
@@ -417,18 +357,6 @@ async def test_browser_comments(comments_app):
             await page.get_by_text("No comments found.").wait_for()
             await page.get_by_label("Discussion status").select_option("resolved")
             await page.get_by_role("button", name="Reopen").wait_for()
-            reader = await browser.new_page(viewport={"width": 420, "height": 850})
-            await reader.goto(f"{http}/obox/auth/login")
-            await reader.get_by_label("Username").fill("reader")
-            await reader.get_by_label("Password").fill(PASSWORD)
-            await reader.get_by_role("button", name="Sign in").click()
-            await reader.wait_for_url(f"{http}/obox")
-            await reader.locator("[data-unread]").filter(has_text="1").wait_for()
-            await reader.locator("[data-comment-bell] summary").click()
-            await reader.get_by_text("Browsed @reader").wait_for()
-            await reader.get_by_role("button", name="Open comments").click()
-            await reader.wait_for_url(f"{http}{HTML}/comments?status=resolved")
-            await reader.locator("[data-unread]").wait_for(state="hidden")
             assert issues == []
         finally:
             await browser.close()

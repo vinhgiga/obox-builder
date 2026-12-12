@@ -75,15 +75,19 @@ class Migrations:
         self.registry = registry
         self.engine = engine
         url = engine.url.render_as_string(hide_password=False)
-        names = {app.name: app.label for app in registry.apps}
+        labels = {a.name: a.package.rsplit(".", 1)[-1] for a in registry.apps}
+        if len(set(labels.values())) != len(labels) or any(
+            label != service and label in labels for service, label in labels.items()
+        ):
+            raise ValueError("Ambiguous migration package or service name")
         self.apps = [
             MigrationApp(
-                app.label,
+                labels[app.name],
                 app.name,
                 app.path / "migrations" / "versions",
                 app.config.migration_metadata or Base.metadata,
                 url,
-                tuple(names[name] for name in app.config.depends_on),
+                tuple(labels[n] for n in app.config.depends_on),
                 bundled=app.config.bundled,
             )
             for app in registry.apps

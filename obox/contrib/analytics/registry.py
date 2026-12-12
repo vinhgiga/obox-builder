@@ -40,20 +40,18 @@ class DashboardPage:
     panels: dict[str, DashboardSlot]
 
 
-def dashboard_routes(
-    app: InstalledApp, view: object, pages: list[ModelPage], routes: list[Route]
-) -> list[Route]:
+def dashboard_routes(app: InstalledApp, view: object, pages: list[ModelPage]) -> list[Route]:
     if not isinstance(view, type) or not issubclass(view, Dashboard):
-        raise ValueError(f"{app.label}: pages requires Dashboard subclasses")
+        raise ValueError(f"{app.name}: routes requires Dashboard subclasses")
     name = view.name or snake_case(view.__name__.removesuffix("Dashboard"))
-    key = f"{app.label}.{name}"
+    key = f"{app.name}.{name}"
     if not IDENTIFIER.fullmatch(name) or any(
         page.app is app and page.name == name for page in pages
     ):
         raise ValueError(f"Invalid or duplicate dashboard {key}")
     attributes = {k: v for base in reversed(view.__mro__) for k, v in vars(base).items()}
     panels = {
-        k: bind_dashboard_panel(app, view, v, f"{key}.{k}", pages, routes)
+        k: bind_dashboard_panel(app, view, v, f"{key}.{k}", pages)
         for k, v in attributes.items()
         if isinstance(v, (Number, Bar, Donut, Pivot))
     }
@@ -97,7 +95,6 @@ def bind_dashboard_panel(
     panel: DashboardPanel,
     key: str,
     pages: list[ModelPage],
-    routes: list[Route],
 ) -> DashboardSlot:
     source = panel.source or view.source
     page = next((page for page in pages if page.view is source), None)
@@ -128,12 +125,10 @@ def bind_dashboard_panel(
         and months is None
         and not callable(panel.where)
     ):
-        target = "" if "" in page.grids else next(iter(page.grids))
         grid = next(
             route
-            for route in routes
-            if route.page is page
-            and route.grid == target
+            for route in page.routes
+            if not route.grid
             and route.method == "GET"
             and route.surface == "html"
             and route.action == "list"

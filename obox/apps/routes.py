@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -5,7 +7,7 @@ from typing import Any, Protocol
 from obox.apps.config import AppConfig
 from obox.core.names import url_slug
 from obox.resource.meta import Resource
-from obox.views import FormView, GridView, HomeView, IndexView, ModelView, Slot
+from obox.views import FormView, GridView, IndexView, ModelView, PageView, Slot
 from obox.widgets import Widget
 
 HOME_PATH = "/obox"
@@ -18,19 +20,16 @@ STATIC_ROUTE = "obox-app-static"
 class InstalledApp:
     config: AppConfig[Any]
     path: Path
-    home_view: type[HomeView] = HomeView
+    package: str
+    navigation: list[list[Route]] = field(default_factory=list[list["Route"]], repr=False)
 
     @property
     def name(self) -> str:
-        return self.config.name
-
-    @property
-    def label(self) -> str:
-        return self.name.rsplit(".", 1)[-1]
+        return self.config.name or self.package.rsplit(".", 1)[-1]
 
     @property
     def slug(self) -> str:
-        return url_slug(self.label)
+        return url_slug(self.name)
 
     @property
     def home_path(self) -> str:
@@ -46,8 +45,9 @@ class ModelPage:
     view: type[ModelView[Any]]
     resource: Resource
     name: str
-    grids: dict[str, type[GridView[Any]]] = field(default_factory=dict[str, type[GridView[Any]]])
-    slots: dict[str, dict[str, Slot]] = field(default_factory=dict[str, dict[str, Slot]])
+    grids: dict[str, type[GridView]] = field(default_factory=dict[str, type[GridView]])
+    routes: list[Route] = field(default_factory=list["Route"], repr=False)
+    slots: dict[str, Slot] = field(default_factory=dict[str, Slot])
 
     @property
     def path(self) -> str:
@@ -69,7 +69,10 @@ class Route:
     public: bool = False
     page: ModelPage | None = None
     grid: str = ""
-    form: type[FormView[Any]] | None = None
+    where: dict[str, Any] = field(default_factory=dict[str, Any], hash=False)
+    form: type[FormView] | None = None
+    html_view: type[PageView] | None = None
+    bound: Resource | None = None
     custom: str = ""
     app: InstalledApp | None = None
     index_view: type[IndexView] = IndexView
@@ -77,6 +80,19 @@ class Route:
     authenticated_only: bool = False
     form_widgets: dict[str, Widget] = field(default_factory=dict[str, Widget], hash=False)
     name: str = ""
+
+    @property
+    def submit(self) -> Route:
+        if self.page is None:
+            raise ValueError("Expected a model page")
+        return next(
+            r
+            for r in self.page.routes
+            if r.method == "POST"
+            and r.action == self.action
+            and r.grid == self.grid
+            and r.surface == "html"
+        )
 
     @property
     def route_name(self) -> str:

@@ -1,6 +1,6 @@
 .record-comments { min-inline-size: 0; border-block-start: 1px solid var(--tblr-border-color); }
 .record-comments:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
-.record-comments-header, .comment-inbox-header, .comment-followers, .comment-byline {
+.record-comments-header, .comment-byline {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -8,17 +8,16 @@
 }
 .record-comments-header { align-items: center; padding: .45rem .75rem; border-block-end: 1px solid var(--tblr-border-color); }
 .record-comments-header h2 { margin: 0; font-size: .875rem; }
-.comment-thread, .comment-inbox { display: grid; gap: .75rem; padding: .75rem; }
+.comment-thread { display: grid; gap: .75rem; padding: .75rem; }
 .comment-thread-header, .comment-entries, .comment-editor, .comment-entry { display: grid; gap: .5rem; }
 .comment-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .35rem; }
 .comment-filters select { inline-size: auto; }
-.comment-follower-avatars, .comment-actions, .comment-reactions, .comment-reaction-options, .comment-mentions {
+.comment-actions {
   display: flex;
   align-items: center;
   gap: .25rem;
   flex-wrap: wrap;
 }
-.comment-follower-avatars .app-avatar { inline-size: 1.25rem; block-size: 1.25rem; font-size: .625rem; }
 .comment-editor .btn-primary { justify-self: start; }
 .comment-editor .form-label { margin: 0; }
 .comment-editor-details > summary { color: var(--tblr-primary); cursor: pointer; }
@@ -33,23 +32,9 @@
 .comment-long-text summary { list-style: none; cursor: pointer; }
 .comment-long-text[open] :is(.comment-short, .comment-expand), .comment-long-text:not([open]) .comment-collapse { display: none; }
 .comment-expand, .comment-collapse { color: var(--tblr-primary); }
-.comment-mention { background: var(--tblr-primary-lt); color: var(--tblr-primary); border-radius: .25rem; padding-inline: .15rem; }
 .comment-files li { display: grid; justify-items: start; margin-block: .25rem; overflow-wrap: anywhere; }
 .comment-files :is(img, video) { max-inline-size: min(10rem, 100%); max-block-size: 8rem; border-radius: .25rem; }
-.comment-reactions button[aria-pressed="true"] { color: var(--tblr-primary); border-color: var(--tblr-primary); }
-.comment-add-reaction > summary { list-style: none; }
-.comment-reaction-options { margin-block-start: .25rem; }
 .comment-load-earlier { justify-self: start; }
-.app-account:has(.comment-bell) { display: flex; align-items: center; gap: .5rem; }
-.comment-bell > .app-menu-panel { inline-size: min(23rem, calc(100vw - 1rem)); min-inline-size: 0; max-block-size: 75dvh; overflow: auto; }
-.comment-bell .comment-inbox { padding: .5rem; }
-.comment-inbox { max-inline-size: 42rem; background: var(--tblr-bg-surface); }
-.comment-notification { padding: .5rem; overflow-wrap: anywhere; }
-.comment-unread { background: var(--tblr-primary-lt); }
-@media (max-width: 47.999rem) {
-  .comment-bell { position: static; }
-  .comment-bell > .app-menu-panel { inset-inline-end: .5rem; top: calc(100% + .25rem); }
-}
 @media (min-width: 48rem) {
   .record-detail-layout:has(> .record-comments:not([hidden])) {
     grid-template-columns: minmax(0, 1fr) clamp(18rem, 34vw, 28rem);

@@ -7,11 +7,9 @@ from obox.apps.registry import Registry
 from obox.conf import Settings
 from obox.contrib.auth.models import Role, User, role_permissions, user_roles
 from obox.contrib.history.models import history_table
-from obox.migrations import Migrations
-from obox.resource.meta import Resource
-from sqlalchemy import Insert, event, insert, inspect, select, update
+from sqlalchemy import Insert, event, insert, select, update
 
-from tests.fixture_app.models import Article, Notice
+from tests.fixture_app.models import Notice
 from tests.fixture_app.views import ArticleResource, NoticeView
 from tests.test_foundation import API, HTML, login
 
@@ -215,61 +213,18 @@ async def test_history_pagination_html_and_current_fields(framework, framework_a
         assert f'hx-get="{html}"' in detail.text
         first = await client.get(html, headers={"HX-Request": "true"})
         assert first.status_code == 200, first.text
-        assert f'?before={cursor}' in first.text
+        assert f"?before={cursor}" in first.text
         older = await client.get(html, headers={"HX-Request": "true"}, params={"before": cursor})
         assert "&lt;script&gt;First&lt;/script&gt;" in older.text
         assert "<script>First</script>" not in older.text
         assert "Load more" not in older.text
 
 
-@pytest.mark.parametrize("legacy_history", [False, True])
-async def test_history_upgrade_keeps_existing_records(framework, framework_app, legacy_history):
-    migrations = Migrations(framework.registry, framework.engine)
-    await migrations.downgrade("history", "base")
-    await migrations.downgrade("auth", "obox_auth_0002")
-    async with framework.engine.connect() as connection:
-        assert not await connection.run_sync(lambda conn: inspect(conn).has_table("obox_history"))
-    async with framework.sessions.begin() as session:
-        item = Notice(title_text="Before 0.3")
-        session.add(item)
-        await session.flush()
-        record = f"{NOTICE}/{item.id}"
-    await migrations.upgrade("auth", "head")
-    if legacy_history:
-        async with framework.engine.begin() as connection:
-            await connection.run_sync(history_table.create)
-            await connection.execute(
-                insert(history_table).values(
-                    resource="fixture_app.notice",
-                    record_id=str(item.id),
-                    action="create",
-                    at=datetime.now(UTC),
-                    source="api",
-                    request_id="legacy-request",
-                    changes={"title_text": {"new": "Before 0.3"}},
-                )
-            )
-    await migrations.upgrade("history", "head")
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=framework_app), base_url="http://test"
-    ) as client:
-        headers = await login(client)
-        existing = await client.get(f"{record}/history")
-        assert existing.status_code == 200, existing.text
-        assert [entry["requestId"] for entry in existing.json()["data"]] == (
-            ["legacy-request"] if legacy_history else []
-        )
-        updated = await client.patch(record, headers=headers, json={"displayTitle": "After 0.3"})
-        assert updated.status_code == 200, updated.text
-        entries = (await client.get(f"{record}/history")).json()["data"]
-        assert entries[0]["changes"] == {"displayTitle": {"old": "Before 0.3", "new": "After 0.3"}}
-
-
 @pytest.mark.parametrize("fields", [["missing"], ["secret"], ["tags"], ["title", "title"]])
 def test_history_rejects_invalid_columns(monkeypatch, fields):
     monkeypatch.setattr(ArticleResource, "history", fields)
     with pytest.raises(ValueError, match="history requires distinct readable columns"):
-        Resource(Article, ArticleResource, "fixture_app.article")
+        Registry(Settings(apps=["obox.contrib.auth", "obox.contrib.history", "tests.fixture_app"]))
 
 
 def test_history_route_cannot_be_public(monkeypatch):
@@ -289,5 +244,5 @@ def test_history_requires_extension():
 
 
 def test_history_app_requires_auth():
-    with pytest.raises(ValueError, match=r"Unknown app dependency 'obox\.contrib\.auth'"):
+    with pytest.raises(ValueError, match=r"Unknown app dependency 'auth'"):
         Registry(Settings(apps=["obox.contrib.history"], _env_file=None))

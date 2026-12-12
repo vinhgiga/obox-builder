@@ -1,40 +1,36 @@
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import cast
 from uuid import uuid4
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.responses import FileResponse, JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from obox.apps.registry import Registry
-from obox.apps.routes import INDEX_ROUTE, InstalledApp, Route
+from obox.apps.routes import INDEX_ROUTE, Route
 from obox.conf import Settings, settings
-from obox.contrib.auth import AuthResult, csrf_check, login_user, read_principal
-from obox.contrib.auth.apps import ADMIN_PATHS, LOGIN_ROUTE, get_auth_config
+from obox.contrib.auth import csrf_check
+from obox.contrib.auth.apps import ADMIN_PATHS, LOGIN_ROUTE
 from obox.contrib.auth.web import (
     account_route,
     administration,
     auth_route,
     authenticate_request,
-    login_response,
     new_session,
 )
-from obox.contrib.comments.inbox import run_inbox
 from obox.contrib.comments.service import remove_discussions
 from obox.contrib.comments.web import FRAGMENT, comments_route, run_comments
 from obox.contrib.files.web import serve_file
 from obox.contrib.history.service import HistoryOrigin, prepare_history
-from obox.contrib.history.web import history_route, records_history
+from obox.contrib.history.web import history_route
 from obox.core.errors import RequestError, forbidden, not_found, unauthorized
-from obox.core.imports import import_object
 from obox.db.base import Base
 from obox.db.engine import make_engine
 from obox.query.fields import Fields
@@ -50,7 +46,6 @@ from obox.web.render import Renderer
 
 logger = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parent / "static"
-RequestAuth = Callable[[Request, AsyncSession], Awaitable[AuthResult]]
 
 
 class Obox:
@@ -59,31 +54,18 @@ class Obox:
     def __init__(self, config: Settings | None = None, *, settings_module: str | None = None):
         self.config = config if config is not None else settings.get(settings_module)
         self.registry = Registry(self.config)
-        auth = get_auth_config(self.registry)
-        self._request_auth: RequestAuth | None = None
-        if auth is not None and auth.request_auth is not None:
-            resolve = import_object(auth.request_auth)
-            if not callable(resolve):
-                raise TypeError(f"{auth.request_auth}: request_auth must be callable")
-            self._request_auth = cast(RequestAuth, resolve)
         self.renderer = Renderer(self.registry)
         self.engine = make_engine(self.config.database_url)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False, autoflush=False)
 
         @asynccontextmanager
         async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-            activated: list[InstalledApp] = []
-            try:
+            async with AsyncExitStack() as stack:
+                stack.push_async_callback(self.engine.dispose)
                 for unit in self.registry.apps:
-                    await unit.config.on_startup()
-                    activated.append(unit)
+                    await unit.config.startup()
+                    stack.push_async_callback(unit.config.shutdown)
                 yield
-            finally:
-                try:
-                    for unit in reversed(activated):
-                        await unit.config.on_shutdown()
-                finally:
-                    await self.engine.dispose()
 
         self.router = APIRouter(lifespan=lifespan)
         for route in sorted(self.registry.routes, key=lambda item: ("{" in item.path, item.path)):
@@ -96,7 +78,6 @@ class Obox:
                     "delete": 204,
                     "comment_create": 201,
                     "comment_delete": 204,
-                    "comment_reaction": 204,
                     "comment_resolved": 204,
                 }.get(route.action, 200)
                 if api and not route.custom
@@ -113,14 +94,6 @@ class Obox:
                 include_in_schema=api and route.action not in {"csrf", "login", "logout"},
                 openapi_extra=extra,
             )
-        if auth is not None and auth.login_router is not None:
-            factory = import_object(auth.login_router)
-            if not callable(factory):
-                raise TypeError(f"{auth.login_router}: login_router must be callable")
-            router = cast(Callable[[Obox], object], factory)(self)
-            if not isinstance(router, APIRouter):
-                raise TypeError(f"{auth.login_router}: login_router must return an APIRouter")
-            self.router.include_router(router)
 
         self._app = FastAPI()
         self._app.include_router(self.router)
@@ -130,27 +103,6 @@ class Obox:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         await self._app(scope, receive, send)
-
-    async def sign_in(
-        self, request: Request, response: Response | None = None, *, user_id: int
-    ) -> Response:
-        """Issue an Obox session after an application verifies a user's identity."""
-        auth = get_auth_config(self.registry)
-        if auth is None or self._request_auth is not None:
-            raise RuntimeError("sign_in requires Obox-managed sessions")
-        cookie = Response()
-        async with self.sessions.begin() as session:
-            if self.engine.dialect.name == "sqlite":
-                await session.execute(text("BEGIN IMMEDIATE"))
-            user = await login_user(session, user_id)
-            if user is None:
-                raise HTTPException(401, "Sign in to continue")
-            ctx = Context(request, session, None, path_prefix=router_prefix(request))
-            if response is None:
-                response = await login_response(ctx, auth, user)
-            await new_session(ctx, cookie, self.config, user)
-        response.headers.append("Set-Cookie", cookie.headers["Set-Cookie"])
-        return response
 
     def index_view(
         self, view: type[IndexView] = IndexView
@@ -193,53 +145,18 @@ class Obox:
         )
         async with self.sessions() as session:
             try:
-                writes_attachments = (
-                    self.registry.files_enabled
-                    and route.page is not None
-                    and not route.custom
-                    and route.action in {"create", "update", "delete"}
+                # Acquire SQLite's writer lock before loading a record that may be modified.
+                if (
+                    self.engine.dialect.name == "sqlite"
                     and route.method != "GET"
-                )
-                if self.engine.dialect.name == "sqlite" and (
-                    writes_attachments
-                    or (
-                        route.page is None
-                        and route.method == "POST"
-                        and route.action in {"login", "reset_password", "admin_user"}
-                    )
-                    or records_history(self.registry, route)
-                    or (
-                        self.registry.comments_enabled
-                        and route.method != "GET"
-                        and not route.custom
-                        and (
-                            comments_route(route)
-                            or route.action.startswith("notification_")
-                            or route.action == "delete"
-                            or (
-                                route.page is not None
-                                and route.action in {"create", "update"}
-                                and bool(route.page.resource.inlines(route.action))
-                            )
-                            or (
-                                route.action.startswith("file_")
-                                and request.path_params.get("field") == "comments"
-                            )
-                        )
-                    )
+                    and route.action not in {"query", "list"}
+                    and not route.custom
                 ):
                     await session.execute(text("BEGIN IMMEDIATE"))
                 ctx = Context(
                     request, session, None, path_prefix=router_prefix(request), locale=locale
                 )
-                if self._request_auth is not None:
-                    identity = await self._request_auth(request, session)
-                    ctx = replace(
-                        ctx,
-                        user=await read_principal(session, identity.user_id),
-                        csrf_token=identity.csrf_token,
-                    )
-                elif self.registry.auth_enabled:
+                if self.registry.auth_enabled:
                     ctx = await authenticate_request(ctx)
                 if not route.public:
                     if ctx.user is None:
@@ -282,14 +199,11 @@ class Obox:
     ) -> Response:
         if route.surface == "api":
             return JSONResponse(error.payload(), status_code=error.status)
-        if request.headers.get(FRAGMENT) == "true" and (
-            comments_route(route) or route.action.startswith("notification_")
-        ):
+        if request.headers.get(FRAGMENT) == "true" and comments_route(route):
             payload = error.payload()
             payload["error"]["message"] = locale.gettext(str(error))
             return JSONResponse(payload, status_code=error.status)
-        auth = get_auth_config(self.registry)
-        if error.status == 401 and auth is not None and auth.login_enabled:
+        if error.status == 401 and self.registry.auth_enabled:
             return navigate(request, request.url_for(LOGIN_ROUTE).path)
         if route.dashboard is not None and route.action == "dashboard_panel" and ctx is not None:
             from obox.contrib.analytics.web import dashboard_error
@@ -316,7 +230,7 @@ class Obox:
             app = next((app for app in self.registry.apps if app.slug == slug), None)
             if app is None:
                 raise not_found()
-            directory = (app.path / "static" / app.label).resolve()
+            directory = (app.path / "static" / app.name).resolve()
         file = (directory / request.path_params["asset"]).resolve()
         if not file.is_relative_to(directory) or not file.is_file():
             raise not_found()
@@ -325,8 +239,6 @@ class Obox:
     async def dispatch(self, route: Route, ctx: Context, request_id: str) -> Response:
         if comments_route(route):
             return await run_comments(route, ctx, self.renderer)
-        if route.page is None and route.action.startswith("notification_"):
-            return await run_inbox(route, ctx, self.renderer)
         if route.dashboard is not None:
             from obox.contrib.analytics.web import dashboard_route
 
@@ -352,7 +264,9 @@ class Obox:
         if self.registry.history_enabled or self.registry.comments_enabled:
             prepare_write = partial(self.prepare_record_write, route, request_id)
         records = Records(
-            Fields(ctx, resolve_relation, public=route.public), route.page.resource, prepare_write
+            Fields(ctx, resolve_relation, public=route.public),
+            route.bound or route.page.resource,
+            prepare_write,
         )
         if route.surface == "api":
             if route.method not in {"GET", "HEAD"} and route.action != "query":
@@ -365,7 +279,6 @@ class Obox:
             and route.action == "create"
             and route.method == "GET"
             and not ctx.csrf_token
-            and self._request_auth is None
         ):
             cookie = Response()
             csrf = await new_session(ctx, cookie, self.config)

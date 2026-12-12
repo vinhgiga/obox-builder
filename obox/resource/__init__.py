@@ -11,10 +11,6 @@ from obox.schema import Schema
 
 class ModelResource[T: Base]:
     model: type[T]
-    schema: ClassVar[type[Schema] | None] = None
-    read_schema: ClassVar[type[Schema] | None] = None
-    create_schema: ClassVar[type[Schema] | None] = None
-    update_schema: ClassVar[type[Schema] | None] = None
     hidden: ClassVar[Sequence[FieldName]] = []
     history: ClassVar[Sequence[FieldName]] = []
     comments: ClassVar[bool] = False
@@ -24,7 +20,6 @@ class ModelResource[T: Base]:
     group: ClassVar[Sequence[FieldName] | None] = None
     relations: ClassVar[Sequence[FieldName]] = []
     fulltext: ClassVar[dict[str, str]] = {}
-    labels: ClassVar[dict[str, str]] = {}
     relation_label: ClassVar[str] = "id"
 
     def __init__(self, ctx: ResourceContext, model: type[T]) -> None:
@@ -41,6 +36,10 @@ class ModelResource[T: Base]:
         """Save the populated model before inline rows and attachments are saved."""
         if operation == "create":
             self.session.add(item)
+        await self.session.flush()
+
+    async def perform_delete(self, item: T) -> None:
+        await self.session.delete(item)
         await self.session.flush()
 
 

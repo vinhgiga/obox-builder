@@ -27,10 +27,6 @@ msgstr "Trống"
 msgid "A comment upload needs a record ID"
 msgstr "Tải tệp cho bình luận cần ID bản ghi"
 
-#: obox/contrib/comments/service.py:148 obox/contrib/comments/service.py:167
-msgid "A mentioned user is unavailable for this record"
-msgstr "Có người được nhắc tên không thể truy cập bản ghi này"
-
 #: obox/web/grid.py:34
 msgid "A → Z"
 msgstr "A → Z"
@@ -65,10 +61,6 @@ msgstr "Thêm nhóm điều kiện"
 msgid "Add group field"
 msgstr "Thêm trường phân nhóm"
 
-#: obox/contrib/comments/templates/obox_comments/thread.html:77
-msgid "Add reaction"
-msgstr "Thêm biểu cảm"
-
 #: obox/web/templates/obox/grid.html:43
 msgid "Add sort field"
 msgstr "Thêm trường sắp xếp"
@@ -90,10 +82,6 @@ msgstr "Sau"
 #: obox/contrib/comments/templates/obox_comments/thread.html:125
 msgid "All"
 msgstr "Tất cả"
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:139
-msgid "All comments"
-msgstr "Mọi bình luận"
 
 #: obox/web/templates/obox/grid.html:139
 msgid "All conditions match"
@@ -265,10 +253,6 @@ msgstr "Không tải được bản ghi."
 msgid "Could not save the comment change. Try again."
 msgstr "Không thể lưu thay đổi. Hãy thử lại."
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:11
-msgid "Could not update notifications. Try again."
-msgstr "Không thể cập nhật thông báo. Hãy thử lại."
-
 #: obox/web/grid.py:60 obox/web/templates/obox/grid.html:169
 msgid "Count"
 msgstr "Số lượng"
@@ -322,7 +306,6 @@ msgstr "Xóa bản ghi này?"
 msgid "Delete {resource}"
 msgstr "Xóa {resource}"
 
-#: obox/contrib/comments/inbox.py:116
 #: obox/contrib/comments/templates/obox_comments/thread.html:35
 msgid "Deleted user"
 msgstr "Người dùng đã bị xóa"
@@ -494,15 +477,6 @@ msgstr "Tìm trong bảng…"
 msgid "Finding…"
 msgstr "Đang tìm…"
 
-#: obox/contrib/comments/templates/obox_comments/thread.html:136
-#: obox/contrib/comments/templates/obox_comments/thread.html:138
-msgid "Follow comments"
-msgstr "Theo dõi bình luận"
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:132
-msgid "Followers"
-msgstr "Người theo dõi"
-
 #: obox/web/templates/obox/grid.html:121
 msgid "Greater than"
 msgstr "Lớn hơn"
@@ -615,7 +589,6 @@ msgstr "Nhỏ hơn"
 msgid "Load earlier"
 msgstr "Tải bình luận trước đó"
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:30
 #: obox/contrib/history/templates/obox/history.html:38
 msgid "Load more"
 msgstr "Xem thêm"
@@ -653,14 +626,6 @@ msgstr ""
 msgid "Manage"
 msgstr "Quản lý"
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:7
-msgid "Mark all read"
-msgstr "Đánh dấu tất cả đã đọc"
-
-#: obox/contrib/comments/templates/obox_comments/inbox.html:22
-msgid "Mark read"
-msgstr "Đánh dấu đã đọc"
-
 #: obox/web/templates/obox/grid.html:138
 msgid "Match this group"
 msgstr "Điều kiện của nhóm"
@@ -676,18 +641,6 @@ msgstr "Lớn nhất"
 #: obox/web/templates/obox/grid.html:170
 msgid "Maximum"
 msgstr "Lớn nhất"
-
-#: obox/contrib/comments/service.py:151
-msgid "Mention at most 20 people"
-msgstr "Chỉ được nhắc tên tối đa 20 người"
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:11
-msgid "Mention suggestions"
-msgstr "Gợi ý người để nhắc tên"
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:139
-msgid "Mentions only"
-msgstr "Chỉ khi được nhắc tên"
 
 #: obox/web/grid.py:61
 msgid "Min"
@@ -766,10 +719,6 @@ msgstr "Không có nhóm nào phù hợp."
 msgid "No matching records."
 msgstr "Không có bản ghi nào phù hợp."
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:27
-msgid "No notifications yet."
-msgstr "Chưa có thông báo."
-
 #: obox/contrib/analytics/templates/obox_analytics/dashboard.html:30
 #: obox/contrib/analytics/templates/obox_analytics/dashboard.html:48
 msgid "No record view is available."
@@ -795,13 +744,6 @@ msgstr "Không tìm thấy chế độ xem nào"
 #: obox/contrib/history/templates/obox/history.html:2
 msgid "None"
 msgstr "Trống"
-
-#: obox/contrib/comments/inbox.py:203
-#: obox/contrib/comments/templates/obox_comments/bell.html:2
-#: obox/contrib/comments/templates/obox_comments/bell.html:7
-#: obox/contrib/comments/templates/obox_comments/inbox.html:3
-msgid "Notifications"
-msgstr "Thông báo"
 
 #: obox/web/grid.py:38
 msgid "Oldest → newest"
@@ -831,10 +773,6 @@ msgstr "Mở lịch cho {field}"
 #: obox/contrib/analytics/templates/obox_analytics/dashboard_panel.html:38
 msgid "Open chart details"
 msgstr "Mở chi tiết biểu đồ"
-
-#: obox/contrib/comments/templates/obox_comments/inbox.html:22
-msgid "Open comments"
-msgstr "Mở bình luận"
 
 #: obox/web/templates/obox/grid.html:167
 msgid "Operation"
@@ -871,10 +809,6 @@ msgstr "Ghim {field} sang trái"
 msgid "Post comment"
 msgstr "Đăng bình luận"
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:18
-msgid "Posted an attachment."
-msgstr "Đã đăng tệp đính kèm."
-
 #: obox/web/templates/obox/results.html:32
 msgid "Previous groups"
 msgstr "Các nhóm trước"
@@ -898,10 +832,6 @@ msgstr "Hồ sơ"
 #: obox/query/state.py:33
 msgid "Query exceeds the complexity limit"
 msgstr ""
-
-#: obox/contrib/comments/templates/obox_comments/thread.html:78
-msgid "Reactions"
-msgstr "Biểu cảm"
 
 #: obox/web/templates/obox/results.html:28
 msgid "Record"
@@ -1185,18 +1115,9 @@ msgstr ""
 msgid "The panel took too long to load."
 msgstr ""
 
-#: obox/contrib/comments/templates/obox_comments/inbox.html:18
 #: obox/contrib/comments/templates/obox_comments/thread.html:41
 msgid "This comment was deleted."
 msgstr "Bình luận đã bị xóa."
-
-#: obox/contrib/comments/web.py:219
-msgid "This reaction is not allowed"
-msgstr "Biểu cảm này không được hỗ trợ"
-
-#: obox/contrib/comments/templates/obox_comments/inbox.html:18
-msgid "This record is unavailable."
-msgstr "Không thể truy cập bản ghi này."
 
 #: obox/web/templates/obox/grid.html:71
 msgid "Toggle views"

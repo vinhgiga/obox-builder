@@ -12,23 +12,18 @@
     {% elif app_name %}<a class="app-name" href="{{ app_url }}">{{ app_name }}</a>{% endif %}
     <div class="app-account">
       {% if ctx.user %}
-        {% if comments_enabled %}{% include "obox_comments/bell.html" %}{% endif %}
         <details class="app-menu">
           <summary><span class="app-avatar" aria-hidden="true">{{ ctx.user.username[:2]|upper }}</span>{{ ctx.user.username }}</summary>
           <div class="app-menu-panel">
             <a href="{{ ctx.url_for('obox-profile') }}">{{ _('Profile') }}</a>
             {% for url, name in admin_links.items() %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
-            {% if host_logout %}
-              <a href="{{ host_logout }}" hx-boost="false"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</a>
-            {% elif obox_logout %}
               <form method="post" action="{{ ctx.url_for('obox-logout') }}">
                 <input type="hidden" name="_csrf" value="{{ csrf }}">
                 <button class="grid-tool" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> {{ _('Sign out') }}</button>
               </form>
-            {% endif %}
           </div>
         </details>
-      {% elif login_enabled %}
+      {% elif auth_enabled %}
         <a class="btn btn-sm btn-outline-primary" href="{{ ctx.url_for('obox-login') }}"><i class="ti ti-login" aria-hidden="true"></i> {{ _('Sign in') }}</a>
       {% endif %}
     </div>

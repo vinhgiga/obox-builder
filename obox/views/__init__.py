@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 from markupsafe import Markup
 
@@ -16,45 +16,18 @@ Html = Markup
 
 @dataclass(frozen=True, slots=True)
 class Slot:
-    expression: Any = None
-    function: Callable[..., Any] | None = None
+    label: str
     name: str = ""
-    label: str = ""
-    sql: bool = False
-    filterable: bool = False
-    sortable: bool = False
-    groupable: bool = False
+    function: Callable[..., Any] | None = None
+    expression: Any = None
 
 
-class SlotDecorator:
-    def field(self, *, name: str = "", label: str = "") -> Callable[[Callable[..., Any]], Slot]:
-        def declare(function: Callable[..., Any]) -> Slot:
-            return Slot(function=function, name=name, label=label)
-
-        return declare
-
-    def sql(
-        self,
-        *,
-        name: str = "",
-        label: str = "",
-        filterable: bool = False,
-        sortable: bool = False,
-        groupable: bool = False,
-    ) -> Callable[[Callable[..., Any]], Slot]:
-        def declare(function: Callable[..., Any]) -> Slot:
-            return Slot(None, function, name, label, True, filterable, sortable, groupable)
-
-        return declare
-
-
-slot = SlotDecorator()
+def field(name: str, *, label: str = "") -> Callable[[Callable[..., Any]], Slot]:
+    return lambda function: Slot(label, name, function)
 
 
 def computed(expression: Any, *, label: str = "") -> Slot:
-    return Slot(
-        expression=expression, label=label, sql=True, filterable=True, sortable=True, groupable=True
-    )
+    return Slot(label, expression=expression)
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,33 +37,12 @@ class Action:
     path: str | None
 
 
-class Actions:
-    def declare(
-        self,
-        method: str,
-        permission: str,
-        path: str | None,
-    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
-            setattr(function, "__obox_action__", Action(method, permission, path))  # noqa: B010
-            return function
+def action(*, permission: str, method: str = "POST", path: str | None = None) -> Any:
+    def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
+        setattr(function, "__obox_action__", Action(method.upper(), permission, path))  # noqa: B010
+        return function
 
-        return decorate
-
-    def get(self, *, permission: str, path: str | None = None) -> Any:
-        return self.declare("GET", permission, path)
-
-    def post(self, *, permission: str, path: str | None = None) -> Any:
-        return self.declare("POST", permission, path)
-
-    def patch(self, *, permission: str, path: str | None = None) -> Any:
-        return self.declare("PATCH", permission, path)
-
-    def delete(self, *, permission: str, path: str | None = None) -> Any:
-        return self.declare("DELETE", permission, path)
-
-
-action = Actions()
+    return decorate
 
 
 class IndexView:
@@ -107,10 +59,18 @@ class HomeView:
     template: ClassVar[str] = "obox/home.html"
 
 
-class GridView[T: Base]:
+class PageView:
+    schema: ClassVar[type[Schema] | None] = None
+    template_name: ClassVar[str] = "obox/form.html"
+    fields: ClassVar[Sequence[FieldName]] = []
+    labels: ClassVar[dict[str, str]] = {}
+    widgets: ClassVar[dict[str, Widget]] = {}
+
+
+class GridView(PageView):
     name: ClassVar[str] = ""
     title: ClassVar[str] = ""
-    fields: ClassVar[Sequence[FieldName]] = []
+    template_name = "obox/grid.html"
     where: ClassVar[dict[str, Any] | None] = None
     pin_left: ClassVar[Sequence[FieldName]] = []
     sort: ClassVar[Sequence[FieldName]] = []
@@ -118,26 +78,40 @@ class GridView[T: Base]:
     summaries: ClassVar[dict[str, str]] = {}
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
-    template: ClassVar[str] = "obox/grid.html"
 
 
-class FormView[T: Base | Schema]:
-    action: ClassVar[Literal["create", "update", "delete"]] = "create"
-    fields: ClassVar[Sequence[FieldName]] = []
-    widgets: ClassVar[dict[str, Widget]] = {}
-    template: ClassVar[str] = "obox/form.html"
-    schema: type[T]
+class DetailView(PageView):
+    template_name = "obox/detail.html"
+
+
+class CreateView(PageView): ...
+
+
+class UpdateView(PageView): ...
+
+
+class DeleteView(PageView): ...
+
+
+class FormView:
+    name: ClassVar[str]
+    template_name: ClassVar[str]
+    schema: ClassVar[type[Schema]]
     success_url: ClassVar[str]
 
 
 class ModelView[T: Base]:
     name: ClassVar[str] = ""
     resource: type[ModelResource[T]]
-    views: ClassVar[Sequence[str | type[GridView[Any]] | type[FormView[Any]]]] = []
+    views: ClassVar[Sequence[str | type[PageView]]] = []
     apis: ClassVar[Sequence[str]] = []
-    public_views: ClassVar[Sequence[str | type[GridView[Any]] | type[FormView[Any]]]] = []
+    public_views: ClassVar[Sequence[str | type[PageView]]] = []
     public_apis: ClassVar[Sequence[str]] = []
-    form_widgets: ClassVar[dict[str, Widget]] = {}
+    read_schema: ClassVar[type[Schema] | None] = None
+    create_schema: ClassVar[type[Schema] | None] = None
+    update_schema: ClassVar[type[Schema] | None] = None
+    labels: ClassVar[dict[str, str]] = {}
+    widgets: ClassVar[dict[str, Widget]] = {}
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
 
@@ -148,13 +122,17 @@ class ModelView[T: Base]:
 
 __all__ = [
     "AppPage",
+    "CreateView",
+    "DeleteView",
+    "DetailView",
     "FormView",
     "GridView",
     "HomeView",
     "Html",
     "IndexView",
     "ModelView",
+    "UpdateView",
     "action",
     "computed",
-    "slot",
+    "field",
 ]

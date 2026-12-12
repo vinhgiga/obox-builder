@@ -6,7 +6,6 @@ down_revision = None
 
 
 def upgrade() -> None:
-    # Early installs created the same table in the auth migration chain.
     op.create_table(
         "obox_history",
         sa.Column("id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), primary_key=True),
@@ -19,13 +18,11 @@ def upgrade() -> None:
         sa.Column("source", sa.String(), nullable=False),
         sa.Column("request_id", sa.String(), nullable=False),
         sa.Column("changes", sa.JSON(), nullable=False),
-        if_not_exists=True,
     )
     op.create_index(
         "ix_obox_history_record",
         "obox_history",
         ["resource", "record_id", "id"],
-        if_not_exists=True,
     )
 
 

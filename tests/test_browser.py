@@ -22,10 +22,11 @@ pytestmark = pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_
 async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
     from playwright.async_api import async_playwright, expect
 
-    class RecentArticles(GridView[Article]):
+    class RecentArticles(GridView):
         name = "recent_articles"
         fields = ["title"]
         pin_left = ["title"]
+        where = {"score": {"gte": 100}}
 
     with patch.object(ArticleView, "views", [*ArticleView.views, RecentArticles]):
         app = Obox(
@@ -107,7 +108,11 @@ async def test_browser_navigation_and_virtual_rows(tmp_path: Path):
         await expect(tabs.get_by_role("link", name="Article")).to_have_attribute(
             "aria-current", "page"
         )
+        await expect(record_count).to_have_text("50 records")
+        await page.locator('summary[aria-label="Filter"]').click()
+        await page.get_by_role("button", name="Remove condition", exact=True).click()
         await expect(record_count).to_have_text("150 records")
+        await page.get_by_role("heading", name="Recent Articles").click()
         toggle = page.get_by_role("button", name="Toggle views")
         await toggle.click()
         await expect(views).to_be_hidden()

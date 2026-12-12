@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings
 from sqlalchemy import MetaData
 from typing_extensions import TypeVar
 
-from obox.views import AppPage, FormView
+from obox.views import AppPage, FormView, HomeView, ModelView
 
 if TYPE_CHECKING:
     from obox.apps.registry import Registry
@@ -22,18 +22,17 @@ def app_settings(cls: type[BaseSettings]) -> BaseSettings:
 
 
 class AppConfig(Generic[SettingsT]):
-    name: ClassVar[str]
+    name: ClassVar[str] = ""
     bundled: ClassVar[bool] = False
     depends_on: ClassVar[list[str]] = []
-    features: ClassVar[list[str]] = []
     model_actions: ClassVar[list[str]] = []
     migration_metadata: ClassVar[MetaData | None] = None
-    forms: ClassVar[list[tuple[str, type[FormView[Any]]]]] = []
-    pages: ClassVar[list[type[AppPage]]] = []
+    routes: ClassVar[list[type[ModelView[Any] | AppPage | FormView]]] = []
+    home_view: ClassVar[type[HomeView]] = HomeView
     scripts: ClassVar[list[str]] = []
     styles: ClassVar[list[str]] = []
 
-    def routes(self, settings: "Settings") -> list["Route"]:
+    def extra_routes(self, settings: "Settings") -> list["Route"]:
         return []
 
     def page_routes(
@@ -62,8 +61,8 @@ class AppConfig(Generic[SettingsT]):
                         return cast(SettingsT, app_settings(args[0]))
         return cast(SettingsT, app_settings(BaseSettings))
 
-    async def on_startup(self) -> None:
+    async def startup(self) -> None:
         pass
 
-    async def on_shutdown(self) -> None:
+    async def shutdown(self) -> None:
         pass

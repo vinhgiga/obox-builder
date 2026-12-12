@@ -4,7 +4,7 @@ from functools import cache
 from importlib import import_module
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,37 +20,6 @@ class Settings(BaseSettings):
     default_locale: str = "en"
     supported_locales: list[str] = Field(default_factory=list)
     timezone: str = "UTC"
-    comment_reactions: list[str] = Field(
-        default_factory=lambda: [
-            "👍",
-            "👎",
-            "❤️",
-            "🎉",
-            "😄",
-            "😕",
-            "🚀",
-            "👀",
-            "🙌",
-            "🔥",
-            "✅",
-            "🙏",
-        ]
-    )
-
-    @field_validator("comment_reactions")
-    @classmethod
-    def valid_comment_reactions(cls, values: list[str]) -> list[str]:
-        if len(values) != len(set(values)) or any(
-            not 1 <= len(value) <= 32
-            or value.isascii()
-            or any(
-                char.isspace() or char in "/\\" or ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF
-                for char in value
-            )
-            for value in values
-        ):
-            raise ValueError("Use distinct emoji for comment reactions")
-        return values
 
 
 @cache

@@ -1,6 +1,9 @@
 from obox import AppConfig
 
+from .views import ApiOnlyView, EntryView, HtmlOnlyView, RemovalView
+
 
 class CommentsTestConfig(AppConfig):
-    name = "tests.comments_app"
-    depends_on = ["obox.contrib.comments", "obox.contrib.jobs"]
+    name = "comments_app"
+    depends_on = ["comments", "jobs"]
+    routes = [EntryView, ApiOnlyView, HtmlOnlyView, RemovalView]

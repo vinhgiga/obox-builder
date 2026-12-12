@@ -1,7 +1,6 @@
 const fragment = "X-Obox-Comments-Fragment";
 const pending = new WeakSet();
 const initialized = new WeakSet();
-const mentions = new WeakMap();
 
 async function request(url, { method = "GET", csrf, data, signal } = {}) {
   const headers = { [fragment]: "true" };
@@ -98,40 +97,7 @@ async function loadMore(root, link, selector, list, more) {
   else link.remove();
 }
 
-async function updateUnread(bell) {
-  if (!bell) return;
-  try {
-    const response = await request(bell.dataset.countUrl);
-    const { unread } = await response.json();
-    const badge = bell.querySelector("[data-unread]");
-    badge.textContent = new Intl.NumberFormat(document.documentElement.lang).format(unread);
-    badge.hidden = unread === 0;
-  } catch {
-    // The inbox link remains available if the badge cannot load.
-  }
-}
-
-async function openInbox(bell) {
-  if (!bell.open) return;
-  const target = bell.querySelector("[data-inbox-mount]");
-  try {
-    target.replaceChildren(await load(bell.dataset.url, "[data-comment-inbox]"));
-    await updateUnread(bell);
-  } catch {
-    const link = document.createElement("a");
-    link.href = bell.dataset.url;
-    link.textContent = bell.querySelector("summary").getAttribute("aria-label");
-    target.replaceChildren(link);
-  }
-}
-
 function init() {
-  const bell = document.querySelector("[data-comment-bell]");
-  if (bell && !initialized.has(bell)) {
-    initialized.add(bell);
-    bell.addEventListener("toggle", () => openInbox(bell));
-    updateUnread(bell);
-  }
   const trigger = document.querySelector("[data-comments-auto]");
   if (trigger && !initialized.has(trigger)) {
     initialized.add(trigger);
@@ -169,13 +135,6 @@ document.addEventListener("click", (event) => {
     perform(root, root.dataset.loadError, () => loadMore(root, older,
       "[data-comment-thread]", "[data-comment-entries]", "[data-comments-more]"));
   }
-  const more = event.target.closest("[data-notifications-more]");
-  if (more) {
-    event.preventDefault();
-    const inbox = more.closest("[data-comment-inbox]");
-    perform(inbox, inbox.querySelector("[data-comments-error]").dataset.message,
-      () => loadMore(inbox, more, "[data-comment-inbox]", "[data-notification-items]", "[data-notifications-more]"));
-  }
 });
 
 document.addEventListener("submit", (event) => {
@@ -196,82 +155,14 @@ document.addEventListener("submit", (event) => {
       if (values.has("attachments")) input.attachments = JSON.parse(values.get("attachments"));
     }
     mutate(root, form.dataset.url, form.dataset.method, input, form.closest("[data-comment-id]")?.dataset.commentId);
-  } else if (form.matches("[data-notification-form]")) {
-    event.preventDefault();
-    const inbox = form.closest("[data-comment-inbox]");
-    perform(inbox, inbox.querySelector("[data-comments-error]").dataset.message, async () => {
-      const response = await request(form.action, { method: "POST", csrf: inbox.dataset.csrf });
-      const { location } = await response.json();
-      if (location) {
-        window.location.assign(location);
-      } else {
-        inbox.replaceWith(await load(inbox.dataset.url, "[data-comment-inbox]"));
-        await updateUnread(document.querySelector("[data-comment-bell]"));
-      }
-    });
   }
 });
 
 document.addEventListener("change", (event) => {
   const select = event.target;
-  if (select.matches("[data-comment-follow]")) {
-    const root = select.closest("[data-comment-thread]");
-    const level = select.value;
-    select.selectedIndex = [...select.options].findIndex((option) => option.defaultSelected);
-    mutate(root, root.dataset.followUrl, "PUT", { level });
-  } else if (select.matches("[data-comment-filter] select")) {
+  if (select.matches("[data-comment-filter] select")) {
     select.form.requestSubmit();
   }
-});
-
-function clearMentions(input) {
-  const previous = mentions.get(input);
-  if (previous) {
-    previous.controller.abort();
-    clearTimeout(previous.timer);
-    mentions.delete(input);
-  }
-  const options = input.form.querySelector("[data-mention-options]");
-  options.hidden = true;
-  options.replaceChildren();
-  return options;
-}
-
-document.addEventListener("input", (event) => {
-  const input = event.target;
-  if (!input.matches("[data-comment-text]")) return;
-  const options = clearMentions(input);
-  const end = input.selectionStart;
-  const match = /(?:^|\s)@([^\s@[\]]*)$/u.exec(input.value.slice(0, end));
-  if (!match) return;
-  const start = end - match[1].length - 1;
-  const controller = new AbortController();
-  const timer = setTimeout(async () => {
-    const root = input.closest("[data-comment-thread]");
-    const url = new URL(root.dataset.mentionsUrl, window.location.origin);
-    url.searchParams.set("q", match[1]);
-    try {
-      const response = await request(url, { signal: controller.signal });
-      const people = await response.json();
-      if (controller.signal.aborted) return;
-      for (const person of people) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "btn btn-sm";
-        button.textContent = `@${person.username}`;
-        button.addEventListener("click", () => {
-          input.setRangeText(`@[${person.id}] `, start, end, "end");
-          clearMentions(input);
-          input.focus();
-        });
-        options.append(button);
-      }
-      options.hidden = people.length === 0;
-    } catch {
-      if (!controller.signal.aborted) clearMentions(input);
-    }
-  }, 150);
-  mentions.set(input, { controller, timer });
 });
 
 document.addEventListener("keydown", (event) => {
@@ -279,26 +170,11 @@ document.addEventListener("keydown", (event) => {
   const editor = target.closest("[data-comment-form]");
   if (!editor) return;
   const input = editor.querySelector("[data-comment-text]");
-  const options = editor.querySelector("[data-mention-options]");
   if (target === input && event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
-    clearMentions(input);
     editor.requestSubmit();
-  } else if (event.key === "Escape" && !options.hidden) {
-    clearMentions(input);
-    input.focus();
-  } else if (["ArrowDown", "ArrowUp"].includes(event.key) && !options.hidden && (target === input || options.contains(target))) {
-    event.preventDefault();
-    const buttons = [...options.querySelectorAll("button")];
-    const current = buttons.indexOf(target);
-    const next = current + (event.key === "ArrowDown" ? 1 : -1);
-    (buttons[next] ?? input).focus();
   }
 });
 
-document.addEventListener("focusout", (event) => {
-  const editor = event.target.closest("[data-comment-form]");
-  if (editor && !editor.contains(event.relatedTarget)) clearMentions(editor.querySelector("[data-comment-text]"));
-});
 
 init();

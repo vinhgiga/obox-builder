@@ -27,16 +27,16 @@ async def polls(tmp_path, monkeypatch, request):
     monkeypatch.syspath_prepend(str(PROJECT))
     variant = getattr(request, "param", None)
     if variant == "read_schema_only":
-        from polls.views import QuestionResource
+        from polls.views import QuestionView
 
-        monkeypatch.setattr(QuestionResource, "read_schema", QuestionResource.schema)
-        monkeypatch.setattr(QuestionResource, "schema", None)
-        monkeypatch.setattr(QuestionResource, "update_schema", None)
+        monkeypatch.setattr(QuestionView, "create_schema", None)
+        monkeypatch.setattr(QuestionView, "update_schema", None)
     if variant == "history_inline":
         from polls.models import Choice
         from polls.views import ChoiceView, QuestionResource, QuestionView
 
-        class ChoiceResource(ModelResource[Choice]):
+        class ChoiceResource(ModelResource):
+            model = Choice
             history = ["text", "votes"]
 
         monkeypatch.setattr(ChoiceView, "resource", ChoiceResource, raising=False)
@@ -68,9 +68,8 @@ async def polls(tmp_path, monkeypatch, request):
         class QuestionUpdate(Schema):
             text: str
 
-        class ChoiceResource(ModelResource[Choice]):
-            read_schema = ChoiceOutput
-            update_schema = ChoiceOutput
+        class ChoiceResource(ModelResource):
+            model = Choice
 
             async def save_model(self, item, data, *, operation):
                 assert item.text == data.text
@@ -80,11 +79,14 @@ async def polls(tmp_path, monkeypatch, request):
                 if item.text == "Reject after flush":
                     raise RequestError(422, "INVALID_INPUT", "Choice rejected")
 
-        class QuestionHookResource(ModelResource[Question]):
-            schema = QuestionResource.schema
-            read_schema = QuestionOutput
-            create_schema = QuestionCreate
-            update_schema = QuestionUpdate
+        monkeypatch.setattr(ChoiceView, "read_schema", ChoiceOutput)
+        monkeypatch.setattr(ChoiceView, "update_schema", ChoiceOutput)
+        monkeypatch.setattr(QuestionView, "read_schema", QuestionOutput)
+        monkeypatch.setattr(QuestionView, "create_schema", QuestionCreate)
+        monkeypatch.setattr(QuestionView, "update_schema", QuestionUpdate)
+
+        class QuestionHookResource(ModelResource):
+            model = Question
             history = QuestionResource.history
 
             async def save_model(self, item, data, *, operation):

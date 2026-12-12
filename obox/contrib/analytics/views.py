@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
     from obox.views import ModelView
 
-ANALYTICS_APP = "obox.contrib.analytics"
+ANALYTICS_APP = "analytics"
 
 
 @dataclass(frozen=True, slots=True)

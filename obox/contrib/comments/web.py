@@ -15,9 +15,7 @@ from obox.contrib.comments.schemas import (
     EditComment,
     FeedPage,
     FeedQuery,
-    Following,
     NewComment,
-    Person,
     ThreadPage,
     ThreadQuery,
 )
@@ -28,9 +26,6 @@ from obox.contrib.comments.service import (
     post_comment,
     record_key,
     remove_comment,
-    set_following,
-    set_reaction,
-    suggestions,
 )
 from obox.contrib.files.fields import ACCESS
 from obox.contrib.files.web import PREVIEW, file_url, upload_urls
@@ -41,7 +36,7 @@ from obox.web.http import body
 from obox.web.render import Renderer
 
 FRAGMENT = "X-Obox-Comments-Fragment"
-TOKENS = re.compile(r"@\[([0-9]+)\]|https?://[^\s<>\"']+", re.IGNORECASE)
+TOKENS = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 ID_VALUE = TypeAdapter(ID)
 
 
@@ -74,18 +69,14 @@ def json_response(schema: BaseModel, status: int = 200) -> JSONResponse:
     return JSONResponse(schema.model_dump(mode="json", by_alias=True), status_code=status)
 
 
-def segments(text: str, people: dict[str, Person]) -> list[tuple[str, str]]:
+def segments(text: str) -> list[tuple[str, str]]:
     pieces: list[tuple[str, str]] = []
     start = 0
     for match in TOKENS.finditer(text):
         pieces.append(("text", text[start : match.start()]))
         token = match[0]
-        if match[1] is not None:
-            person = people.get(match[1])
-            pieces.append(("mention", f"@{person.username}") if person else ("text", token))
-        else:
-            url = token.rstrip(".,;:!?)]}")
-            pieces.extend([("link", url), ("text", token[len(url) :])])
+        url = token.rstrip(".,;:!?)]}")
+        pieces.extend([("link", url), ("text", token[len(url) :])])
         start = match.end()
     pieces.append(("text", text[start:]))
     return pieces
@@ -98,15 +89,14 @@ async def show_thread(
     record: str,
     query: ThreadQuery,
     page: ThreadPage,
-    reactors: dict[int, dict[str, list[str]]],
 ) -> Response:
     assert route.page is not None
     assert ctx.user is not None
     resource = route.page.resource
     routes = {
         (item.action, item.method): item
-        for item in renderer.registry.routes
-        if item.page is route.page and item.surface == "html" and comments_route(item)
+        for item in route.page.routes
+        if item.surface == "html" and comments_route(item)
     }
 
     def comment_url(action: str, method: str = "GET", **params: object) -> str:
@@ -115,8 +105,7 @@ async def show_thread(
     def attachment_url(file_id: str) -> str:
         return file_url(ctx, resource, "comments", "file_download", file_id=file_id)
 
-    allowed = renderer.registry.settings.comment_reactions
-    can_post = ctx.allows(f"{resource.key}.comment")
+    can_post = ctx.allows(resource.identity.permission("comment"))
     filters = {"q": query.q, "status": query.status}
     cursor = page.meta.next_before
     next_query = urlencode({**filters, "before": str(cursor)}) if cursor is not None else ""
@@ -136,8 +125,6 @@ async def show_thread(
         "thread_url": f"{thread_path}?{urlencode(filters)}",
         "next_url": f"{thread_path}?{next_query}" if next_query else "",
         "can_post": can_post,
-        "reactions": allowed,
-        "reactors": reactors,
         "preview_types": PREVIEW,
         "segments": segments,
         "upload": {
@@ -167,7 +154,6 @@ async def show_thread(
 async def run_comments(route: Route, ctx: Context, renderer: Renderer) -> Response:
     registry = renderer.registry
     files = registry.files_enabled
-    emoji = registry.settings.comment_reactions
     action = route.action
     if action == "comment_feed":
         resources = {
@@ -180,11 +166,11 @@ async def run_comments(route: Route, ctx: Context, renderer: Renderer) -> Respon
             and ctx.allows(item.permission)
         }
         query = validated(FeedQuery, dict(ctx.request.query_params))
-        return json_response(await feed_page(ctx, resources, query, files=files, emoji=emoji))
+        return json_response(await feed_page(ctx, resources, query, files=files))
 
     assert route.page is not None
     resource = route.page.resource
-    if not ctx.allows(f"{resource.key}.comments"):
+    if not ctx.allows(resource.identity.permission("comments")):
         raise forbidden()
     writing = route.method != "GET"
     if writing:
@@ -192,27 +178,11 @@ async def run_comments(route: Route, ctx: Context, renderer: Renderer) -> Respon
     record = await record_key(ctx, resource, ctx.request.path_params["item_id"], lock=writing)
     if action == "comments":
         page_query = validated(ThreadQuery, dict(ctx.request.query_params))
-        page, reactors = await thread_page(
-            ctx, resource, record, page_query, files=files, emoji=emoji
-        )
+        page = await thread_page(ctx, resource, record, page_query, files=files)
         if route.surface == "api":
             return json_response(page)
-        return await show_thread(route, ctx, renderer, record, page_query, page, reactors)
-    if action == "comment_mentions":
-        q = ctx.request.query_params.get("q", "")
-        if len(q) > 150 or "\0" in q:
-            return JSONResponse([])
-        people = await suggestions(ctx, resource, record, q)
-        return JSONResponse([person.model_dump() for person in people])
-
-    discussion = await discussion_for(
-        ctx, resource, record, create=action in {"comment_create", "comment_follow"}
-    )
-    if action == "comment_follow":
-        assert discussion is not None
-        following = validated(Following, await body(ctx.request))
-        await set_following(ctx, discussion, following.level)
-        return json_response(following)
+        return await show_thread(route, ctx, renderer, record, page_query, page)
+    discussion = await discussion_for(ctx, resource, record, create=action == "comment_create")
     if action == "comment_create":
         assert discussion is not None
         new = validated(NewComment, await body(ctx.request))
@@ -230,13 +200,7 @@ async def run_comments(route: Route, ctx: Context, renderer: Renderer) -> Respon
             return Response(status_code=204)
         if action == "comment_edit":
             edit = validated(EditComment, await body(ctx.request))
-            await edit_comment(ctx, resource, record, comment, edit.text)
-        elif action == "comment_reaction":
-            reaction = ctx.request.path_params["emoji"]
-            if reaction not in emoji:
-                raise RequestError(422, "INVALID_INPUT", "This reaction is not allowed", "emoji")
-            await set_reaction(ctx, comment, reaction, route.method == "PUT")
-            return Response(status_code=204)
+            await edit_comment(ctx, comment, edit.text)
         elif action == "comment_resolved":
             if comment.parent_id is not None:
                 raise not_found()
@@ -246,8 +210,8 @@ async def run_comments(route: Route, ctx: Context, renderer: Renderer) -> Respon
                 comment.resolved_at = None
             return Response(status_code=204)
 
-    output = await serialize(ctx, [(comment, record)], files=files, emoji=emoji)
-    return json_response(output.data[comment.id], 201 if action == "comment_create" else 200)
+    output = await serialize(ctx, [(comment, record)], files=files)
+    return json_response(output[comment.id], 201 if action == "comment_create" else 200)
 
 
 def comment_contract(route: Route) -> tuple[Any, dict[str, Any]]:
@@ -255,10 +219,8 @@ def comment_contract(route: Route) -> tuple[Any, dict[str, Any]]:
     response = {
         "comments": ThreadPage,
         "comment_feed": FeedPage,
-        "comment_mentions": list[Person],
         "comment_create": CommentData,
         "comment_edit": CommentData,
-        "comment_follow": Following,
     }.get(action)
     parameters: list[dict[str, Any]] = []
     if route.page is not None:
@@ -270,22 +232,18 @@ def comment_contract(route: Route) -> tuple[Any, dict[str, Any]]:
                 "schema": TypeAdapter(route.page.resource.pk.python_type).json_schema(),
             }
         )
-    for name, schema in [("comment_id", ID_VALUE.json_schema()), ("emoji", {"type": "string"})]:
-        if f"{{{name}}}" in route.path:
-            parameters.append({"name": name, "in": "path", "required": True, "schema": schema})
+    if "{comment_id}" in route.path:
+        parameters.append(
+            {"name": "comment_id", "in": "path", "required": True, "schema": ID_VALUE.json_schema()}
+        )
     query = {"comments": ThreadQuery, "comment_feed": FeedQuery}.get(action)
     if query:
         for name, field in query.model_json_schema()["properties"].items():
             parameters.append({"name": name, "in": "query", "schema": field})
-    elif action == "comment_mentions":
-        parameters.append(
-            {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 150}}
-        )
     extra: dict[str, Any] = {"parameters": parameters}
     model = {
         "comment_create": NewComment,
         "comment_edit": EditComment,
-        "comment_follow": Following,
     }.get(action)
     if model:
         extra["requestBody"] = {

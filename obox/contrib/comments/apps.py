@@ -8,28 +8,21 @@ from obox.contrib.comments.models import CommentsBase
 if TYPE_CHECKING:
     from obox.apps.registry import Registry
 
-INBOX = "/obox/notifications"
-INBOX_ROUTE = "obox-notifications"
 FEED = "/v0/obox/comments"
 COMMENT_ROUTES = [
     ("GET", "/comments", "comments"),
-    ("GET", "/comments/mentions", "comment_mentions"),
     ("POST", "/comments", "comment_create"),
     ("PATCH", "/comments/{comment_id}", "comment_edit"),
     ("DELETE", "/comments/{comment_id}", "comment_delete"),
-    ("PUT", "/comments/{comment_id}/reactions/{emoji}", "comment_reaction"),
-    ("DELETE", "/comments/{comment_id}/reactions/{emoji}", "comment_reaction"),
     ("PUT", "/comments/{comment_id}/resolved", "comment_resolved"),
     ("DELETE", "/comments/{comment_id}/resolved", "comment_resolved"),
-    ("PUT", "/following", "comment_follow"),
 ]
 
 
 class CommentsConfig(AppConfig):
-    name = "obox.contrib.comments"
+    name = "comments"
     bundled = True
-    depends_on = ["obox.contrib.auth"]
-    features = ["comments"]
+    depends_on = ["auth"]
     model_actions = ["comments"]
     migration_metadata = CommentsBase.metadata
     scripts = ["comments.js"]
@@ -58,56 +51,18 @@ class CommentsConfig(AppConfig):
 
         routes: list[Route] = []
         for method, suffix, route_action in COMMENT_ROUTES:
-            permission = "comments" if route_action in {"comments", "comment_follow"} else "comment"
+            permission = "comments" if route_action == "comments" else "comment"
             routes.append(
                 Route(
                     method,
                     f"{base}/{{item_id}}{suffix}",
                     surface,
                     route_action,
-                    f"{resource.key}.{permission}",
+                    resource.identity.permission(permission),
                     page=page,
                 )
             )
         return routes
 
-    def routes(self, settings: Settings) -> list[Route]:
-        return [
-            Route("GET", FEED, "api", "comment_feed", "", authenticated_only=True),
-            Route(
-                "GET",
-                INBOX,
-                "html",
-                "notification_list",
-                "",
-                authenticated_only=True,
-                name=INBOX_ROUTE,
-            ),
-            Route(
-                "GET",
-                f"{INBOX}/count",
-                "html",
-                "notification_count",
-                "",
-                authenticated_only=True,
-                name="obox-notification-count",
-            ),
-            Route(
-                "POST",
-                f"{INBOX}/read-all",
-                "html",
-                "notification_read_all",
-                "",
-                authenticated_only=True,
-                name="obox-notifications-read-all",
-            ),
-            Route(
-                "POST",
-                f"{INBOX}/{{notification_id}}/read",
-                "html",
-                "notification_read",
-                "",
-                authenticated_only=True,
-                name="obox-notification-read",
-            ),
-        ]
+    def extra_routes(self, settings: Settings) -> list[Route]:
+        return [Route("GET", FEED, "api", "comment_feed", "", authenticated_only=True)]

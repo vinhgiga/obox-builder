@@ -3,14 +3,14 @@ from typing import Literal
 
 import httpx
 import pytest
-from obox import Autocomplete, FormView, Obox, Schema, Select
+from obox import Autocomplete, Obox, Schema, Select, UpdateView
 from obox.apps.registry import Registry
 from obox.schema import TextChoices
 from sqlalchemy import select
 
 from tests.conftest import serve
 from tests.fixture_app.models import Kit
-from tests.fixture_app.views import KitCreateForm, KitResource, KitView
+from tests.fixture_app.views import KitCreateForm, KitView
 from tests.test_foundation import PASSWORD, login
 
 FORM_URL = "/fixture-app/send-email"
@@ -86,9 +86,9 @@ async def test_model_form_widgets(framework, framework_app):
         assert '<option value="Safety"></option>' in form.text
         assert 'value="Hidden"' not in form.text
         assert 'value="None"' not in form.text
-        datalist = form.text.split('<datalist id="datalist-category">')[1].split(
-            "</datalist>", 1
-        )[0]
+        datalist = form.text.split('<datalist id="datalist-category">')[1].split("</datalist>", 1)[
+            0
+        ]
         assert datalist.count('<option value="') == 200
         assert '<option value="OK" >Good</option>' in form.text
 
@@ -130,9 +130,7 @@ async def test_model_form_widgets(framework, framework_app):
         assert '<option value="OK" selected>Good</option>' in update.text
 
 
-@pytest.mark.parametrize(
-    ("owner", "attribute"), [(KitCreateForm, "widgets"), (KitView, "form_widgets")]
-)
+@pytest.mark.parametrize(("owner", "attribute"), [(KitCreateForm, "widgets"), (KitView, "widgets")])
 def test_form_widgets_must_reference_declared_fields(framework, monkeypatch, owner, attribute):
     monkeypatch.setattr(owner, attribute, {"missing": Autocomplete()})
     with pytest.raises(ValueError, match="invalid form widget fields"):
@@ -153,16 +151,17 @@ async def test_text_choices_and_shared_form_widgets(framework, monkeypatch):
         location: Literal["North", "South"]
         category: str | None = None
 
-    class UpdateKit(FormView[Kit]):
-        action = "update"
+    class UpdateKit(UpdateView):
         widgets = {"category": Autocomplete(lambda ctx: ["Update category"])}
 
-    monkeypatch.setattr(KitResource, "schema", KitInput)
-    monkeypatch.setattr(KitView, "views", ["list", "read", "create", UpdateKit])
+    monkeypatch.setattr(KitView, "read_schema", KitInput)
+    monkeypatch.setattr(KitView, "create_schema", KitInput)
+    monkeypatch.setattr(KitView, "update_schema", KitInput)
+    monkeypatch.setattr(KitView, "views", ["grid", "detail", "create", UpdateKit])
     monkeypatch.setattr(KitView, "apis", ["read"])
     monkeypatch.setattr(
         KitView,
-        "form_widgets",
+        "widgets",
         {
             "category": Select({"shared": "Shared category"}),
             "code": Autocomplete(lambda ctx: ["Shared code"]),

@@ -2,30 +2,12 @@ from typing import Any
 
 from starlette.responses import JSONResponse, Response
 
-from obox.apps.registry import Registry
 from obox.apps.routes import Route
 from obox.contrib.history.service import read_history
 from obox.core.i18n import gettext_noop
 from obox.web.context import Context
 from obox.web.grid import field_label
 from obox.web.render import Renderer
-
-
-def records_history(registry: Registry, route: Route) -> bool:
-    if (
-        not registry.history_enabled
-        or route.page is None
-        or route.method == "GET"
-        or route.custom
-        or route.action not in {"create", "update", "delete"}
-    ):
-        return False
-    resource = route.page.resource
-    return bool(resource.history) or any(
-        registry.relation(relation.mapper.class_).resource.history
-        for name in resource.inlines(route.action)
-        if (relation := resource.relations[name].relation) is not None
-    )
 
 
 async def history_route(route: Route, ctx: Context, renderer: Renderer) -> Response:

@@ -20,12 +20,11 @@ FILE_ROUTES = {
 
 
 class FilesConfig(AppConfig):
-    name = "obox.contrib.files"
+    name = "files"
     bundled = True
-    depends_on = ["obox.contrib.auth"]
-    features = ["files"]
+    depends_on = ["auth"]
     migration_metadata = FilesBase.metadata
     scripts = ["files.js"]
 
-    def routes(self, settings: Settings) -> list[Route]:
+    def extra_routes(self, settings: Settings) -> list[Route]:
         return [route for routes in FILE_ROUTES.values() for route in routes.values()]

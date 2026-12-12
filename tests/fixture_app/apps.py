@@ -1,8 +1,8 @@
 from obox import AppConfig
 
-from .views import SendEmailForm
+from .views import ArticleView, AuthorView, KitView, NoticeView, SendEmailForm, TagView
 
 
 class FixtureConfig(AppConfig):
-    name = "tests.fixture_app"
-    forms = [("send_email", SendEmailForm)]
+    name = "fixture_app"
+    routes = [AuthorView, ArticleView, TagView, NoticeView, KitView, SendEmailForm]

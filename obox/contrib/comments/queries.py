@@ -2,18 +2,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from datetime import datetime
 from itertools import batched
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from obox.contrib.auth.models import User
-from obox.contrib.comments.models import Comment, Discussion, Follow, Mention, Reaction
+from obox.contrib.comments.models import Comment, Discussion
 from obox.contrib.comments.schemas import (
     PAGE_SIZE,
     Attachment,
@@ -22,12 +21,8 @@ from obox.contrib.comments.schemas import (
     FeedComment,
     FeedPage,
     FeedQuery,
-    Followers,
     PageMeta,
-    Person,
-    ReactionCount,
     Status,
-    ThreadMeta,
     ThreadPage,
     ThreadQuery,
 )
@@ -40,26 +35,18 @@ if TYPE_CHECKING:
     from obox.resource.meta import Resource
 
 
-@dataclass(slots=True)
-class Comments:
-    data: dict[int, CommentData]
-    reactors: dict[int, dict[str, list[str]]]
-
-
 async def serialize(
-    ctx: ResourceContext, rows: Sequence[tuple[Comment, str]], *, files: bool, emoji: Sequence[str]
-) -> Comments:
+    ctx: ResourceContext, rows: Sequence[tuple[Comment, str]], *, files: bool
+) -> dict[int, CommentData]:
     assert ctx.user is not None
     if not rows:
-        return Comments({}, {})
+        return {}
     if len(rows) > 100:
-        result = Comments({}, {})
+        result: dict[int, CommentData] = {}
         for batch in batched(rows, 100):
-            page = await serialize(ctx, batch, files=files, emoji=emoji)
-            result.data.update(page.data)
-            result.reactors.update(page.reactors)
+            page = await serialize(ctx, batch, files=files)
+            result.update(page)
         return result
-    keys = [comment.id for comment, _ in rows]
     resolved = {comment.id: comment.resolved_at for comment, _ in rows if comment.parent_id is None}
     parents = {comment.parent_id for comment, _ in rows if comment.parent_id is not None}
     if missing := parents - resolved.keys():
@@ -72,45 +59,7 @@ async def serialize(
             .tuples()
             .all()
         )
-    mentions: dict[int, list[int]] = defaultdict(list)
     users = {comment.author_id for comment, _ in rows}
-    for comment_id, user_id in await ctx.session.execute(
-        select(Mention.comment_id, Mention.user_id)
-        .where(Mention.comment_id.in_(keys))
-        .order_by(Mention.user_id)
-    ):
-        mentions[comment_id].append(user_id)
-        users.add(user_id)
-
-    reactions: dict[int, list[ReactionCount]] = defaultdict(list)
-    reactor_ids: dict[int, dict[str, list[int]]] = defaultdict(dict)
-    if emoji:
-        group = (Reaction.comment_id, Reaction.emoji)
-        rank = (
-            select(
-                Reaction.comment_id,
-                Reaction.emoji,
-                Reaction.user_id,
-                func.row_number().over(partition_by=group, order_by=Reaction.user_id).label("rank"),
-                func.count().over(partition_by=group).label("total"),
-                func.max(case((Reaction.user_id == ctx.user.id, 1), else_=0))
-                .over(partition_by=group)
-                .label("reacted"),
-            )
-            .where(Reaction.comment_id.in_(keys), Reaction.emoji.in_(emoji))
-            .subquery()
-        )
-        for comment_id, symbol, user_id, number, total, reacted in await ctx.session.execute(
-            select(rank).where(rank.c.rank <= 10).order_by(rank.c.emoji, rank.c.rank)
-        ):
-            if number == 1:
-                reactions[comment_id].append(
-                    ReactionCount(emoji=symbol, count=total, reacted=bool(reacted))
-                )
-                reactor_ids[comment_id][symbol] = []
-            reactor_ids[comment_id][symbol].append(user_id)
-            users.add(user_id)
-
     names = dict(
         (await ctx.session.execute(select(User.id, User.username).where(User.id.in_(users))))
         .tuples()
@@ -138,11 +87,6 @@ async def serialize(
                 id=str(comment.author_id), label=names.get(comment.author_id, "Deleted user")
             ),
             text=comment.text,
-            mentioned={
-                str(user_id): Person(id=str(user_id), username=names[user_id])
-                for user_id in mentions[comment.id]
-                if user_id in names
-            },
             attachments=[
                 Attachment(
                     id=file.id,
@@ -153,20 +97,12 @@ async def serialize(
                 for key in comment.attachments
                 if (file := attachments.get(key)) is not None and file.owner_id == str(comment.id)
             ],
-            reactions=reactions[comment.id],
             created_at=utc(comment.created_at),
             edited_at=utc(comment.edited_at) if comment.edited_at else None,
             resolved_at=utc(resolved_at) if resolved_at else None,
             deleted=comment.deleted,
         )
-    reactors = {
-        comment_id: {
-            symbol: [names.get(user_id, "Deleted user") for user_id in ids]
-            for symbol, ids in entries.items()
-        }
-        for comment_id, entries in reactor_ids.items()
-    }
-    return Comments(data, reactors)
+    return data
 
 
 def status_filter(
@@ -182,13 +118,12 @@ async def thread_page(
     query: ThreadQuery,
     *,
     files: bool,
-    emoji: Sequence[str],
-) -> tuple[ThreadPage, dict[int, dict[str, list[str]]]]:
+) -> ThreadPage:
     assert ctx.user is not None
     discussion = await discussion_for(ctx, resource, record_id)
-    meta = ThreadMeta(next_before=None)
+    meta = PageMeta(next_before=None)
     if discussion is None:
-        return ThreadPage(data=[], meta=meta), {}
+        return ThreadPage(data=[], meta=meta)
     roots = select(Comment).where(
         Comment.discussion_id == discussion.id, Comment.parent_id.is_(None)
     )
@@ -242,29 +177,13 @@ async def thread_page(
         else []
     )
     output = await serialize(
-        ctx, [(item, record_id) for item in [*selected, *replies]], files=files, emoji=emoji
+        ctx, [(item, record_id) for item in [*selected, *replies]], files=files
     )
     for reply in replies:
         assert reply.parent_id is not None
-        output.data[reply.parent_id].replies.append(output.data[reply.id])
+        output[reply.parent_id].replies.append(output[reply.id])
 
-    following = await ctx.session.get(Follow, (discussion.id, ctx.user.id))
-    followers = (
-        select(User)
-        .join(Follow, Follow.user_id == User.id)
-        .where(
-            Follow.discussion_id == discussion.id,
-            Follow.level != "none",
-            User.active,
-        )
-    )
-    count = await ctx.session.scalar(select(func.count()).select_from(followers.subquery())) or 0
-    people = await ctx.session.scalars(followers.order_by(User.id).limit(10))
-    meta.following = following.level if following else None
-    meta.followers = Followers(
-        count=count, users=[Person(id=str(user.id), username=user.username) for user in people]
-    )
-    return ThreadPage(data=[output.data[item.id] for item in selected], meta=meta), output.reactors
+    return ThreadPage(data=[output[item.id] for item in selected], meta=meta)
 
 
 async def feed_page(
@@ -273,7 +192,6 @@ async def feed_page(
     query: FeedQuery,
     *,
     files: bool,
-    emoji: Sequence[str],
 ) -> FeedPage:
     assert ctx.user is not None
     meta = PageMeta(next_before=None)
@@ -296,15 +214,6 @@ async def feed_page(
         if query.author > 2**31 - 1:
             return FeedPage(data=[], meta=meta)
         statement = statement.where(Comment.author_id == query.author)
-    if query.mentions == "me":
-        statement = statement.where(
-            select(Mention.comment_id)
-            .where(
-                Mention.comment_id == Comment.id,
-                Mention.user_id == ctx.user.id,
-            )
-            .exists()
-        )
     if query.since is not None:
         statement = statement.where(Comment.created_at >= utc(query.since))
     if query.q:
@@ -345,11 +254,10 @@ async def feed_page(
         ctx,
         [(comment, discussion.record_id) for comment, discussion in visible],
         files=files,
-        emoji=emoji,
     )
     return FeedPage(
         data=[
-            FeedComment(resource=discussion.resource, **output.data[comment.id].model_dump())
+            FeedComment(resource=discussion.resource, **output[comment.id].model_dump())
             for comment, discussion in visible
         ],
         meta=meta,

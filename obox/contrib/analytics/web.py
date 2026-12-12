@@ -163,14 +163,18 @@ async def dashboard_route(
             def group_label(value: Any) -> object:
                 return ctx.locale.gettext("(Empty)") if value is None else ctx.locale.format(value)
 
+            def drill_url(group: dict[str, Any]) -> str:
+                if grid is None:
+                    return ""
+                where = (
+                    {"AND": [slot.where, group]} if slot.where and group else slot.where or group
+                )
+                return ctx.url_for(grid) + "?" + urlencode({"where": dump(where)})
+
             def cell(x: Any, y: Any) -> Cell:
-                value = cells.get((x, y), missing)
-                href = ""
-                if grid is not None and (x, y) in cells:
-                    group = dict(zip(slot.by, (x, y)[: len(slot.by)], strict=True))
-                    where = {"AND": [slot.where, group]} if slot.where else group
-                    href = ctx.url_for(grid) + "?" + urlencode({"where": dump(where)})
-                return Cell(format_value(value), href)
+                group = dict(zip(slot.by, (x, y)[: len(slot.by)], strict=True))
+                href = drill_url(group) if (x, y) in cells else ""
+                return Cell(format_value(cells.get((x, y), missing)), href)
 
             if isinstance(panel, Bar) and panel.order == "-y":
                 sums = {x: total([cells.get((x, y)) for y in ys]) for x in xs}
@@ -192,16 +196,6 @@ async def dashboard_route(
                 ],
             )
             if isinstance(panel, (Bar, Donut)) and grid is not None:
-                def drill_url(group: dict[str, Any]) -> str:
-                    where = (
-                        {"AND": [slot.where, group]}
-                        if slot.where and group
-                        else slot.where or group
-                    )
-                    return ctx.url_for(grid) + "?" + urlencode(
-                        {"where": dump(where), "dashboard_modal": "1"}
-                    )
-
                 args["tabs"] = [
                     *(
                         {"label": caption, "url": drill_url({first_alias: x})}

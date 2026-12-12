@@ -11,7 +11,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import FileResponse, JSONResponse, Response
 
 from obox.apps.registry import Registry
-from obox.apps.routes import Route
+from obox.apps.routes import ModelPage, Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.comments.models import Comment, Discussion
 from obox.contrib.comments.service import FILE_FIELD, UPLOAD_RULE, record_key
@@ -57,7 +57,7 @@ def file_url(
     creating: bool = False,
     file_id: str | None = None,
 ) -> str:
-    app, page = resource.key.split(".", 1)
+    app, page = resource.identity.service, resource.identity.name
     return ctx.url_for(
         FILE_ROUTES[creating][action],
         app=url_slug(app),
@@ -133,7 +133,7 @@ async def display_files(
         if attached or own_upload:
             indexed[file.id] = {
                 **metadata(file),
-                "download": not attached or ctx.allows(f"{resource.key}.read"),
+                "download": not attached or ctx.allows(resource.identity.permission("read")),
             }
             if not editing:
                 indexed[file.id]["url"] = file_url(
@@ -208,24 +208,19 @@ def write_chunk(path: Path, chunk: bytearray, offset: int, *, final_type: str) -
 
 async def authorize(
     ctx: Context,
-    registry: Registry,
-    resource: Resource,
+    page: ModelPage,
     name: str,
     action: str,
     record_id: str | None,
     *,
     attached: UUID | None = None,
 ) -> str | None:
-    permission = f"{resource.key}.{action}"
-    if not ctx.allows(permission) or not any(
-        route.permission == permission
-        and route.action == action
-        and route.page is not None
-        and route.page.resource is resource
-        for route in registry.routes
-    ):
+    resource = page.resource
+    permission = resource.identity.permission(action)
+    routes = [r for r in page.routes if r.permission == permission and r.action == action]
+    if not routes or not ctx.allows(permission):
         raise forbidden()
-    if action != "read" and name not in resource.schemas[action].model_fields:
+    if not any(name in (r.bound or resource).schemas[action].model_fields for r in routes):
         raise not_found()
     if record_id is None:
         return None
@@ -314,8 +309,7 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
         and registry.comments_enabled
         and resource.config.comments
         and any(
-            candidate.page is page and candidate.action == "comments" and not candidate.custom
-            for candidate in registry.routes
+            candidate.action == "comments" and not candidate.custom for candidate in page.routes
         )
     )
     if comments:
@@ -324,8 +318,6 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
     else:
         if creating:
             name = field
-            if name not in resource.schemas["create"].model_fields:
-                raise not_found()
         else:
             name = next(
                 (name for name in resource.attachments if resource.aliases.get(name) == field), ""
@@ -341,10 +333,10 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
             raise RequestError(
                 422, "INVALID_INPUT", "A comment upload needs a record ID", "recordId"
             )
-        if not ctx.allows(f"{resource.key}.comments"):
+        if not ctx.allows(resource.identity.permission("comments")):
             raise forbidden()
         if file is None or file.owner_id is None:
-            if not ctx.allows(f"{resource.key}.comment"):
+            if not ctx.allows(resource.identity.permission("comment")):
                 raise forbidden()
         else:
             if route.method != "GET":
@@ -372,8 +364,7 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
             if comments
             else await authorize(
                 ctx,
-                registry,
-                resource,
+                page,
                 name,
                 "create" if raw.record_id is None else "update",
                 raw.record_id,
@@ -420,8 +411,7 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
             raise not_found()
         await authorize(
             ctx,
-            registry,
-            resource,
+            page,
             name,
             "create" if file.target_id is None else "update",
             file.target_id,
@@ -429,8 +419,7 @@ async def file_route(route: Route, ctx: Context, registry: Registry) -> Response
     else:
         await authorize(
             ctx,
-            registry,
-            resource,
+            page,
             name,
             "update" if route.action == "file_rename" else "read",
             file.owner_id,

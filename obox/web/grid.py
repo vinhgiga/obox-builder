@@ -79,12 +79,12 @@ class Group:
     row_offset: int = 0
 
 
-def action_routes(renderer: Renderer, route: Route, ctx: Context) -> dict[str, Route]:
+def action_routes(route: Route, ctx: Context) -> dict[str, Route]:
     routes: dict[str, Route] = {}
-    for candidate in renderer.registry.routes:
+    assert route.page is not None
+    for candidate in route.page.routes:
         if (
-            candidate.page is route.page
-            and candidate.method == "GET"
+            candidate.method == "GET"
             and candidate.surface == "html"
             and (candidate.public or ctx.allows(candidate.permission))
             and (not candidate.grid or candidate.action not in routes)
@@ -110,8 +110,13 @@ def action_links(
     return links
 
 
-def field_label(resource: Resource, name: str) -> str:
-    return resource.config.labels.get(name, name.replace("_", " ").title())
+def field_label(resource: Resource, name: str, operation: str = "read") -> str:
+    field = resource.schemas[operation].model_fields.get(name)
+    return (
+        resource.labels.get(name)
+        or (field.title if field else None)
+        or name.replace("_", " ").title()
+    )
 
 
 def field_kind(resource: Resource, name: str) -> Any:
@@ -240,7 +245,7 @@ async def grid_route(
 ) -> HTMLResponse:
     page = route.page
     assert page is not None
-    resource = page.resource
+    resource = records.resource
     grid = page.grids[route.grid]
     drill = ctx.request.query_params.get("where")
     drill_where: Json | None = None
@@ -255,12 +260,9 @@ async def grid_route(
             drill_where = parse_query({"where": json.loads(drill)}).where
         except (ValueError, RecursionError) as error:
             raise invalid("Invalid drill-down filter", "where") from error
-    base_where = grid.where or drill_where
-    if grid.where and drill_where:
-        base_where = {"AND": [grid.where, drill_where]}
-
-    declared = page.slots[route.grid]
-    selected = [field_name(name) for name in grid.fields] or list(resource.aliases)
+    declared = page.slots
+    initial_fields = list(map(field_name, grid.fields))
+    selected = list(dict.fromkeys([*initial_fields, *resource.aliases, *declared]))
     pinned = set(map(field_name, grid.pin_left))
     cols: list[Json] = []
     for name in selected:
@@ -275,8 +277,9 @@ async def grid_route(
         cols.append(
             {
                 "name": resource.public_name(name),
+                "hidden": bool(initial_fields) and name not in initial_fields,
                 "label": (
-                    declared[name].label
+                    resource.labels.get(name) or declared[name].label
                     if name in declared and declared[name].label
                     else field_label(resource, name)
                 ),
@@ -304,6 +307,8 @@ async def grid_route(
         if grid.group and drill_where is None:
             dimensions = [resource.public_name(field_name(name)) for name in grid.group]
             raw = {"by": dimensions, "orderBy": [{name: "asc"} for name in dimensions]}
+        if route.where and drill_where is None:
+            raw["where"] = route.where
     elif "application/json" in ctx.request.headers.get("content-type", ""):
         raw = await body(ctx.request, query=True)
     else:
@@ -359,27 +364,14 @@ async def grid_route(
         rels = {resource.public_name(name): True for name in selected if name in resource.relations}
         raw = {**raw, **({"include": {**rels, **(query.include or {})}} if rels else {})}
     query = parse_query(raw)
+    if drill_where is not None:
+        query.where = {"AND": [drill_where, query.where]} if query.where else drill_where
     if query.by is not None and group_path:
         raise invalid("Group paths require a record query", "group_path")
-    result, items, more = await records.query(
-        query, grid=True, group_path=group_path, base_where=base_where
-    )
+    result, items, more = await records.query(query, grid=True, group_path=group_path)
     rows = result["data"]
-    query_route = (
-        route
-        if route.method == "POST"
-        else next(
-            item
-            for item in renderer.registry.routes
-            if item.page is page
-            and item.surface == "html"
-            and item.method == "POST"
-            and item.action == "list"
-            and item.grid == route.grid
-        )
-    )
-    query_path = ctx.url_for(query_route)
-    if drill is not None and ctx.request.query_params.get("dashboard_modal") != "1":
+    query_path = ctx.url_for(route.submit)
+    if drill is not None:
         query_path += "?" + urlencode({"where": drill})
     previous_query = (
         dump({**raw, "skip": max(0, query.skip - query.take), "take": query.take})
@@ -394,16 +386,14 @@ async def grid_route(
                 {key if isinstance(key, str) else key["field"]: "asc"} for key in query.by
             ]
         next_query = dump(next_state)
-    available_actions = action_routes(renderer, route, ctx)
+    available_actions = action_routes(route, ctx)
     if query.by is None:
-        grid_obj = grid()
+        grid_obj = page.view(ctx)
         for row, item in zip(rows, items, strict=True):
             for name in selected:
                 spec = declared.get(name)
-                if spec and not spec.sql and spec.function:
-                    row[resource.public_name(name)] = await invoke(
-                        spec.function, grid_obj, item, ctx
-                    )
+                if spec and spec.function:
+                    row[resource.public_name(name)] = await invoke(spec.function, grid_obj, item)
             row["_id"] = getattr(item, resource.pk.name)
     totals: Json = {}
     record_count = 0
@@ -414,10 +404,11 @@ async def grid_route(
                 "by": [],
                 **summary,
                 "_count": {**summary.get("_count", {}), "_all": True},
-                **{key: raw[key] for key in ("where", "search") if key in raw},
+                "where": query.where,
+                "search": query.search,
             }
         )
-        total_result, _, _ = await records.query(total_state, grid=True, base_where=base_where)
+        total_result, _, _ = await records.query(total_state, grid=True)
         if total_result["data"]:
             totals = total_result["data"][0]
             record_count = totals["_count"].pop("_all")
@@ -474,7 +465,7 @@ async def grid_route(
         return renderer.html(await renderer.fragment(template, ctx=ctx, **args), ctx.locale)
     return await renderer.page(
         ctx,
-        grid.template,
+        grid.template_name,
         ctx.locale.gettext(grid.title or (route.grid or page.name).replace("_", " ").title()),
         route=route,
         **args,
@@ -482,7 +473,7 @@ async def grid_route(
         search=field_options(records.fields, resource, "search"),
         sorts=field_options(records.fields, resource, "sort"),
         groups=groups,
-        initial=dump({**raw, **({"where": drill_where} if drill_where is not None else {})}),
+        initial=dump(raw),
         clear_drill=ctx.url_for(route) if drill_where is not None else "",
         messages={message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
         group_labels=[

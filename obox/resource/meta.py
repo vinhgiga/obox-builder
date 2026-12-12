@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import copy
 from dataclasses import dataclass
 from sys import modules
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from sqlalchemy import Column, Table, inspect
 from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, RelationshipProperty
 
 from obox.core.callbacks import invoke
+from obox.core.names import ResourceName
 from obox.db import Base
 from obox.db.attachments import AttachmentList
 from obox.db.types import field_name
@@ -49,10 +51,19 @@ def nested_schema(annotation: Any) -> type[Schema] | None:
 
 
 class Resource:
-    def __init__(self, model: type[Base], config: type[ModelResource[Any]], key: str) -> None:
+    def __init__(
+        self,
+        model: type[Base],
+        config: type[ModelResource[Any]],
+        identity: ResourceName,
+        explicit: dict[str, type[Schema] | None],
+        labels: dict[str, str],
+    ) -> None:
         self.model = model
         self.config = config
-        self.key = key
+        self.identity = identity
+        self.key = key = identity.key
+        self.labels = labels
         self.computed: dict[str, Any] = {}
         mapper = cast(Mapper[Any], inspect(model))
         self.hidden = frozenset(map(field_name, config.hidden))
@@ -117,11 +128,7 @@ class Resource:
         if len(mapper.primary_key) != 1:
             raise ValueError(f"{key}: exactly one primary key is required")
         self.pk = self.columns[mapper.get_property_by_column(mapper.primary_key[0]).key]
-        self.explicit = {
-            "read": config.read_schema or config.schema,
-            "create": config.create_schema or config.schema,
-            "update": config.update_schema or config.schema,
-        }
+        self.explicit = explicit
         for explicit_schema in self.explicit.values():
             if explicit_schema:
                 self.relation_names.update(
@@ -130,6 +137,36 @@ class Resource:
         self.schemas = {
             op: self.build_schema(op, model_schema) for op, model_schema in self.explicit.items()
         }
+        read = self.schemas["read"]
+        self.set_aliases()
+        history = list(map(field_name, config.history))
+        readable_columns = {
+            name
+            for name, field in read.model_fields.items()
+            if name in self.columns and not field.exclude and field.exclude_if is None
+        }
+        if len(set(history)) != len(history) or set(history) - readable_columns:
+            raise ValueError(f"{key}: history requires distinct readable columns {history!r}")
+        self.history = history
+        scalar = {
+            name
+            for name, spec in self.columns.items()
+            if (get_origin(spec.python_type) or spec.python_type) not in {dict, list, bytes}
+        }
+        self.defaults = {
+            "filter": set(self.columns),
+            "sort": scalar,
+            "search": {name for name, spec in self.columns.items() if spec.python_type is str},
+            "group": scalar,
+        }
+        self.allowed: dict[str, set[str]] = {
+            op: default & self.aliases.keys()
+            if (names := getattr(config, op)) is None
+            else set(map(field_name, names))
+            for op, default in self.defaults.items()
+        }
+
+    def set_aliases(self) -> None:
         read = self.schemas["read"]
         self.aliases = {
             name: spec.serialization_alias or spec.alias or name
@@ -140,35 +177,27 @@ class Resource:
             {name: info.alias or name for name, info in read.model_computed_fields.items()}
         )
         if len(set(self.aliases.values())) != len(self.aliases):
-            raise ValueError(f"{key}: duplicate schema output aliases")
-        history = list(map(field_name, config.history))
-        readable_columns = {
-            name
-            for name, field in read.model_fields.items()
-            if name in self.columns and not field.exclude and field.exclude_if is None
-        }
-        if len(set(history)) != len(history) or set(history) - readable_columns:
-            raise ValueError(f"{key}: history requires distinct readable columns {history!r}")
-        self.history = history
-        self.allowed: dict[str, set[str]] = {}
-        scalar = {
-            name
-            for name, spec in self.columns.items()
-            if (get_origin(spec.python_type) or spec.python_type) not in {dict, list, bytes}
-        }
-        defaults = {
-            "filter": self.columns.keys(),
-            "sort": scalar,
-            "search": [name for name, spec in self.columns.items() if spec.python_type is str],
-            "group": scalar,
-        }
-        for op, default in defaults.items():
-            configured = getattr(config, op)
-            self.allowed[op] = (
-                set(map(field_name, configured))
-                if configured is not None
-                else set(default) & self.aliases.keys()
-            )
+            raise ValueError(f"{self.key}: duplicate schema output aliases")
+
+    def for_view(
+        self, operation: str, schema: type[Schema] | None, labels: dict[str, str]
+    ) -> Resource:
+        bound = copy(self)
+        bound.relation_names = self.relation_names.copy()
+        bound.labels = self.labels | labels
+        if schema:
+            bound.explicit = {**self.explicit, operation: schema}
+            bound.schemas = {**self.schemas, operation: self.build_schema(operation, schema)}
+            bound.relation_names.update(schema.model_fields.keys() & self.relations.keys())
+            if operation == "read":
+                bound.set_aliases()
+                visible = bound.aliases.keys() | bound.computed.keys() | bound.relation_names
+                bound.allowed = {}
+                for op, keys in self.allowed.items():
+                    if getattr(self.config, op) is None:
+                        keys = keys | self.defaults[op]
+                    bound.allowed[op] = {key for key in keys if key.split(".")[0] in visible}
+        return bound
 
     def inline_schema(self, name: str, schema: type[Schema]) -> type[Schema] | None:
         relation = self.relations[name].relation

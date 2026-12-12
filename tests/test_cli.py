@@ -56,7 +56,7 @@ def test_scaffold_copy_and_migrations(tmp_path: Path):
     assert "CREATE TABLE polls_question" in cli(root, "migrate", "--sql")
     assert "CREATE TABLE notes_note" in cli(root, "migrate", "--sql")
     assert "obox_history" not in cli(root, "migrate", "auth", "--sql")
-    assert "CREATE TABLE IF NOT EXISTS obox_history" in cli(root, "migrate", "history", "--sql")
+    assert "CREATE TABLE obox_history (" in cli(root, "migrate", "history", "--sql")
     cli(root, "migrate")
     assert "Obox checks passed" in cli(root, "check")
     assert "pending: none" in cli(root, "showmigrations", "polls")

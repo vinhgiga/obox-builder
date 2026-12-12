@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass
 
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -10,3 +11,16 @@ def snake_case(name: str) -> str:
 
 def url_slug(name: str) -> str:
     return name.replace("_", "-")
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceName:
+    service: str
+    name: str
+
+    @property
+    def key(self) -> str:
+        return f"{self.service}.{self.name}"
+
+    def permission(self, action: str) -> str:
+        return f"{self.key}.{action}"

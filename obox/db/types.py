@@ -12,7 +12,7 @@ def field_name(value: FieldName) -> str:
     return value if isinstance(value, str) else value.key
 
 
-def model_argument(cls: type, generic: type) -> type[Base]:
+def model_argument(cls: type, generic: type) -> type[Base] | None:
     for parent in cls.__mro__:
         for base in get_original_bases(parent):
             args = get_args(base)
@@ -20,4 +20,4 @@ def model_argument(cls: type, generic: type) -> type[Base]:
                 model = args[0]
                 if isinstance(model, type) and issubclass(model, Base):
                     return model
-    raise TypeError(f"{cls.__name__} must specify its model as a type argument")
+    return None

@@ -4,7 +4,8 @@ from obox.contrib.analytics import Bar, Count, Dashboard, Donut, Months, Number,
 from .models import Order, ReturnRequest
 
 
-class OrderResource(ModelResource[Order]):
+class OrderResource(ModelResource):
+    model = Order
     group = ["distributor", "sales_region", "revenue", "scheduled_on"]
     filter = ["distributor", "sales_region", "paid"]
 
@@ -12,17 +13,18 @@ class OrderResource(ModelResource[Order]):
         return Order.visible.is_(True)
 
 
-class OrderGrid(GridView[Order]):
+class OrderGrid(GridView):
     fields = ["reference", "distributor", "sales_region", "revenue"]
     group = ["sales_region"]
 
 
-class OrderView(ModelView[Order]):
+class OrderView(ModelView):
     resource = OrderResource
     views = [OrderGrid]
 
 
-class ReturnRequestResource(ModelResource[ReturnRequest]):
+class ReturnRequestResource(ModelResource):
+    model = ReturnRequest
     group = ["reason"]
     filter = ["reason"]
 
@@ -30,9 +32,9 @@ class ReturnRequestResource(ModelResource[ReturnRequest]):
         return ReturnRequest.archived.is_(False)
 
 
-class ReturnRequestView(ModelView[ReturnRequest]):
+class ReturnRequestView(ModelView):
     resource = ReturnRequestResource
-    views = ["list"]
+    views = ["grid"]
 
 
 class RevenueDashboard(Dashboard):

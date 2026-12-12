@@ -39,10 +39,10 @@ def jobs_operation(
     async def run() -> None:
         registry = registry_for(ctx)
         if not any(app.name == JOBS_APP for app in registry.apps):
-            raise ValueError(f"Install {JOBS_APP} in Settings.apps before using jobs")
+            raise ValueError("Install obox.contrib.jobs in Settings.apps before using jobs")
         if load_tasks:
             for app in registry.apps:
-                optional_module(f"{app.name}.tasks")
+                optional_module(f"{app.package}.tasks")
             for module in ctx.obj:
                 import_module(module)
         engine = make_engine(registry.settings.database_url)

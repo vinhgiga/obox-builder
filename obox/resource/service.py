@@ -179,31 +179,18 @@ class Records:
                 for key in rules.get("select", {}):
                     if key not in target.aliases.values():
                         raise disallowed(key, f"include.{name}.select.{key}")
-            mapped: dict[Any, list[Json]] = {}
-            index = 0
-            for parent, children in grouped.items():
-                mapped[parent] = nested[index : index + len(children)]
-                index += len(children)
-
-            multiple = bool(relation.uselist)
-
-            def shaped(
-                source: dict[Any, list[Any]], parent_key: Any, *, multiple: bool = multiple
-            ) -> Any:
-                result = source.get(parent_key, [])
-                return result if multiple else next(iter(result), None)
-
-            related_outputs[name] = [
-                shaped(mapped, getattr(item, resource.pk.name)) for item in items
-            ]
+            # Serialized children preserve the order of each parent's rows.
+            serialized = iter(nested)
+            mapped = {pk: [next(serialized) for _ in rows] for pk, rows in grouped.items()}
+            output: list[Any] = []
+            for item in items:
+                rows: list[Any] = mapped.get(getattr(item, resource.pk.name), [])
+                if explicit_field:
+                    rows = [self.namespace(target, row) for row in rows]
+                output.append(rows if relation.uselist else next(iter(rows), None))
             if explicit_field:
-                sanitized = {
-                    key: [self.namespace(target, child) for child in children]
-                    for key, children in mapped.items()
-                }
-                related_models[name] = [
-                    shaped(sanitized, getattr(item, resource.pk.name)) for item in items
-                ]
+                related_models[name] = output
+            related_outputs[name] = output
 
         model = resource.schemas["read"]
         result: list[Json] = []
@@ -256,7 +243,6 @@ class Records:
         *,
         grid: bool = False,
         group_path: Json | None = None,
-        base_where: Json | None = None,
     ) -> tuple[Json, list[Base], bool]:
         resource = self.resource
         dialect = self.ctx.session.get_bind().dialect.name
@@ -264,8 +250,6 @@ class Records:
             raise invalid("The grid supports up to three grouping dimensions", "by")
         compiler = Compiler(self.fields, resource, dialect, depth=4 if grid else 5)
         criteria = await compiler.conditions_for(state)
-        if base_where:
-            criteria.append(await compiler.where(resource, base_where))
         for name, value in (group_path or {}).items():
             path = f"group_path.{name}"
             expr = await self.fields.expression(resource, name, "group", path)
@@ -429,7 +413,6 @@ class Records:
             attachments = {name: [] for name in resource.attachments}
             for name in inline_schemas:
                 await self.save_inline(name, item, [], None)
-            await self.ctx.session.delete(item)
         else:
             schema = resource.schemas[op]
             try:
@@ -499,10 +482,11 @@ class Records:
                     setattr(item, name, value)
         assert item is not None
         try:
+            handler = resource.config(self.ctx, resource.model)
             if validated is None:
-                await self.ctx.session.flush()
+                await handler.perform_delete(item)
             else:
-                await resource.config(self.ctx, resource.model).save_model(
+                await handler.save_model(
                     item, validated, operation="create" if op == "create" else "update"
                 )
         except IntegrityError as error:

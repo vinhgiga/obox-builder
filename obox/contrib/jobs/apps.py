@@ -1,7 +1,7 @@
 from obox.apps.config import AppConfig
 from obox.contrib.jobs.models import JobsBase
 
-JOBS_APP = "obox.contrib.jobs"
+JOBS_APP = "jobs"
 
 
 class JobsConfig(AppConfig):
