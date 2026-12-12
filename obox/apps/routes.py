@@ -7,7 +7,7 @@ from typing import Any, Protocol
 from obox.apps.config import AppConfig
 from obox.core.names import url_slug
 from obox.resource.meta import Resource
-from obox.views import BaseView, FormView, GridView, IndexView, ModelView, PageView, Slot
+from obox.views import BaseView, ModelView, PageView, Slot
 from obox.widgets import Widget
 
 HOME_PATH = "/obox"
@@ -44,8 +44,7 @@ class ModelPage:
     view: type[ModelView[Any]]
     resource: Resource
     name: str
-    grids: dict[str, type[GridView]] = field(default_factory=dict[str, type[GridView]])
-    routes: list[Route] = field(default_factory=list["Route"], repr=False)
+    routes: list[ModelRoute] = field(default_factory=list["ModelRoute"], repr=False)
     slots: dict[str, Slot] = field(default_factory=dict[str, Slot])
 
     @property
@@ -66,37 +65,39 @@ class Route:
     action: str
     permission: str
     public: bool = False
-    page: ModelPage | None = None
-    grid: str = ""
-    where: dict[str, Any] = field(default_factory=dict[str, Any], hash=False)
-    form: type[FormView] | None = None
-    html_view: type[PageView] | None = None
-    bound: Resource | None = None
-    custom: str = ""
     app: InstalledApp | None = None
-    index_view: type[IndexView] = IndexView
-    dashboard: PageTitle | None = None
     authenticated_only: bool = False
-    form_widgets: dict[str, Widget] = field(default_factory=dict[str, Widget], hash=False)
     name: str = ""
-    template_view: type[BaseView] | None = None
-
-    @property
-    def submit(self) -> Route:
-        if self.page is None:
-            raise ValueError("Expected a model page")
-        return next(
-            r
-            for r in self.page.routes
-            if r.method == "POST"
-            and r.action == self.action
-            and r.grid == self.grid
-            and r.surface == "html"
-        )
+    target: type[BaseView] | PageTitle | None = None
 
     @property
     def route_name(self) -> str:
-        return self.name or f"{self.method.lower()}_{self.path}"
+        return self.name or route_name(self.method, self.path)
+
+
+@dataclass(frozen=True, slots=True)
+class BoundView:
+    view: type[PageView]
+    resource: Resource
+    path: str
+    grid: str = ""
+    where: dict[str, Any] = field(default_factory=dict[str, Any], hash=False)
+    widgets: dict[str, Widget] = field(default_factory=dict[str, Widget], hash=False)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelRoute(Route):
+    page: ModelPage
+    screen: BoundView | None = None
+    custom: str = ""
+
+    @property
+    def resource(self) -> Resource:
+        return self.screen.resource if self.screen is not None else self.page.resource
+
+
+def route_name(method: str, path: str) -> str:
+    return f"{method.lower()}_{path}"
 
 
 INDEX_ROUTE = Route("GET", HOME_PATH, "html", "index", "", True, name=HOME_ROUTE)

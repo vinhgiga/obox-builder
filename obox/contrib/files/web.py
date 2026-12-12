@@ -220,7 +220,7 @@ async def authorize(
     routes = [r for r in page.routes if r.permission == permission and r.action == action]
     if not routes or not ctx.allows(permission):
         raise forbidden()
-    if not any(name in (r.bound or resource).schemas[action].model_fields for r in routes):
+    if not any(name in r.resource.schemas[action].model_fields for r in routes):
         raise not_found()
     if record_id is None:
         return None

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from starlette.datastructures import FormData
 from starlette.responses import Response
 
-from obox.apps.routes import HOME_ROUTE, Route
+from obox.apps.routes import HOME_ROUTE, ModelRoute, Route, route_name
 from obox.contrib.auth import csrf_check
 from obox.contrib.files.fields import ACCESS
 from obox.contrib.files.web import display_files, file_url, upload_urls
@@ -24,6 +24,7 @@ from obox.resource.service import InlineChanges, Records
 from obox.schema import Schema
 from obox.schema.choices import choice_options
 from obox.schema.registry import field_type_for, widgets
+from obox.views import FormView
 from obox.web.context import Context
 from obox.widgets import Autocomplete, Select
 
@@ -44,9 +45,10 @@ def accepts_list(annotation: object) -> bool:
     return origin is list
 
 
-async def standalone_form_route(route: Route, ctx: Context, renderer: Renderer) -> Response:
-    assert route.form is not None
-    form = route.form()
+async def standalone_form_route(
+    route: Route, ctx: Context, renderer: Renderer, view: type[FormView]
+) -> Response:
+    form = view()
     schema: type[Schema] = form.schema
     status = 200
     error = ""
@@ -102,10 +104,13 @@ async def standalone_form_route(route: Route, ctx: Context, renderer: Renderer) 
     )
 
 
-async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Records) -> Response:
+async def form_route(
+    route: ModelRoute, ctx: Context, records: Records, *, renderer: Renderer
+) -> Response:
     resource = records.resource
-    view = route.html_view
-    assert view is not None
+    screen = route.screen
+    assert screen is not None
+    view = screen.view
     item = (
         await records.get(ctx.request.path_params["item_id"])
         if "item_id" in ctx.request.path_params
@@ -118,7 +123,6 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
     if operation == "read":
         assert item is not None
         assert record_id is not None
-        assert route.page is not None
         record = (await records.serialize(resource, [item]))[0]
         tables, inline_kinds = read_inline_tables(records, record)
         return await renderer.page(
@@ -136,20 +140,18 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
             actions=actions,
         )
 
-    submit = route.submit
+    submit = route_name("POST", screen.path)
     form_action = (
         ctx.url_for(submit, item_id=record_id) if record_id is not None else ctx.url_for(submit)
     )
-    title = ctx.locale.gettext(route.action.title())
-    if route.page:
-        message = {
-            "create": gettext_noop("Create {resource}"),
-            "update": gettext_noop("Update {resource}"),
-            "delete": gettext_noop("Delete {resource}"),
-        }[operation]
-        title = ctx.locale.gettext(
-            message, resource=ctx.locale.gettext(route.page.name.replace("_", " "))
-        )
+    message = {
+        "create": gettext_noop("Create {resource}"),
+        "update": gettext_noop("Update {resource}"),
+        "delete": gettext_noop("Delete {resource}"),
+    }[operation]
+    title = ctx.locale.gettext(
+        message, resource=ctx.locale.gettext(route.page.name.replace("_", " "))
+    )
     template = view.template_name
     fields: Sequence[FieldName] = view.fields
     names = (
@@ -239,7 +241,7 @@ async def form_route(route: Route, ctx: Context, renderer: Renderer, records: Re
                     else:
                         data[name] = value
             try:
-                for name, widget in route.form_widgets.items():
+                for name, widget in screen.widgets.items():
                     value = form_data.get(name)
                     if isinstance(widget, Select) and (
                         not isinstance(value, str) or value not in widget.options
@@ -364,7 +366,7 @@ async def readonly_fields(
 
 async def form_fields(
     ctx: Context,
-    route: Route,
+    route: ModelRoute,
     records: Records,
     names: list[str],
     item: Base | None,
@@ -373,6 +375,8 @@ async def form_fields(
     data: Json | None = None,
 ) -> list[Json]:
     resource = records.resource
+    screen = route.screen
+    assert screen is not None
     schema = resource.schemas.get(route.action)
     result: list[Json] = []
     for name in names:
@@ -407,7 +411,7 @@ async def form_fields(
         relation_name = resource.foreign_relations.get(name, name)
         relation = resource.relations.get(relation_name)
         kind, options, multiple = "text", [], False
-        widget = route.form_widgets.get(name)
+        widget = screen.widgets.get(name)
         schema_field = schema.model_fields[name] if schema is not None else None
         inferred, _ = (
             choice_options(schema_field.annotation)

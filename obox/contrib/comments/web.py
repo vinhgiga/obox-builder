@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.responses import JSONResponse, Response
 
-from obox.apps.routes import Route
+from obox.apps.routes import ModelRoute, Route
 from obox.contrib.auth import csrf_check
 from obox.contrib.comments.queries import feed_page, serialize, thread_page
 from obox.contrib.comments.schemas import (
@@ -41,7 +41,9 @@ ID_VALUE = TypeAdapter(ID)
 
 
 def comments_route(route: Route) -> bool:
-    return not route.custom and (route.action == "comments" or route.action.startswith("comment_"))
+    return (route.action == "comments" or route.action.startswith("comment_")) and not (
+        isinstance(route, ModelRoute) and route.custom
+    )
 
 
 def validation_error(error: ValidationError) -> RequestError:
@@ -83,14 +85,13 @@ def segments(text: str) -> list[tuple[str, str]]:
 
 
 async def show_thread(
-    route: Route,
+    route: ModelRoute,
     ctx: Context,
     renderer: Renderer,
     record: str,
     query: ThreadQuery,
     page: ThreadPage,
 ) -> Response:
-    assert route.page is not None
     assert ctx.user is not None
     resource = route.page.resource
     routes = {
@@ -159,17 +160,17 @@ async def run_comments(route: Route, ctx: Context, renderer: Renderer) -> Respon
         resources = {
             item.page.resource.key: item.page.resource
             for item in registry.routes
-            if item.action == "comments"
+            if isinstance(item, ModelRoute)
+            and item.action == "comments"
             and not item.custom
             and item.surface == "api"
-            and item.page is not None
             and ctx.allows(item.permission)
         }
         query = validated(FeedQuery, dict(ctx.request.query_params))
         return json_response(await feed_page(ctx, resources, query, files=files))
 
-    assert route.page is not None
-    resource = route.page.resource
+    assert isinstance(route, ModelRoute)
+    resource = route.resource
     if not ctx.allows(resource.identity.permission("comments")):
         raise forbidden()
     writing = route.method != "GET"
@@ -223,13 +224,13 @@ def comment_contract(route: Route) -> tuple[Any, dict[str, Any]]:
         "comment_edit": CommentData,
     }.get(action)
     parameters: list[dict[str, Any]] = []
-    if route.page is not None:
+    if isinstance(route, ModelRoute):
         parameters.append(
             {
                 "name": "item_id",
                 "in": "path",
                 "required": True,
-                "schema": TypeAdapter(route.page.resource.pk.python_type).json_schema(),
+                "schema": TypeAdapter(route.resource.pk.python_type).json_schema(),
             }
         )
     if "{comment_id}" in route.path:

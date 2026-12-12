@@ -14,8 +14,10 @@ from obox.apps.routes import (
     HOME_ROUTE,
     INDEX_ROUTE,
     OBOX_STATIC_ROUTE,
+    BoundView,
     InstalledApp,
     ModelPage,
+    ModelRoute,
     Route,
 )
 from obox.conf import Settings
@@ -51,6 +53,7 @@ __all__ = [
     "OBOX_STATIC_ROUTE",
     "InstalledApp",
     "ModelPage",
+    "ModelRoute",
     "Registry",
     "Route",
 ]
@@ -145,11 +148,11 @@ class Registry:
             self.add_page_routes(page)
         for route in self.routes:
             if (
-                route.page
+                isinstance(route, ModelRoute)
                 and route.method in {"POST", "PATCH", "DELETE"}
                 and route.action in {"create", "update", "delete"}
             ):
-                resource = route.bound or route.page.resource
+                resource = route.resource
                 for name, schema in resource.inlines(route.action).items():
                     relation = resource.relations[name].relation
                     if relation is not None:
@@ -223,28 +226,18 @@ class Registry:
         for app in self.apps:
             if not app.config.bundled:
                 self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
-        self.add_route(
-            Route(
-                "GET",
-                "/static/obox/{path:path}",
-                "html",
-                "static",
-                "",
-                True,
-                name=OBOX_STATIC_ROUTE,
-            )
-        )
-        for app in self.apps:
+        for app in [None, *self.apps]:
+            slug = app.slug if app else "obox"
             self.add_route(
                 Route(
                     "GET",
-                    f"/static/{app.slug}/{{path:path}}",
+                    f"/static/{slug}/{{path:path}}",
                     "html",
                     "static",
                     "",
                     True,
                     app=app,
-                    name=f"{app.slug}:static",
+                    name=f"{slug}:static" if app else OBOX_STATIC_ROUTE,
                 )
             )
 
@@ -255,18 +248,18 @@ class Registry:
         if not route.permission and not route.public and not route.authenticated_only:
             raise ValueError(f"Route {route.path} requires a permission or explicit public access")
         if route.authenticated_only and (
-            route.public or route.permission or route.page is not None
+            route.public or route.permission or isinstance(route, ModelRoute)
         ):
             raise ValueError(f"Route {route.path}: invalid authenticated-only route")
         if route.permission and not valid_permission(route.permission):
             raise ValueError(
                 f"Invalid permission {route.permission!r}: expected service.resource.action"
             )
-        if route.page is not None and route.permission == SUPERUSER_PERMISSION:
+        if isinstance(route, ModelRoute) and route.permission == SUPERUSER_PERMISSION:
             raise ValueError(f"Permission {route.permission!r} is reserved for the framework")
         self._route_shapes.add(shape)
         self.routes.append(route)
-        if route.page:
+        if isinstance(route, ModelRoute):
             route.page.routes.append(route)
 
     @staticmethod
@@ -279,16 +272,8 @@ class Registry:
             raise ValueError(f"{app.name}.{name}: template view requires a template_name")
         public = view.public is True
         permission = "" if public else ResourceName(app.name, name).permission("view")
-        return Route(
-            "GET",
-            app.page_path(name),
-            "html",
-            "view",
-            permission,
-            public,
-            app=app,
-            template_view=view,
-        )
+        path = app.page_path(name)
+        return Route("GET", path, "html", "view", permission, public, app=app, target=view)
 
     @staticmethod
     def form_routes(app: InstalledApp, form: type[FormView]) -> list[Route]:
@@ -315,7 +300,7 @@ class Registry:
             raise ValueError(f"{key}: standalone form requires a handle method")
         path, permission = app.page_path(name), f"{key}.submit"
         return [
-            Route(method, path, "html", "submit", permission, form=form, app=app)
+            Route(method, path, "html", "submit", permission, app=app, target=form)
             for method in ("GET", "POST")
         ]
 
@@ -492,7 +477,7 @@ class Registry:
             if ctx.allows(permission):
                 return page.resource
             if route.public and route.surface == surface and action in {"list", "read"}:
-                return route.bound or page.resource
+                return route.resource
         raise forbidden()
 
     def add_page_routes(self, page: ModelPage) -> None:
@@ -506,40 +491,47 @@ class Registry:
         custom_permissions = ACTIONS | self.model_actions.keys() | {"comment"}
 
         def add(
-            method: str, path: str, surface: str, action: str, public: bool = False, **extra: Any
+            method: str,
+            path: str,
+            surface: str,
+            action: str,
+            public: bool = False,
+            *,
+            screen: BoundView | None = None,
+            custom: str = "",
         ) -> None:
-            resource: Resource = extra.get("bound", page.resource)
+            resource = screen.resource if screen is not None else page.resource
             if public and (
                 action not in PUBLIC
                 or resource.explicit["read"] is None
                 or (action == "create" and resource.explicit["create"] is None)
             ):
                 raise ValueError(f"{resource.key}: public {action} requires explicit schemas")
-            if public and action == "create" and resource.inlines("create"):
-                raise ValueError(f"{resource.key}: inline creation requires an authenticated route")
-            if (
-                public
-                and action == "create"
-                and resource.attachments.keys() & resource.schemas["create"].model_fields.keys()
-            ):
-                raise ValueError(
-                    f"{resource.key}: attachment writes require an authenticated route"
-                )
-            if public and action == "create" and not self.auth_enabled:
-                raise ValueError(
-                    f"{resource.key}: public create requires an auth provider for CSRF"
-                )
+            if public and action == "create":
+                if resource.inlines("create"):
+                    raise ValueError(
+                        f"{resource.key}: inline creation requires an authenticated route"
+                    )
+                if resource.attachments.keys() & resource.schemas["create"].model_fields.keys():
+                    raise ValueError(
+                        f"{resource.key}: attachment writes require an authenticated route"
+                    )
+                if not self.auth_enabled:
+                    raise ValueError(
+                        f"{resource.key}: public create requires an auth provider for CSRF"
+                    )
             permission = "list" if action == "query" else action
             self.add_route(
-                Route(
+                ModelRoute(
                     method,
                     path,
                     surface,
                     action,
                     resource.identity.permission(permission),
                     public,
-                    page,
-                    **extra,
+                    page=page,
+                    screen=screen,
+                    custom=custom,
                 )
             )
 
@@ -574,6 +566,7 @@ class Registry:
                 add(spec.method, f"{api}/{slug}", "api", spec.permission, custom=name)
 
         unused_widgets = set(view.widgets)
+        grid_names: set[str] = set()
         for declaration in cast("list[object]", view.views):
             public = declaration in view.public_views
             if isinstance(declaration, str) and declaration in self.model_actions:
@@ -585,28 +578,20 @@ class Registry:
             if issubclass(cls, GridView):
                 grid_name = (
                     (cls.name or snake_case(cls.__name__.removesuffix("Grid")))
-                    if page.grids
+                    if grid_names
                     else ""
                 )
-                if (page.grids and not SLUG.fullmatch(grid_name)) or grid_name in page.grids:
+                if (grid_names and not SLUG.fullmatch(grid_name)) or grid_name in grid_names:
                     raise ValueError(f"{resource.key}: invalid or duplicate grid {grid_name!r}")
-                page.grids[grid_name] = cls
+                grid_names.add(grid_name)
                 path = f"{html}/grid/{url_slug(grid_name)}" if grid_name else html
                 bound = resource.for_view("read", cls.schema, cls.labels)
                 self.validate_grid(page, bound, cls)
-                where = self.seed_filter(bound, cls.where or {})
-                for method, suffix in [("GET", ""), ("POST", ":query")]:
-                    add(
-                        method,
-                        path + suffix,
-                        "html",
-                        "list",
-                        public,
-                        grid=grid_name,
-                        bound=bound,
-                        html_view=cls,
-                        where=where,
-                    )
+                screen = BoundView(
+                    cls, bound, path, grid_name, self.seed_filter(bound, cls.where or {})
+                )
+                add("GET", path, "html", "list", public, screen=screen)
+                add("POST", path + ":query", "html", "list", public, screen=screen)
                 continue
             action = next((key for key, base in HTML.items() if issubclass(cls, base)), None)
             if not action:
@@ -640,17 +625,10 @@ class Registry:
                     "delete": "/{item_id}/delete",
                 }[action]
             )
-            for method in ["GET"] if action == "read" else ["GET", "POST"]:
-                add(
-                    method,
-                    path,
-                    "html",
-                    action,
-                    public,
-                    html_view=cls,
-                    bound=bound,
-                    form_widgets=widgets,
-                )
+            screen = BoundView(cls, bound, path, widgets=widgets)
+            add("GET", path, "html", action, public, screen=screen)
+            if action != "read":
+                add("POST", path, "html", action, public, screen=screen)
         if unused_widgets:
             raise ValueError(f"{resource.key}: invalid form widget fields {sorted(unused_widgets)}")
         if not page.routes:

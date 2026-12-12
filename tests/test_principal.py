@@ -1,5 +1,5 @@
 import pytest
-from obox.apps.registry import Registry, Route
+from obox.apps.registry import ModelRoute, Registry, Route
 from obox.conf import Settings
 from obox.core.principal import SUPERUSER_PERMISSION, Principal
 
@@ -33,5 +33,5 @@ def test_model_route_cannot_claim_framework_permission(framework) -> None:
     registry = framework.registry
     with pytest.raises(ValueError, match="reserved for the framework"):
         registry.add_route(
-            Route("GET", "/model", "api", "read", SUPERUSER_PERMISSION, page=registry.pages[0])
+            ModelRoute("GET", "/model", "api", "read", SUPERUSER_PERMISSION, page=registry.pages[0])
         )

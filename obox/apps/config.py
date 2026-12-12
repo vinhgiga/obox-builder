@@ -10,7 +10,7 @@ from obox.views import BaseView, HomeView
 
 if TYPE_CHECKING:
     from obox.apps.registry import Registry
-    from obox.apps.routes import ModelPage, Route
+    from obox.apps.routes import ModelPage, ModelRoute
 
 SettingsT = TypeVar("SettingsT", bound=BaseSettings, default=BaseSettings)
 
@@ -37,7 +37,7 @@ class AppConfig(Generic[SettingsT]):
         base: str,
         surface: str,
         public: bool,
-    ) -> list["Route"]:
+    ) -> list["ModelRoute"]:
         raise ValueError(f"{page.resource.key}: {self.name} cannot register {action}")
 
     @classmethod

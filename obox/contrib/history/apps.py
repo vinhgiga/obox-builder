@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from obox.apps.config import AppConfig
-from obox.apps.routes import ModelPage, Route
+from obox.apps.routes import ModelPage, ModelRoute
 from obox.contrib.history.models import history_table
 
 if TYPE_CHECKING:
@@ -23,19 +23,12 @@ class HistoryConfig(AppConfig):
         base: str,
         surface: str,
         public: bool,
-    ) -> list[Route]:
+    ) -> list[ModelRoute]:
         key = page.resource.key
         if public:
             raise ValueError(f"{key}: history cannot be public")
         if not page.resource.history:
             raise ValueError(f"{key}: history route requires history columns")
-        return [
-            Route(
-                "GET",
-                f"{base}/{{item_id}}/history",
-                surface,
-                action,
-                page.resource.identity.permission("history"),
-                page=page,
-            )
-        ]
+        path = f"{base}/{{item_id}}/history"
+        permission = page.resource.identity.permission("history")
+        return [ModelRoute("GET", path, surface, action, permission, page=page)]

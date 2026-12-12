@@ -4,10 +4,10 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, s
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry
-from obox.apps.routes import InstalledApp, Route
+from obox.apps.routes import InstalledApp, ModelRoute, Route
 from obox.core.i18n import gettext_noop
 from obox.core.principal import SUPERUSER_PERMISSION
-from obox.views import IndexView
+from obox.views import FormView, GridView, IndexView
 from obox.web.context import Context
 from obox.web.i18n import Localization, Localizer
 
@@ -28,9 +28,10 @@ class Renderer:
             if route.action == "home" and route.app is not None
         }
         self.grid_routes = [
-            r
-            for r in registry.routes
-            if r.page and r.action == "list" and r.method == "GET" and r.surface == "html"
+            route
+            for page in registry.pages
+            for route in page.routes
+            if route.action == "list" and route.method == "GET" and route.surface == "html"
         ]
 
     async def fragment(
@@ -43,8 +44,12 @@ class Renderer:
     ) -> str:
         locale = ctx.locale if ctx is not None else locale or self.localization.default
         if ctx is not None:
+
+            def url_for(name: str, **params: object) -> str:
+                return ctx.request.url_for(name, **params).path
+
             values["ctx"] = ctx
-            values["url_for"] = lambda name, **params: ctx.request.url_for(name, **params).path
+            values["url_for"] = url_for
         return await self.environment.get_template(template).render_async(
             _=locale.gettext,
             pgettext=locale.pgettext,
@@ -85,10 +90,16 @@ class Renderer:
         for candidates in app.navigation:
             for item in candidates:
                 if item.public or ctx.allows(item.permission):
+                    name = (
+                        item.page.name
+                        if isinstance(item, ModelRoute)
+                        else item.path.rsplit("/", 1)[-1]
+                    )
+                    target = item.target
                     title = (
-                        item.dashboard.title
-                        if item.dashboard
-                        else label(item.page.name if item.page else item.path.rsplit("/", 1)[-1])
+                        target.title
+                        if target is not None and not isinstance(target, type)
+                        else label(name)
                     )
                     items.append((ctx.locale.gettext(title), item))
                     break
@@ -124,11 +135,12 @@ class Renderer:
         if isinstance(values.get("error"), str):
             values["error"] = translate(values["error"])
         csrf = values.pop("csrf", ctx.csrf_token)
-        page = route.page if route else None
-        app = page.app if page else (route.app if route else None)
+        page = route.page if isinstance(route, ModelRoute) else None
+        app = page.app if page else route.app if route else None
         home = self.home_routes.get(app.name) if app else None
-        is_grid = bool(route and route.action == "list" and status == 200)
-        if is_grid and route is not None:
+        is_grid = False
+        if isinstance(route, ModelRoute) and route.action == "list" and status == 200:
+            is_grid = True
             values["view_name"] = translate(view_label(route))
             values["views"] = {
                 ctx.url_for(item): translate(view_label(item))
@@ -138,9 +150,14 @@ class Renderer:
         tabs = []
         if app and route and route.action != "home":
             tabs = [
-                (ctx.url_for(item), name, item is route or (page is not None and item.page is page))
+                (
+                    ctx.url_for(item),
+                    name,
+                    item is route or (isinstance(item, ModelRoute) and item.page is page),
+                )
                 for name, item in self.navigation(ctx, app)
-                if item.surface == "html" and not item.form
+                if item.surface == "html"
+                and not (isinstance(item.target, type) and issubclass(item.target, FormView))
             ]
         admin_links = self.admin_links(ctx)
         values["admin_links"] = admin_links
@@ -180,14 +197,12 @@ class Renderer:
         )
 
     def links(self, ctx: Context) -> dict[str, str]:
-        links = self.admin_links(ctx)
-        for route in self.grids(ctx):
-            assert route.page is not None
-            title = route.page.grids[route.grid].title or label(route.grid or route.page.name)
-            links[ctx.url_for(route)] = ctx.locale.gettext(title)
-        return links
+        return self.admin_links(ctx) | {
+            ctx.url_for(route): ctx.locale.gettext(view_label(route, label(route.page.name)))
+            for route in self.grids(ctx)
+        }
 
-    def grids(self, ctx: Context) -> list[Route]:
+    def grids(self, ctx: Context) -> list[ModelRoute]:
         return [route for route in self.grid_routes if route.public or ctx.allows(route.permission)]
 
 
@@ -195,8 +210,8 @@ def label(name: str) -> str:
     return name.replace("_", " ").replace("-", " ").title()
 
 
-def view_label(route: Route) -> str:
-    assert route.page is not None
-    return route.page.grids[route.grid].title or (
-        label(route.grid) if route.grid else gettext_noop("Grid view")
-    )
+def view_label(route: ModelRoute, fallback: str = gettext_noop("Grid view")) -> str:
+    screen = route.screen
+    assert screen is not None
+    assert issubclass(screen.view, GridView)
+    return screen.view.title or (label(screen.grid) if screen.grid else fallback)

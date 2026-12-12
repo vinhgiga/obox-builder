@@ -2,7 +2,7 @@ from typing import Any
 
 from starlette.responses import JSONResponse, Response
 
-from obox.apps.routes import Route
+from obox.apps.routes import ModelRoute
 from obox.contrib.history.service import read_history
 from obox.core.i18n import gettext_noop
 from obox.web.context import Context
@@ -10,9 +10,8 @@ from obox.web.grid import field_label
 from obox.web.render import Renderer
 
 
-async def history_route(route: Route, ctx: Context, renderer: Renderer) -> Response:
-    assert route.page is not None
-    resource = route.page.resource
+async def history_route(route: ModelRoute, ctx: Context, renderer: Renderer) -> Response:
+    resource = route.resource
     cursor = ctx.request.query_params.get("before")
     item_id = ctx.request.path_params["item_id"]
     page = await read_history(ctx, resource, item_id, cursor)

@@ -12,8 +12,8 @@ from sqlalchemy.exc import DBAPIError
 from starlette.responses import HTMLResponse
 
 from obox.apps.registry import Registry
-from obox.apps.routes import Route
-from obox.contrib.analytics.registry import DashboardPage, DashboardSlot
+from obox.apps.routes import Route, route_name
+from obox.contrib.analytics.registry import PANEL_PATH, DashboardPage, DashboardSlot
 from obox.contrib.analytics.views import Bar, Donut, Months, Number, Pivot
 from obox.core.errors import RequestError, not_found
 from obox.core.i18n import gettext_noop
@@ -78,17 +78,11 @@ async def panel_rows(
         raise
 
 
-async def dashboard_route(
-    route: Route, ctx: Context, renderer: Renderer, registry: Registry
-) -> HTMLResponse:
-    dashboard = route.dashboard
+async def dashboard_route(route: Route, ctx: Context, renderer: Renderer) -> HTMLResponse:
+    dashboard = route.target
     assert isinstance(dashboard, DashboardPage)
     if route.action == "dashboard":
-        panel_route = next(
-            item
-            for item in registry.routes
-            if item.dashboard is dashboard and item.action == "dashboard_panel"
-        )
+        panel_route = route_name("GET", dashboard.path + PANEL_PATH)
         return await renderer.page(
             ctx,
             "obox_analytics/dashboard.html",
@@ -119,7 +113,7 @@ async def dashboard_route(
             date(index // 12 + 1, index % 12 + 1, 1)
             for index in range(max(0, current + 1 - panel.x.count), current + 2)
         ]
-    result = await panel_rows(slot, ctx, registry, limit, months)
+    result = await panel_rows(slot, ctx, renderer.registry, limit, months)
     args: dict[str, Any] = {"title": title, "panel": panel}
 
     def format_value(value: Any) -> object:
@@ -250,7 +244,7 @@ async def dashboard_route(
 async def dashboard_error(
     route: Route, ctx: Context, renderer: Renderer, status: int
 ) -> HTMLResponse:
-    dashboard = route.dashboard
+    dashboard = route.target
     assert isinstance(dashboard, DashboardPage)
     name = ctx.request.path_params["panel"]
     slot = dashboard.panels.get(name.replace("-", "_"))

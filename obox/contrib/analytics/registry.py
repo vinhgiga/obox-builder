@@ -84,7 +84,7 @@ def dashboard_routes(
         panels,
     )
     return [
-        Route("GET", path + suffix, "html", action, f"{key}.view", app=app, dashboard=page)
+        Route("GET", path + suffix, "html", action, f"{key}.view", app=app, target=page)
         for suffix, action in [("", "dashboard"), (PANEL_PATH, "dashboard_panel")]
     ]
 
@@ -121,17 +121,19 @@ def bind_dashboard_panel(
     if (
         not isinstance(panel, Number)
         and panel.drill
-        and page.grids
         and months is None
         and not callable(panel.where)
     ):
         grid = next(
-            route
-            for route in page.routes
-            if not route.grid
-            and route.method == "GET"
-            and route.surface == "html"
-            and route.action == "list"
+            (
+                route
+                for route in page.routes
+                if route.path == page.path
+                and route.method == "GET"
+                and route.surface == "html"
+                and route.action == "list"
+            ),
+            None,
         )
 
     def check(name: str, operation: str, kinds: set[type[Any]] | None = None) -> Any:

@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create
 from pydantic.alias_generators import to_camel
 from starlette.responses import JSONResponse
 
-from obox.apps.routes import Route
+from obox.apps.routes import ModelRoute, Route
+from obox.contrib.auth import csrf_check
 from obox.contrib.comments.web import comment_contract, comments_route
 from obox.contrib.history.service import HistoryPage
 from obox.core.callbacks import invoke
@@ -21,8 +22,7 @@ from obox.web.context import Context
 from .http import body
 
 
-def action_schema(route: Route) -> tuple[type[BaseModel], str, Any]:
-    assert route.page is not None
+def action_schema(route: ModelRoute) -> tuple[type[BaseModel], str, Any]:
     function = getattr(route.page.view, route.custom)
     annotations = get_type_hints(function)
     fields: dict[str, Any] = {}
@@ -52,9 +52,10 @@ def action_schema(route: Route) -> tuple[type[BaseModel], str, Any]:
     return schema, "", annotations.get("return")
 
 
-async def run_api(route: Route, ctx: Context, records: Records) -> Response:
+async def run_api(route: ModelRoute, ctx: Context, records: Records) -> Response:
+    if route.method not in {"GET", "HEAD"} and route.action != "query":
+        csrf_check(ctx.csrf_token, ctx.request.headers.get("X-CSRF-Token", ""))
     if route.custom:
-        assert route.page is not None
         schema, arg, return_type = action_schema(route)
         args: dict[str, Any] = {}
         if schema.model_fields:
@@ -122,10 +123,10 @@ class Listed[T](BaseModel):
 def api_contract(route: Route) -> tuple[Any, dict[str, Any]]:
     if route.surface == "api" and comments_route(route):
         return comment_contract(route)
-    if route.page is None or route.surface != "api":
+    if not isinstance(route, ModelRoute) or route.surface != "api":
         return None, {}
 
-    resource = route.page.resource
+    resource = route.resource
     read_schema = resource.schemas["read"]
     model: type[BaseModel] | None = None
     response_model: Any = None if route.action == "delete" else read_schema

@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from fastapi.encoders import jsonable_encoder
 from starlette.responses import HTMLResponse
 
-from obox.apps.routes import Route
+from obox.apps.routes import ModelRoute, Route, route_name
 from obox.core.callbacks import invoke
 from obox.core.errors import RequestError, forbidden, unauthorized
 from obox.core.i18n import gettext_noop
@@ -23,6 +23,7 @@ from obox.resource.meta import Resource
 from obox.resource.service import Records
 from obox.schema.choices import choice_options
 from obox.schema.registry import field_type_for
+from obox.views import GridView
 from obox.web.context import Context
 from obox.web.i18n import Localizer
 
@@ -79,15 +80,14 @@ class Group:
     row_offset: int = 0
 
 
-def action_routes(route: Route, ctx: Context) -> dict[str, Route]:
+def action_routes(route: ModelRoute, ctx: Context) -> dict[str, Route]:
     routes: dict[str, Route] = {}
-    assert route.page is not None
     for candidate in route.page.routes:
         if (
             candidate.method == "GET"
             and candidate.surface == "html"
             and (candidate.public or ctx.allows(candidate.permission))
-            and (not candidate.grid or candidate.action not in routes)
+            and (not (candidate.screen and candidate.screen.grid) or candidate.action not in routes)
         ):
             routes[candidate.action] = candidate
     return routes
@@ -241,12 +241,14 @@ def group_tree(
 
 
 async def grid_route(
-    route: Route, ctx: Context, renderer: Renderer, records: Records
+    route: ModelRoute, ctx: Context, records: Records, *, renderer: Renderer
 ) -> HTMLResponse:
     page = route.page
-    assert page is not None
+    screen = route.screen
+    assert screen is not None
+    assert issubclass(screen.view, GridView)
     resource = records.resource
-    grid = page.grids[route.grid]
+    grid = screen.view
     drill = ctx.request.query_params.get("where")
     drill_where: Json | None = None
     if drill is not None:
@@ -307,8 +309,8 @@ async def grid_route(
         if grid.group and drill_where is None:
             dimensions = [resource.public_name(field_name(name)) for name in grid.group]
             raw = {"by": dimensions, "orderBy": [{name: "asc"} for name in dimensions]}
-        if route.where and drill_where is None:
-            raw["where"] = route.where
+        if screen.where and drill_where is None:
+            raw["where"] = screen.where
     elif "application/json" in ctx.request.headers.get("content-type", ""):
         raw = await body(ctx.request, query=True)
     else:
@@ -370,7 +372,7 @@ async def grid_route(
         raise invalid("Group paths require a record query", "group_path")
     result, items, more = await records.query(query, grid=True, group_path=group_path)
     rows = result["data"]
-    query_path = ctx.url_for(route.submit)
+    query_path = ctx.url_for(route_name("POST", screen.path + ":query"))
     if drill is not None:
         query_path += "?" + urlencode({"where": drill})
     previous_query = (
@@ -466,7 +468,7 @@ async def grid_route(
     return await renderer.page(
         ctx,
         grid.template_name,
-        ctx.locale.gettext(grid.title or (route.grid or page.name).replace("_", " ").title()),
+        ctx.locale.gettext(grid.title or (screen.grid or page.name).replace("_", " ").title()),
         route=route,
         **args,
         filters=field_options(records.fields, resource, "filter"),

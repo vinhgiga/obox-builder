@@ -17,7 +17,7 @@ from obox import (
     computed,
     field,
 )
-from obox.apps.registry import Registry
+from obox.apps.registry import ModelRoute, Registry
 from obox.conf import Settings
 from obox.core.errors import RequestError
 from pydantic import Field
@@ -84,7 +84,7 @@ async def test_dependency_lifecycle(monkeypatch):
 def test_service_and_allowlists(monkeypatch):
     monkeypatch.setattr(FixtureConfig, "name", "test_service")
     reg = registry(monkeypatch, Notices)
-    routes = [r for r in reg.routes if r.page]
+    routes = [r for r in reg.routes if isinstance(r, ModelRoute)]
     assert {r.path for r in routes} == {
         "/test-service/notice",
         "/test-service/notice:query",
@@ -96,7 +96,9 @@ def test_service_and_allowlists(monkeypatch):
     monkeypatch.setattr(Notices, "apis", ["list", "sync_data"])
     reg = registry(monkeypatch, Notices)
     assert {
-        (r.method, r.path, r.permission) for r in reg.routes if r.page and r.surface == "api"
+        (r.method, r.path, r.permission)
+        for r in reg.routes
+        if isinstance(r, ModelRoute) and r.surface == "api"
     } == {
         ("GET", "/v0/test-service/notice", "test_service.notice.list"),
         ("POST", "/v0/test-service/notice:query", "test_service.notice.list"),
@@ -170,7 +172,7 @@ def test_grid_isolation(monkeypatch):
 
     monkeypatch.setattr(WithTags, "schema", WithScore)
     page = registry(monkeypatch, Articles, Tags).pages[0]
-    first, second = [r.bound for r in page.routes if r.surface == "html" and r.method == "GET"]
+    first, second = [r.resource for r in page.routes if r.surface == "html" and r.method == "GET"]
     assert first.relation_names == {"tags"}
     assert first.allowed["filter"] == {"title", "score"}
     for resource in [second, page.resource]:
@@ -236,7 +238,11 @@ async def test_bound_schemas_and_hooks(framework, monkeypatch):
             assert ">Old<" not in grid
             assert '"headline":{"contains":"New"}' in unescape(grid)
             assert ">Old<" in (await client.post(url + ":query", json={})).text
-            assert ">Old<" in (await client.get(url + "/grid/everything")).text
+            secondary = url + "/grid/everything"
+            secondary_grid = await client.get(secondary)
+            assert ">Old<" in secondary_grid.text
+            assert f'data-path="{secondary}:query"' in secondary_grid.text
+            assert ">Old<" in (await client.post(secondary + ":query", json={})).text
             assert "Local title" in (await client.get(url + "/1")).text
             assert (await client.get(api + "/1")).json() == {"id": 1, "apiTitle": "New"}
             rows = await client.post(

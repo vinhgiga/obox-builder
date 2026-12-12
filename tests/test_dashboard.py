@@ -14,6 +14,7 @@ from obox.apps.registry import Registry
 from obox.conf import Settings
 from obox.contrib.analytics import Dashboard, Number, Sum
 from obox.contrib.analytics import web as dashboard
+from obox.contrib.analytics.registry import DashboardPage
 from obox.contrib.auth.models import Role, role_permissions, user_roles
 from obox.core.errors import RequestError
 from obox.web.render import Renderer
@@ -258,7 +259,7 @@ def test_analytics_is_opt_in(monkeypatch):
     settings = Settings(apps=["obox.contrib.auth"], supported_locales=["vi"], _env_file=None)
     registry = Registry(settings)
     renderer = Renderer(registry)
-    assert not any(route.dashboard for route in registry.routes)
+    assert not any(isinstance(route.target, DashboardPage) for route in registry.routes)
     with pytest.raises(TemplateNotFound):
         renderer.environment.get_template("obox/assets/analytics.html")
     assert renderer.localization.select("vi").gettext("Try again") == "Try again"

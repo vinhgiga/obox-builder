@@ -14,9 +14,10 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from obox.apps.registry import Registry
-from obox.apps.routes import INDEX_ROUTE, Route
+from obox.apps.routes import INDEX_ROUTE, ModelRoute, Route
 from obox.conf import Settings, settings
-from obox.contrib.auth import csrf_check
+from obox.contrib.analytics.registry import DashboardPage
+from obox.contrib.analytics.web import dashboard_error, dashboard_route
 from obox.contrib.auth.apps import ADMIN_PATHS, LOGIN_ROUTE
 from obox.contrib.auth.web import (
     account_route,
@@ -30,12 +31,12 @@ from obox.contrib.comments.web import FRAGMENT, comments_route, run_comments
 from obox.contrib.files.web import serve_file
 from obox.contrib.history.service import HistoryOrigin, prepare_history
 from obox.contrib.history.web import history_route
-from obox.core.errors import RequestError, forbidden, not_found, unauthorized
+from obox.core.errors import RequestError, forbidden, unauthorized
 from obox.db.base import Base
 from obox.db.engine import make_engine
 from obox.query.fields import Fields
 from obox.resource.service import FinishWrite, Records
-from obox.views import IndexView
+from obox.views import FormView, IndexView
 from obox.web.api import api_contract, run_api
 from obox.web.context import Context, router_prefix
 from obox.web.forms import form_route, standalone_form_route
@@ -46,6 +47,8 @@ from obox.web.render import Renderer, label
 
 logger = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parent / "static"
+type Handler = Callable[[Context], Awaitable[Response]]
+type ModelHandler = Callable[[ModelRoute, Context, Records], Awaitable[Response]]
 
 
 class Obox:
@@ -80,7 +83,7 @@ class Obox:
                     "comment_delete": 204,
                     "comment_resolved": 204,
                 }.get(route.action, 200)
-                if api and not route.custom
+                if api and not (isinstance(route, ModelRoute) and route.custom)
                 else 200
             )
             self.router.add_api_route(
@@ -107,15 +110,23 @@ class Obox:
     def index_view(
         self, view: type[IndexView] = IndexView
     ) -> Callable[[Request], Awaitable[Response]]:
-        return self.endpoint(replace(INDEX_ROUTE, path="/", index_view=view))
+        return self.endpoint(replace(INDEX_ROUTE, path="/"), index=view)
 
-    def endpoint(self, route: Route) -> Callable[[Request], Awaitable[Response]]:
+    def endpoint(
+        self, route: Route, *, index: type[IndexView] = IndexView
+    ) -> Callable[[Request], Awaitable[Response]]:
+        handler = self.bind_handler(route, index)
+
         async def endpoint(request: Request) -> Response:
             request_id = uuid4().hex
             nonce = uuid4().hex
             request.state.obox_script_nonce = nonce
             request.state.obox_request_id = request_id
-            response = await self.handle_request(route, request, request_id)
+            response = (
+                self.static_file(route, request)
+                if handler is None
+                else await self.handle_request(route, handler, request, request_id)
+            )
             response.headers["X-Request-ID"] = request_id
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
@@ -131,13 +142,10 @@ class Obox:
 
         return endpoint
 
-    async def handle_request(self, route: Route, request: Request, request_id: str) -> Response:
+    async def handle_request(
+        self, route: Route, handler: Handler, request: Request, request_id: str
+    ) -> Response:
         ctx: Context | None = None
-        if route.action == "static" and route.page is None:
-            try:
-                return self.static_file(route, request)
-            except RequestError as error:
-                return Response(status_code=error.status)
         locale = (
             self.renderer.localization.select(",".join(request.headers.getlist("Accept-Language")))
             if route.surface == "html"
@@ -150,7 +158,7 @@ class Obox:
                     self.engine.dialect.name == "sqlite"
                     and route.method != "GET"
                     and route.action not in {"query", "list"}
-                    and not route.custom
+                    and not (isinstance(route, ModelRoute) and route.custom)
                 ):
                     await session.execute(text("BEGIN IMMEDIATE"))
                 ctx = Context(
@@ -163,31 +171,18 @@ class Obox:
                         raise unauthorized()
                     if not route.authenticated_only and not ctx.allows(route.permission):
                         raise forbidden()
-                response = await self.dispatch(route, ctx, request_id)
+                response = await handler(ctx)
                 await session.commit()
                 return response
-            except RequestError as error:
-                await session.rollback()
-                return await self.render_error(route, request, ctx, locale, error)
+            except RequestError as exc:
+                error = exc
             except IntegrityError:
-                await session.rollback()
-                return await self.render_error(
-                    route,
-                    request,
-                    ctx,
-                    locale,
-                    RequestError(409, "CONFLICT", "Duplicate or invalid entry"),
-                )
+                error = RequestError(409, "CONFLICT", "Duplicate or invalid entry")
             except Exception:
-                await session.rollback()
                 logger.exception("Request %s failed", request_id)
-                return await self.render_error(
-                    route,
-                    request,
-                    ctx,
-                    locale,
-                    RequestError(500, "INTERNAL_ERROR", "Internal server error"),
-                )
+                error = RequestError(500, "INTERNAL_ERROR", "Internal server error")
+            await session.rollback()
+            return await self.render_error(route, request, ctx, locale, error)
 
     async def render_error(
         self,
@@ -205,9 +200,11 @@ class Obox:
             return JSONResponse(payload, status_code=error.status)
         if error.status == 401 and self.registry.auth_enabled:
             return navigate(request, request.url_for(LOGIN_ROUTE).path)
-        if route.dashboard is not None and route.action == "dashboard_panel" and ctx is not None:
-            from obox.contrib.analytics.web import dashboard_error
-
+        if (
+            ctx is not None
+            and route.action == "dashboard_panel"
+            and isinstance(route.target, DashboardPage)
+        ):
             return await dashboard_error(route, ctx, self.renderer, error.status)
         if ctx is not None:
             return await self.renderer.page(
@@ -223,75 +220,79 @@ class Obox:
         )
         return self.renderer.html(html, locale, status=error.status)
 
-    def static_file(self, route: Route, request: Request) -> FileResponse:
-        directory = (
-            (route.app.path / "static" / route.app.name).resolve() if route.app else STATIC
-        )
+    def static_file(self, route: Route, request: Request) -> Response:
+        directory = (route.app.path / "static" / route.app.name).resolve() if route.app else STATIC
         file = (directory / request.path_params["path"]).resolve()
         if not file.is_relative_to(directory) or not file.is_file():
-            raise not_found()
+            return Response(status_code=404)
         return FileResponse(file)
 
-    async def dispatch(self, route: Route, ctx: Context, request_id: str) -> Response:
+    def bind_handler(self, route: Route, index: type[IndexView]) -> Handler | None:
+        renderer = self.renderer
         if comments_route(route):
-            return await run_comments(route, ctx, self.renderer)
-        if route.dashboard is not None:
-            from obox.contrib.analytics.web import dashboard_route
+            return partial(run_comments, route, renderer=renderer)
+        view = route.target
+        if isinstance(view, DashboardPage):
+            return partial(dashboard_route, route, renderer=renderer)
+        if isinstance(route, ModelRoute):
+            if route.action == "history" and not route.custom:
+                return partial(history_route, route, renderer=renderer)
+            if route.surface == "api":
+                return partial(self.model_request, route, run_api)
+            handler = grid_route if route.action == "list" else form_route
+            return partial(self.model_request, route, partial(handler, renderer=renderer))
+        if route.action == "static":
+            return None
+        if route.action.startswith("file_"):
+            return partial(serve_file, route, registry=self.registry)
+        if isinstance(view, type) and issubclass(view, FormView):
+            return partial(standalone_form_route, route, renderer=renderer, view=view)
+        if route.action in {"login", "logout", "csrf"}:
+            return partial(
+                auth_route, renderer=renderer, action=route.action, surface=route.surface
+            )
+        if route.action in {"profile", "reset_password"}:
+            return partial(account_route, route, renderer=renderer)
+        if route.action in ADMIN_PATHS:
+            return partial(administration, route, renderer=renderer)
+        if isinstance(view, type):
+            return lambda ctx: renderer.page(
+                ctx, view.template_name, ctx.locale.gettext(label(view.name)), route=route
+            )
+        if route.app is not None:
+            return partial(renderer.home, route=route)
+        return partial(renderer.index, view=index)
 
-            return await dashboard_route(route, ctx, self.renderer, self.registry)
-        if route.page is None:
-            if route.action.startswith("file_"):
-                return await serve_file(route, ctx, self.registry)
-            if route.form is not None:
-                return await standalone_form_route(route, ctx, self.renderer)
-            if route.action in {"login", "logout", "csrf"}:
-                return await auth_route(ctx, self.renderer, route.action, route.surface)
-            if route.action in {"profile", "reset_password"}:
-                return await account_route(route, ctx, self.renderer)
-            if route.action in ADMIN_PATHS:
-                return await administration(route, ctx, self.renderer)
-            if route.template_view is not None:
-                view = route.template_view
-                return await self.renderer.page(
-                    ctx, view.template_name, ctx.locale.gettext(label(view.name)), route=route
-                )
-            if route.app is not None:
-                return await self.renderer.home(ctx, route)
-            return await self.renderer.index(ctx, route.index_view)
-        if route.action == "history" and not route.custom:
-            return await history_route(route, ctx, self.renderer)
-        resolve_relation = partial(self.registry.resolve_relation, ctx=ctx, surface=route.surface)
-        prepare_write = None
-        if self.registry.history_enabled or self.registry.comments_enabled:
-            prepare_write = partial(self.prepare_record_write, route, request_id)
+    async def model_request(
+        self, route: ModelRoute, handler: ModelHandler, ctx: Context
+    ) -> Response:
         records = Records(
-            Fields(ctx, resolve_relation, public=route.public),
-            route.bound or route.page.resource,
-            prepare_write,
+            Fields(
+                ctx,
+                partial(self.registry.resolve_relation, ctx=ctx, surface=route.surface),
+                public=route.public,
+            ),
+            route.resource,
+            partial(self.prepare_record_write, route, ctx.request.state.obox_request_id)
+            if self.registry.history_enabled or self.registry.comments_enabled
+            else None,
         )
-        if route.surface == "api":
-            if route.method not in {"GET", "HEAD"} and route.action != "query":
-                csrf_check(ctx.csrf_token, ctx.request.headers.get("X-CSRF-Token", ""))
-            return await run_api(route, ctx, records)
-        if route.action == "list":
-            return await grid_route(route, ctx, self.renderer, records)
         if (
             route.public
+            and route.surface == "html"
             and route.action == "create"
             and route.method == "GET"
             and not ctx.csrf_token
         ):
             cookie = Response()
             csrf = await new_session(ctx, cookie, self.config)
-            response = await form_route(
-                route, replace(ctx, csrf_token=csrf), self.renderer, records
-            )
+            response = await handler(route, replace(ctx, csrf_token=csrf), records)
             response.headers["Set-Cookie"] = cookie.headers["Set-Cookie"]
             return response
-        return await form_route(route, ctx, self.renderer, records)
+        return await handler(route, ctx, records)
 
     async def prepare_record_write(
-        self, route: Route, request_id: str, records: Records, action: str, item: Base | None
+        self, route: ModelRoute, request_id: str, records: Records, action: str, item: Base | None
     ) -> tuple[Base | None, FinishWrite | None]:
         if action == "delete" and self.registry.comments_enabled:
             assert item is not None

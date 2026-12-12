@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from obox.apps.config import AppConfig
-from obox.apps.routes import InstalledApp, ModelPage, Route
+from obox.apps.routes import InstalledApp, ModelPage, ModelRoute, Route
 from obox.contrib.comments.models import CommentsBase
 from obox.views import BaseView
 
@@ -41,7 +41,7 @@ class CommentsConfig(AppConfig):
         base: str,
         surface: str,
         public: bool,
-    ) -> list[Route]:
+    ) -> list[ModelRoute]:
         resource = page.resource
         if public:
             raise ValueError(f"{resource.key}: comments cannot be public")
@@ -54,17 +54,16 @@ class CommentsConfig(AppConfig):
                 f"{resource.key}: attachment alias 'comments' is reserved for comments"
             )
 
-        routes: list[Route] = []
-        for method, suffix, route_action in COMMENT_ROUTES:
-            permission = "comments" if route_action == "comments" else "comment"
-            routes.append(
-                Route(
-                    method,
-                    f"{base}/{{item_id}}{suffix}",
-                    surface,
-                    route_action,
-                    resource.identity.permission(permission),
-                    page=page,
-                )
+        return [
+            ModelRoute(
+                method,
+                f"{base}/{{item_id}}{suffix}",
+                surface,
+                route_action,
+                resource.identity.permission(
+                    "comments" if route_action == "comments" else "comment"
+                ),
+                page=page,
             )
-        return routes
+            for method, suffix, route_action in COMMENT_ROUTES
+        ]
