@@ -15,8 +15,6 @@ class AnalyticsConfig(AppConfig):
     name = ANALYTICS_APP
     bundled = True
     depends_on = [AUTH_APP]
-    scripts = ["dashboard.js"]
-    styles = ["dashboard.css"]
 
     def page_routes(
         self, registry: "Registry", app: InstalledApp, view: type[AppPage]

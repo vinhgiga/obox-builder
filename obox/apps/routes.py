@@ -12,8 +12,7 @@ from obox.widgets import Widget
 
 HOME_PATH = "/obox"
 HOME_ROUTE = "obox-home"
-ASSET_ROUTE = "obox-assets"
-STATIC_ROUTE = "obox-app-static"
+OBOX_STATIC_ROUTE = "obox:static"
 
 
 @dataclass(slots=True)

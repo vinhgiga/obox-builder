@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any
 
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PackageLoader, select_autoescape
@@ -7,7 +6,6 @@ from starlette.responses import HTMLResponse
 from obox.apps.registry import Registry
 from obox.apps.routes import InstalledApp, Route
 from obox.core.i18n import gettext_noop
-from obox.core.names import url_slug
 from obox.core.principal import SUPERUSER_PERMISSION
 from obox.views import IndexView
 from obox.web.context import Context
@@ -34,30 +32,6 @@ class Renderer:
             for r in registry.routes
             if r.page and r.action == "list" and r.method == "GET" and r.surface == "html"
         ]
-        self.imports: dict[str, tuple[str, str]] = {}
-        self.styles: list[tuple[str, str]] = []
-        for app in registry.apps:
-            declarations: list[Any] = [app.config]
-            declarations.extend(page.view for page in registry.pages if page.app is app)
-            declarations.extend(
-                route.html_view
-                for route in registry.routes
-                if route.page is not None and route.page.app is app and route.html_view is not None
-            )
-            for source in declarations:
-                for script in getattr(source, "scripts", ()):
-                    self.imports[f"{app.name}/{script}"] = self.asset(app.name, script)
-                for css in getattr(source, "styles", ()):
-                    if (url := self.asset(app.name, css)) not in self.styles:
-                        self.styles.append(url)
-
-    @staticmethod
-    def asset(app: str, value: str) -> tuple[str, str]:
-        if value.startswith("/") or ".." in Path(value).parts:
-            raise ValueError(f"Asset must be relative to {app}/static")
-        if value.startswith(f"{app}/"):
-            value = value[len(app) + 1 :]
-        return url_slug(app), value
 
     async def fragment(
         self,
@@ -70,6 +44,7 @@ class Renderer:
         locale = ctx.locale if ctx is not None else locale or self.localization.default
         if ctx is not None:
             values["ctx"] = ctx
+            values["url_for"] = lambda name, **params: ctx.request.url_for(name, **params).path
         return await self.environment.get_template(template).render_async(
             _=locale.gettext,
             pgettext=locale.pgettext,
@@ -179,11 +154,7 @@ class Renderer:
             content=content,
             ctx=ctx,
             csrf=csrf,
-            imports={
-                name: ctx.asset(filename, app=slug)
-                for name, (slug, filename) in self.imports.items()
-            },
-            styles=[ctx.asset(filename, app=slug) for slug, filename in self.styles],
+            asset_apps=self.registry.apps,
             links=self.links(ctx),
             app_name=translate(label(app.name)) if app else "",
             app_url=ctx.url_for(home) if home else "",

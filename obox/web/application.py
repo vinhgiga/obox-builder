@@ -133,9 +133,9 @@ class Obox:
 
     async def handle_request(self, route: Route, request: Request, request_id: str) -> Response:
         ctx: Context | None = None
-        if route.action in {"asset", "static"} and route.page is None:
+        if route.action == "static" and route.page is None:
             try:
-                return self.asset(route, request)
+                return self.static_file(route, request)
             except RequestError as error:
                 return Response(status_code=error.status)
         locale = (
@@ -223,15 +223,11 @@ class Obox:
         )
         return self.renderer.html(html, locale, status=error.status)
 
-    def asset(self, route: Route, request: Request) -> FileResponse:
-        directory = STATIC
-        if route.action == "static":
-            slug = request.path_params["app"]
-            app = next((app for app in self.registry.apps if app.slug == slug), None)
-            if app is None:
-                raise not_found()
-            directory = (app.path / "static" / app.name).resolve()
-        file = (directory / request.path_params["asset"]).resolve()
+    def static_file(self, route: Route, request: Request) -> FileResponse:
+        directory = (
+            (route.app.path / "static" / route.app.name).resolve() if route.app else STATIC
+        )
+        file = (directory / request.path_params["path"]).resolve()
         if not file.is_relative_to(directory) or not file.is_file():
             raise not_found()
         return FileResponse(file)

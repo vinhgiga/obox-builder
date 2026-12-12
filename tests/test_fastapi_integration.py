@@ -8,21 +8,20 @@ from obox import IndexView, Obox, Schema
 from obox.apps.registry import Registry, Route
 from obox.conf import Settings
 from obox.web import application
-from obox.web.context import Context
 
 from tests.conftest import serve
 from tests.test_foundation import PASSWORD
 
 
-async def test_shell_reverses_asset_route_under_root_path(tmp_path, monkeypatch):
+async def test_shell_reverses_static_route_under_root_path(tmp_path, monkeypatch):
     add_route = Registry.add_route
 
-    def relocate_asset(registry: Registry, route: Route) -> None:
-        if route.action == "asset":
-            route = replace(route, path="/assets/{asset:path}")
+    def relocate_static(registry: Registry, route: Route) -> None:
+        if route.action == "static" and route.app is None:
+            route = replace(route, path="/assets/obox/{path:path}")
         add_route(registry, route)
 
-    monkeypatch.setattr(Registry, "add_route", relocate_asset)
+    monkeypatch.setattr(Registry, "add_route", relocate_static)
     monkeypatch.setattr(application, "STATIC", tmp_path)
     (tmp_path / "obox.css").write_text("body {}")
     (tmp_path / "tệp #%.css").write_text("main {}")
@@ -32,9 +31,10 @@ async def test_shell_reverses_asset_route_under_root_path(tmp_path, monkeypatch)
 
     @app.get("/asset-links")
     async def asset_links(request: Request):
-        async with framework.sessions() as session:
-            ctx = Context(request, session, None)
-            return [ctx.asset("tệp #%.css"), ctx.asset("vendor/a?b.css")]
+        return [
+            request.url_for("obox:static", path="/tệp #%.css").path,
+            request.url_for("obox:static", path="/vendor/a?b.css").path,
+        ]
 
     async with (
         app.router.lifespan_context(app),
@@ -45,14 +45,14 @@ async def test_shell_reverses_asset_route_under_root_path(tmp_path, monkeypatch)
         base = "/gateway/backoffice"
         home = await client.get(f"{base}/obox")
         assert home.is_success
-        assert f'href="{base}/assets/obox.css"' in home.text
-        assert f'href="{base}/assets/vendor/tabler/tabler.min.css"' in home.text
+        assert f'href="{base}/assets/obox/obox.css"' in home.text
+        assert f'href="{base}/assets/obox/vendor/tabler/tabler.min.css"' in home.text
         assert f'href="{base}/obox"' in home.text
-        assert (await client.get(f"{base}/assets/obox.css")).text == "body {}"
+        assert (await client.get(f"{base}/assets/obox/obox.css")).text == "body {}"
         links = (await client.get("/gateway/asset-links")).json()
         assert links == [
-            f"{base}/assets/t%E1%BB%87p%20%23%25.css",
-            f"{base}/assets/vendor/a%3Fb.css",
+            f"{base}/assets/obox/t%E1%BB%87p%20%23%25.css",
+            f"{base}/assets/obox/vendor/a%3Fb.css",
         ]
         assert (await client.get(links[0])).text == "main {}"
 
@@ -185,7 +185,7 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
 
         home_page = await client.get("/backoffice/obox")
         assert home_page.status_code == 200
-        assert "/backoffice/obox/assets/obox.css" in home_page.text
+        assert "/backoffice/static/obox/obox.css" in home_page.text
         assert "X-Request-ID" in home_page.headers
         assert events[-1] == "dependency"
         app_home_path = "/backoffice/obox/apps/fixture-app"
@@ -195,7 +195,7 @@ async def test_include_router_preserves_host_configuration(framework, monkeypatc
         app_home = await client.get(app_home_path)
         assert app_home.status_code == 200
         assert 'href="/backoffice/fixture-app/article"' not in app_home.text
-        assert (await client.get("/backoffice/obox/assets/obox.css")).status_code == 200
+        assert (await client.get("/backoffice/static/obox/obox.css")).status_code == 200
         anon = await client.get("/backoffice/fixture-app/article")
         assert anon.headers["Location"] == "/backoffice/obox/auth/login"
 

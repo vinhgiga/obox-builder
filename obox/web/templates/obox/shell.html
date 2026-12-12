@@ -5,16 +5,18 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="htmx-config" content='{"historyCacheSize":0,"historyRestoreAsHxRequest":false,"allowEval":false,"allowScriptTags":false}'>
   <title>{{ title }} · Obox</title>
-  <link rel="stylesheet" href="{{ ctx.asset('vendor/tabler/tabler.min.css') }}">
-  <link rel="stylesheet" href="{{ ctx.asset('vendor/tabler-icons/tabler-icons.min.css') }}">
-  <link rel="stylesheet" href="{{ ctx.asset('obox.css') }}">
-  {% for url in styles %}<link rel="stylesheet" href="{{ url }}">{% endfor %}
-  <script type="importmap" id="obox-imports" nonce="{{ ctx.request.state.obox_script_nonce }}">{{ {'imports': imports}|tojson }}</script>
-  <script src="{{ ctx.asset('vendor/vanilla-calendar-pro/index.js') }}" defer></script>
-  <script src="{{ ctx.asset('vendor/tabler/tabler.min.js') }}" defer></script>
-  <script src="{{ ctx.asset('htmx.min.js') }}" defer></script>
-  <script src="{{ ctx.asset('grid.js') }}" type="module"></script>
-  <script src="{{ ctx.asset('selects.js') }}" type="module"></script>
+  <link rel="stylesheet" href="{{ url_for('obox:static', path='/vendor/tabler/tabler.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('obox:static', path='/vendor/tabler-icons/tabler-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('obox:static', path='/obox.css') }}">
+  {% for asset_app in asset_apps %}
+    {% set asset_template = 'obox/assets/' ~ asset_app.slug ~ '.html' %}
+    {% include asset_template ignore missing %}
+  {% endfor %}
+  <script src="{{ url_for('obox:static', path='/vendor/vanilla-calendar-pro/index.js') }}" defer></script>
+  <script src="{{ url_for('obox:static', path='/vendor/tabler/tabler.min.js') }}" defer></script>
+  <script src="{{ url_for('obox:static', path='/htmx.min.js') }}" defer></script>
+  <script src="{{ url_for('obox:static', path='/grid.js') }}" type="module"></script>
+  <script src="{{ url_for('obox:static', path='/selects.js') }}" type="module"></script>
 </head>
 <body hx-boost="true" hx-target="#shell" hx-swap="outerHTML" hx-history="false">
   {% include "obox/page.html" %}

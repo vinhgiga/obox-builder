@@ -76,8 +76,6 @@ class GridView(PageView):
     sort: ClassVar[Sequence[FieldName]] = []
     group: ClassVar[Sequence[FieldName]] = []
     summaries: ClassVar[dict[str, str]] = {}
-    scripts: ClassVar[list[str]] = []
-    styles: ClassVar[list[str]] = []
 
 
 class DetailView(PageView):
@@ -112,8 +110,6 @@ class ModelView[T: Base]:
     update_schema: ClassVar[type[Schema] | None] = None
     labels: ClassVar[dict[str, str]] = {}
     widgets: ClassVar[dict[str, Widget]] = {}
-    scripts: ClassVar[list[str]] = []
-    styles: ClassVar[list[str]] = []
 
     def __init__(self, ctx: ResourceContext):
         self.ctx = ctx

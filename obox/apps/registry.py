@@ -10,11 +10,10 @@ from sqlalchemy.orm import configure_mappers
 
 from obox.apps.config import AppConfig
 from obox.apps.routes import (
-    ASSET_ROUTE,
     HOME_PATH,
     HOME_ROUTE,
     INDEX_ROUTE,
-    STATIC_ROUTE,
+    OBOX_STATIC_ROUTE,
     InstalledApp,
     ModelPage,
     Route,
@@ -46,11 +45,10 @@ from obox.views import (
 )
 
 __all__ = [
-    "ASSET_ROUTE",
     "HOME_PATH",
     "HOME_ROUTE",
     "INDEX_ROUTE",
-    "STATIC_ROUTE",
+    "OBOX_STATIC_ROUTE",
     "InstalledApp",
     "ModelPage",
     "Registry",
@@ -223,19 +221,29 @@ class Registry:
             for route in app.config.extra_routes(self.settings):
                 self.add_route(route)
         self.add_route(
-            Route("GET", "/obox/assets/{asset:path}", "html", "asset", "", True, name=ASSET_ROUTE)
-        )
-        self.add_route(
             Route(
                 "GET",
-                "/obox/static/{app}/{asset:path}",
+                "/static/obox/{path:path}",
                 "html",
                 "static",
                 "",
                 True,
-                name=STATIC_ROUTE,
+                name=OBOX_STATIC_ROUTE,
             )
         )
+        for app in self.apps:
+            self.add_route(
+                Route(
+                    "GET",
+                    f"/static/{app.slug}/{{path:path}}",
+                    "html",
+                    "static",
+                    "",
+                    True,
+                    app=app,
+                    name=f"{app.slug}:static",
+                )
+            )
 
     def add_route(self, route: Route) -> None:
         shape = (route.method, re.sub(r"\{[^}]+\}", "{}", route.path))

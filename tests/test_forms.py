@@ -30,7 +30,7 @@ async def test_standalone_form_submission(framework_app):
         page = await client.get(FORM_URL)
         assert page.status_code == 200
         assert 'value="Status update"' in page.text
-        assert (await client.get("/obox/assets/selects.js")).status_code == 200
+        assert (await client.get("/static/obox/selects.js")).status_code == 200
         assert (await client.post(FORM_URL, data={"subject": "Hello"})).status_code == 403
 
         data = {"_csrf": csrf, "to": ["sales", "support"], "cc": "engineering", "subject": "x"}

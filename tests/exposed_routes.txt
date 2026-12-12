@@ -1,11 +1,9 @@
 GET    /obox html index public
 GET    /obox/apps/notes html home public
 GET    /obox/apps/polls html home public
-GET    /obox/assets/{asset:path} html asset public
 GET    /obox/auth/login html login public
 POST   /obox/auth/login html login public
 POST   /obox/auth/logout html logout public
-GET    /obox/static/{app}/{asset:path} html static public
 GET    /polls/choice html list polls.choice.list
 GET    /polls/choice/new html create polls.choice.create
 POST   /polls/choice/new html create polls.choice.create
@@ -30,6 +28,11 @@ GET    /reset-password html reset_password authenticated
 POST   /reset-password html reset_password authenticated
 GET    /role html admin_role admin.auth.superuser
 POST   /role html admin_role admin.auth.superuser
+GET    /static/auth/{path:path} html static public
+GET    /static/history/{path:path} html static public
+GET    /static/notes/{path:path} html static public
+GET    /static/obox/{path:path} html static public
+GET    /static/polls/{path:path} html static public
 GET    /user html admin_user admin.auth.superuser
 POST   /user html admin_user admin.auth.superuser
 GET    /user/{user_id} html admin_user admin.auth.superuser

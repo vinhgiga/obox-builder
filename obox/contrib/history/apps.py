@@ -14,8 +14,6 @@ class HistoryConfig(AppConfig):
     depends_on = ["auth"]
     model_actions = ["history"]
     migration_metadata = history_table.metadata
-    scripts = ["record-history.js"]
-    styles = ["history.css"]
 
     def model_routes(
         self,

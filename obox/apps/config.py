@@ -29,8 +29,6 @@ class AppConfig(Generic[SettingsT]):
     migration_metadata: ClassVar[MetaData | None] = None
     routes: ClassVar[list[type[ModelView[Any] | AppPage | FormView]]] = []
     home_view: ClassVar[type[HomeView]] = HomeView
-    scripts: ClassVar[list[str]] = []
-    styles: ClassVar[list[str]] = []
 
     def extra_routes(self, settings: "Settings") -> list["Route"]:
         return []

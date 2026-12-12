@@ -25,8 +25,6 @@ class CommentsConfig(AppConfig):
     depends_on = ["auth"]
     model_actions = ["comments"]
     migration_metadata = CommentsBase.metadata
-    scripts = ["comments.js"]
-    styles = ["comments.css"]
 
     def model_routes(
         self,

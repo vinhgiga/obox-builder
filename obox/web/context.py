@@ -4,7 +4,7 @@ from urllib.parse import quote
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from obox.apps.routes import ASSET_ROUTE, HOME_PATH, HOME_ROUTE, STATIC_ROUTE, Route
+from obox.apps.routes import HOME_PATH, HOME_ROUTE, Route
 from obox.core.principal import Principal
 from obox.web.i18n import Localizer
 
@@ -32,12 +32,6 @@ class Context:
             for key, value in params.items()
         }
         return self.request.url_for(name, **encoded).path
-
-    def asset(self, filename: str, *, app: str | None = None) -> str:
-        asset = quote(filename, safe="/")
-        if app is None:
-            return self.request.url_for(ASSET_ROUTE, asset=asset).path
-        return self.request.url_for(STATIC_ROUTE, app=quote(app, safe=""), asset=asset).path
 
     @property
     def permissions(self) -> frozenset[str]:

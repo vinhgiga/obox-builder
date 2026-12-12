@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from jinja2 import TemplateNotFound
 from obox.apps.registry import Registry
 from obox.conf import Settings
 from obox.contrib.analytics import Dashboard, Number, Sum
@@ -258,8 +259,8 @@ def test_analytics_is_opt_in(monkeypatch):
     registry = Registry(settings)
     renderer = Renderer(registry)
     assert not any(route.dashboard for route in registry.routes)
-    assert "analytics/dashboard.js" not in renderer.imports
-    assert ("analytics", "dashboard.css") not in renderer.styles
+    with pytest.raises(TemplateNotFound):
+        renderer.environment.get_template("obox/assets/analytics.html")
     assert renderer.localization.select("vi").gettext("Try again") == "Try again"
 
     analytics = Registry(
@@ -318,7 +319,7 @@ async def test_browser_dashboard(framework, sales):
             await route.continue_()
 
         await page.route(f"**{PANEL}/*", handle)
-        await page.route("**/obox/static/analytics/dashboard.js", handle_script)
+        await page.route("**/static/analytics/dashboard.js", handle_script)
         await page.goto(url + PAGE, wait_until="domcontentloaded")
         try:
             await asyncio.wait_for(loading_script.wait(), timeout=5)

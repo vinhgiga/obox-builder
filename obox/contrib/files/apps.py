@@ -24,7 +24,6 @@ class FilesConfig(AppConfig):
     bundled = True
     depends_on = ["auth"]
     migration_metadata = FilesBase.metadata
-    scripts = ["files.js"]
 
     def extra_routes(self, settings: Settings) -> list[Route]:
         return [route for routes in FILE_ROUTES.values() for route in routes.values()]

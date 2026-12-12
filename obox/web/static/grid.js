@@ -8,11 +8,6 @@ function translate(node, message) {
   return messages.get(node.closest("[data-grid]"))?.[message] ?? message;
 }
 
-const initial = document.getElementById("obox-imports");
-for (const moduleName of Object.keys(JSON.parse(initial?.textContent ?? "{}").imports ?? {})) {
-  import(moduleName);
-}
-
 document.addEventListener("htmx:beforeSwap", (event) => {
   const { target, xhr } = event.detail;
   const grid = target?.closest("[data-grid]");
