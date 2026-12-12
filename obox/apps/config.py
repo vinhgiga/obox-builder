@@ -1,17 +1,16 @@
 from functools import cache
 from types import get_original_bases
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, cast, get_args, get_origin
+from typing import TYPE_CHECKING, ClassVar, Generic, cast, get_args, get_origin
 
 from pydantic_settings import BaseSettings
 from sqlalchemy import MetaData
 from typing_extensions import TypeVar
 
-from obox.views import AppPage, FormView, HomeView, ModelView
+from obox.views import BaseView, HomeView
 
 if TYPE_CHECKING:
     from obox.apps.registry import Registry
-    from obox.apps.routes import InstalledApp, ModelPage, Route
-    from obox.conf import Settings
+    from obox.apps.routes import ModelPage, Route
 
 SettingsT = TypeVar("SettingsT", bound=BaseSettings, default=BaseSettings)
 
@@ -27,16 +26,8 @@ class AppConfig(Generic[SettingsT]):
     depends_on: ClassVar[list[str]] = []
     model_actions: ClassVar[list[str]] = []
     migration_metadata: ClassVar[MetaData | None] = None
-    routes: ClassVar[list[type[ModelView[Any] | AppPage | FormView]]] = []
+    routes: ClassVar[list[type[BaseView]]] = []
     home_view: ClassVar[type[HomeView]] = HomeView
-
-    def extra_routes(self, settings: "Settings") -> list["Route"]:
-        return []
-
-    def page_routes(
-        self, registry: "Registry", app: "InstalledApp", view: type[AppPage]
-    ) -> list["Route"]:
-        raise ValueError(f"{app.name}: {self.name} cannot register {view.__name__}")
 
     def model_routes(
         self,

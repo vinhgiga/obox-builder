@@ -1,8 +1,13 @@
+from typing import TYPE_CHECKING
+
 from obox.apps.config import AppConfig
-from obox.apps.routes import Route
-from obox.conf import Settings
+from obox.apps.routes import InstalledApp, Route
 from obox.contrib.auth.models import AuthBase
 from obox.core.principal import SUPERUSER_PERMISSION
+from obox.views import BaseView
+
+if TYPE_CHECKING:
+    from obox.apps.registry import Registry
 
 AUTH_APP = "auth"
 LOGIN_PATH = "/obox/auth/login"
@@ -13,12 +18,9 @@ RESET_PATH = "/reset-password"
 USER_PATH = ADMIN_PATHS["admin_user"] + "/{user_id}"
 
 
-class AuthConfig(AppConfig):
-    name = AUTH_APP
-    bundled = True
-    migration_metadata = AuthBase.metadata
-
-    def extra_routes(self, settings: Settings) -> list[Route]:
+class _AuthRoutes(BaseView):
+    @classmethod
+    def bind_routes(cls, registry: "Registry", app: InstalledApp) -> list[Route]:
         routes = [
             Route("GET", "/v0/auth/csrf", "api", "csrf", "", True),
             Route("GET", LOGIN_PATH, "html", "login", "", True, name=LOGIN_ROUTE),
@@ -46,7 +48,7 @@ class AuthConfig(AppConfig):
             ),
             Route("POST", RESET_PATH, "html", "reset_password", "", authenticated_only=True),
         ]
-        if settings.admin_enabled:
+        if registry.settings.admin_enabled:
             admin = [
                 (
                     method,
@@ -69,3 +71,10 @@ class AuthConfig(AppConfig):
                 for method, path, action, name in admin
             )
         return routes
+
+
+class AuthConfig(AppConfig):
+    name = AUTH_APP
+    bundled = True
+    migration_metadata = AuthBase.metadata
+    routes = [_AuthRoutes]

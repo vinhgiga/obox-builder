@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from obox.resource import ModelResource
     from obox.schema import Schema
     from obox.views import (
+        BaseView,
         CreateView,
         DeleteView,
         DetailView,
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AppConfig",
     "Autocomplete",
+    "BaseView",
     "Context",
     "CreateView",
     "DeleteView",

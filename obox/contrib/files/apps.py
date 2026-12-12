@@ -1,8 +1,13 @@
+from typing import TYPE_CHECKING
+
 from obox.apps.config import AppConfig
-from obox.apps.routes import Route
-from obox.conf import Settings
+from obox.apps.routes import InstalledApp, Route
 from obox.contrib.files.fields import ACCESS, CREATE_UPLOAD_PATH, UPLOAD_PATH
 from obox.contrib.files.models import FilesBase
+from obox.views import BaseView
+
+if TYPE_CHECKING:
+    from obox.apps.registry import Registry
 
 FILE_ROUTES = {
     creating: {
@@ -19,11 +24,15 @@ FILE_ROUTES = {
 }
 
 
+class _FileRoutes(BaseView):
+    @classmethod
+    def bind_routes(cls, registry: "Registry", app: InstalledApp) -> list[Route]:
+        return [route for routes in FILE_ROUTES.values() for route in routes.values()]
+
+
 class FilesConfig(AppConfig):
     name = "files"
     bundled = True
     depends_on = ["auth"]
     migration_metadata = FilesBase.metadata
-
-    def extra_routes(self, settings: Settings) -> list[Route]:
-        return [route for routes in FILE_ROUTES.values() for route in routes.values()]
+    routes = [_FileRoutes]

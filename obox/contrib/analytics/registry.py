@@ -6,7 +6,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any, cast
 
 from obox.apps.routes import Route
-from obox.contrib.analytics.views import Bar, Count, Dashboard, Donut, Months, Number, Pivot, Sum
+from obox.contrib.analytics.views import Bar, Count, Donut, Months, Number, Pivot, Sum
 from obox.core.errors import RequestError
 from obox.core.names import IDENTIFIER, snake_case
 from obox.query.compiler import NUMERIC
@@ -14,7 +14,7 @@ from obox.query.operators import value_as
 
 if TYPE_CHECKING:
     from obox.apps.routes import InstalledApp, ModelPage
-    from obox.contrib.analytics.views import DashboardPanel
+    from obox.contrib.analytics.views import Dashboard, DashboardPanel
     from obox.query.state import Json
     from obox.resource.meta import Resource
 
@@ -40,9 +40,9 @@ class DashboardPage:
     panels: dict[str, DashboardSlot]
 
 
-def dashboard_routes(app: InstalledApp, view: object, pages: list[ModelPage]) -> list[Route]:
-    if not isinstance(view, type) or not issubclass(view, Dashboard):
-        raise ValueError(f"{app.name}: routes requires Dashboard subclasses")
+def dashboard_routes(
+    app: InstalledApp, view: type[Dashboard], pages: list[ModelPage]
+) -> list[Route]:
     name = view.name or snake_case(view.__name__.removesuffix("Dashboard"))
     key = f"{app.name}.{name}"
     if not IDENTIFIER.fullmatch(name) or any(

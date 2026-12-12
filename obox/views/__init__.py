@@ -50,8 +50,10 @@ class IndexView:
     template: ClassVar[str] = "obox/index.html"
 
 
-class AppPage:
-    provider: ClassVar[str]
+class BaseView:
+    name: ClassVar[str] = ""
+    template_name: ClassVar[str] = ""
+    public: ClassVar[bool] = False
 
 
 class HomeView:
@@ -91,15 +93,12 @@ class UpdateView(PageView): ...
 class DeleteView(PageView): ...
 
 
-class FormView:
-    name: ClassVar[str]
-    template_name: ClassVar[str]
+class FormView(BaseView):
     schema: ClassVar[type[Schema]]
     success_url: ClassVar[str]
 
 
-class ModelView[T: Base]:
-    name: ClassVar[str] = ""
+class ModelView[T: Base](BaseView):
     resource: type[ModelResource[T]]
     views: ClassVar[Sequence[str | type[PageView]]] = []
     apis: ClassVar[Sequence[str]] = []
@@ -117,7 +116,7 @@ class ModelView[T: Base]:
 
 
 __all__ = [
-    "AppPage",
+    "BaseView",
     "CreateView",
     "DeleteView",
     "DetailView",

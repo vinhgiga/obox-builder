@@ -3,14 +3,81 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 
 import httpx
+import pytest
 from fastapi import Depends, FastAPI, Request
-from obox import IndexView, Obox, Schema
+from obox import BaseView, IndexView, Obox, Schema
 from obox.apps.registry import Registry, Route
 from obox.conf import Settings
 from obox.web import application
 
 from tests.conftest import serve
-from tests.test_foundation import PASSWORD
+from tests.fixture_app.apps import FixtureConfig
+from tests.test_foundation import PASSWORD, login
+
+
+class HelpView(BaseView):
+    name = "help"
+    template_name = "fixture_app/help.html"
+
+
+async def test_template_views_under_root_path(framework, monkeypatch):
+    class PublicHelp(HelpView):
+        name = "public_help"
+        public = True
+
+    monkeypatch.setattr(FixtureConfig, "routes", [HelpView, *FixtureConfig.routes, PublicHelp])
+    obox = Obox(framework.config)
+    assert "fixture_app.help.view" in obox.registry.permissions
+    assert "fixture_app.public_help.view" not in obox.registry.permissions
+
+    app = FastAPI()
+    app.include_router(obox.router, prefix="/backoffice")
+    base = "/gateway/backoffice"
+    home = "/obox/apps/fixture-app"
+    public = "/fixture-app/public-help"
+    restricted = "/fixture-app/help"
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, root_path="/gateway"),
+            base_url=f"http://test{base}",
+        ) as client,
+    ):
+        assert (await client.get(restricted)).headers["Location"] == f"{base}/obox/auth/login"
+        links = (await client.get(home)).text
+        assert f'href="{base}{public}"' in links
+        assert f'href="{base}{restricted}"' not in links
+        page = await client.get(public)
+        assert page.status_code == 200
+        assert "<title>Public Help · Obox</title>" in page.text
+        assert f'href="{base}{home}">Application home</a>' in page.text
+
+        await login(client, "reader")
+        assert (await client.get(restricted)).status_code == 403
+        assert f'href="{base}{restricted}"' not in (await client.get(home)).text
+
+        await login(client)
+        page = await client.get(restricted)
+        assert page.status_code == 200
+        assert "<title>Help · Obox</title>" in page.text
+        links = (await client.get(home)).text
+        assert links.index(f'href="{base}{restricted}"') < links.index(f'href="{base}{public}"')
+
+
+def test_template_view_startup_validation(monkeypatch):
+    class MissingTemplate(BaseView):
+        name = "help"
+
+    settings = Settings(apps=["tests.fixture_app"], _env_file=None)
+    monkeypatch.setattr(FixtureConfig, "routes", [BaseView])
+    with pytest.raises(ValueError, match="requires a valid view name"):
+        Registry(settings)
+    monkeypatch.setattr(FixtureConfig, "routes", [MissingTemplate])
+    with pytest.raises(ValueError, match="requires a template_name"):
+        Registry(settings)
+    monkeypatch.setattr(FixtureConfig, "routes", [HelpView, HelpView])
+    with pytest.raises(ValueError, match="Duplicate route GET /fixture-app/help"):
+        Registry(settings)
 
 
 async def test_shell_reverses_static_route_under_root_path(tmp_path, monkeypatch):

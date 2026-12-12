@@ -4,7 +4,7 @@ from importlib import import_module
 from importlib.util import find_spec, resolve_name
 from pathlib import Path
 from types import ModuleType
-from typing import Any, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 from sqlalchemy.orm import configure_mappers
 
@@ -32,7 +32,7 @@ from obox.resource.meta import Resource
 from obox.schema import Schema
 from obox.views import (
     Action,
-    AppPage,
+    BaseView,
     CreateView,
     DeleteView,
     DetailView,
@@ -91,6 +91,12 @@ def load_app_config(entry: str) -> InstalledApp:
     return InstalledApp(configs[0](), Path(package.__file__).parent, entry)
 
 
+@runtime_checkable
+class _RouteBinding(Protocol):
+    @classmethod
+    def bind_routes(cls, registry: "Registry", app: InstalledApp) -> list[Route]: ...
+
+
 class Registry:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -120,9 +126,7 @@ class Registry:
             raise ValueError("Table prefix obox_ is reserved for framework tables")
         for app in self.apps:
             for view in cast("list[object]", app.config.routes):
-                if not isinstance(view, type) or not issubclass(
-                    view, (ModelView, FormView, AppPage)
-                ):
+                if not isinstance(view, type) or not issubclass(view, BaseView):
                     raise ValueError(f"{app.name}: invalid route declaration {view!r}")
                 if issubclass(view, ModelView):
                     self.add_page(app, cast(type[ModelView[Any]], view))
@@ -163,18 +167,19 @@ class Registry:
                     ]
                     routes.sort(key=lambda r: (r.surface != "html", r.action != "list"))
                 else:
-                    start = len(self.routes)
                     if issubclass(view, FormView):
-                        self.add_form_routes(app, getattr(view, "name", ""), view)
+                        routes = self.form_routes(app, view)
+                    elif issubclass(view, _RouteBinding):
+                        routes = view.bind_routes(self, app)
                     else:
-                        provider = configs.get(view.provider)
-                        if provider is None:
-                            raise ValueError(
-                                f"{app.name}: routes requires {view.provider} in Settings.apps"
-                            )
-                        for route in provider.page_routes(self, app, view):
-                            self.add_route(route)
-                    routes = self.routes[start : start + 1]
+                        routes = [self.template_route(app, view)]
+                    for route in routes:
+                        self.add_route(route)
+                    routes = [
+                        route
+                        for route in routes
+                        if route.app is app and route.method == "GET" and route.surface == "html"
+                    ][:1]
                 app.navigation.append(routes)
         self.add_framework_routes()
 
@@ -218,8 +223,6 @@ class Registry:
         for app in self.apps:
             if not app.config.bundled:
                 self.add_route(Route("GET", app.home_path, "html", "home", "", True, app=app))
-            for route in app.config.extra_routes(self.settings):
-                self.add_route(route)
         self.add_route(
             Route(
                 "GET",
@@ -266,14 +269,32 @@ class Registry:
         if route.page:
             route.page.routes.append(route)
 
-    def add_form_routes(self, app: InstalledApp, name: object, form: object) -> None:
+    @staticmethod
+    def template_route(app: InstalledApp, view: type[BaseView]) -> Route:
+        name = getattr(view, "name", "")
+        if not isinstance(name, str) or not IDENTIFIER.fullmatch(name):
+            raise ValueError(f"{app.name}: {view.__name__} requires a valid view name")
+        template = getattr(view, "template_name", "")
+        if not isinstance(template, str) or not template.strip():
+            raise ValueError(f"{app.name}.{name}: template view requires a template_name")
+        public = view.public is True
+        permission = "" if public else ResourceName(app.name, name).permission("view")
+        return Route(
+            "GET",
+            app.page_path(name),
+            "html",
+            "view",
+            permission,
+            public,
+            app=app,
+            template_view=view,
+        )
+
+    @staticmethod
+    def form_routes(app: InstalledApp, form: type[FormView]) -> list[Route]:
+        name = getattr(form, "name", "")
         key = f"{app.name}.{name}"
-        if (
-            not isinstance(name, str)
-            or not IDENTIFIER.fullmatch(name)
-            or not isinstance(form, type)
-            or not issubclass(form, FormView)
-        ):
+        if not isinstance(name, str) or not IDENTIFIER.fullmatch(name):
             raise ValueError(f"{key}: expected a form name and a FormView subclass")
         schema = getattr(form, "schema", None)
         if not isinstance(schema, type) or not issubclass(schema, Schema):
@@ -293,8 +314,10 @@ class Registry:
         if not callable(getattr(form, "handle", None)):
             raise ValueError(f"{key}: standalone form requires a handle method")
         path, permission = app.page_path(name), f"{key}.submit"
-        for method in ("GET", "POST"):
-            self.add_route(Route(method, path, "html", "submit", permission, form=form, app=app))
+        return [
+            Route(method, path, "html", "submit", permission, form=form, app=app)
+            for method in ("GET", "POST")
+        ]
 
     def add_page(self, app: InstalledApp, view: type[ModelView[Any]]) -> None:
         declaration = getattr(view, "resource", ModelResource)

@@ -18,7 +18,6 @@ LAYER = {name: level for level, packages in enumerate(LAYERS, 1) for name in pac
 LAYER.update(
     {
         "contrib": 5,
-        "contrib.analytics.views": 4,
         "contrib.analytics.web": 6,
         "contrib.auth.models": 2,
         "contrib.auth.web": 6,

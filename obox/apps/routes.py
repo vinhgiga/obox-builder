@@ -7,7 +7,7 @@ from typing import Any, Protocol
 from obox.apps.config import AppConfig
 from obox.core.names import url_slug
 from obox.resource.meta import Resource
-from obox.views import FormView, GridView, IndexView, ModelView, PageView, Slot
+from obox.views import BaseView, FormView, GridView, IndexView, ModelView, PageView, Slot
 from obox.widgets import Widget
 
 HOME_PATH = "/obox"
@@ -79,6 +79,7 @@ class Route:
     authenticated_only: bool = False
     form_widgets: dict[str, Widget] = field(default_factory=dict[str, Widget], hash=False)
     name: str = ""
+    template_view: type[BaseView] | None = None
 
     @property
     def submit(self) -> Route:

@@ -3,13 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from obox.views import AppPage
+from obox.views import BaseView
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from sqlalchemy.sql.elements import ColumnElement
 
+    from obox.apps.registry import Registry
+    from obox.apps.routes import InstalledApp, Route
     from obox.views import ModelView
 
 ANALYTICS_APP = "analytics"
@@ -84,10 +86,16 @@ class Pivot(Panel):
 type DashboardPanel = Number | Bar | Donut | Pivot
 
 
-class Dashboard(AppPage):
-    provider = ANALYTICS_APP
-    name: ClassVar[str] = ""
+class Dashboard(BaseView):
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""
     source: ClassVar[type[ModelView[Any]] | None] = None
     layout: ClassVar[list[str | tuple[str, ...]]] = []
+
+    @classmethod
+    def bind_routes(cls, registry: Registry, app: InstalledApp) -> list[Route]:
+        from obox.contrib.analytics.registry import dashboard_routes
+
+        if not any(installed.name == ANALYTICS_APP for installed in registry.apps):
+            raise ValueError(f"{app.name}: routes requires {ANALYTICS_APP} in Settings.apps")
+        return dashboard_routes(app, cls, registry.pages)

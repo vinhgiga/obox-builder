@@ -42,7 +42,7 @@ from obox.web.forms import form_route, standalone_form_route
 from obox.web.grid import grid_route
 from obox.web.http import navigate
 from obox.web.i18n import Localizer
-from obox.web.render import Renderer
+from obox.web.render import Renderer, label
 
 logger = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parent / "static"
@@ -250,6 +250,11 @@ class Obox:
                 return await account_route(route, ctx, self.renderer)
             if route.action in ADMIN_PATHS:
                 return await administration(route, ctx, self.renderer)
+            if route.template_view is not None:
+                view = route.template_view
+                return await self.renderer.page(
+                    ctx, view.template_name, ctx.locale.gettext(label(view.name)), route=route
+                )
             if route.app is not None:
                 return await self.renderer.home(ctx, route)
             return await self.renderer.index(ctx, route.index_view)

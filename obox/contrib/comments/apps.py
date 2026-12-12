@@ -1,9 +1,9 @@
 from typing import TYPE_CHECKING
 
 from obox.apps.config import AppConfig
-from obox.apps.routes import ModelPage, Route
-from obox.conf import Settings
+from obox.apps.routes import InstalledApp, ModelPage, Route
 from obox.contrib.comments.models import CommentsBase
+from obox.views import BaseView
 
 if TYPE_CHECKING:
     from obox.apps.registry import Registry
@@ -19,12 +19,19 @@ COMMENT_ROUTES = [
 ]
 
 
+class _CommentFeed(BaseView):
+    @classmethod
+    def bind_routes(cls, registry: "Registry", app: InstalledApp) -> list[Route]:
+        return [Route("GET", FEED, "api", "comment_feed", "", authenticated_only=True)]
+
+
 class CommentsConfig(AppConfig):
     name = "comments"
     bundled = True
     depends_on = ["auth"]
     model_actions = ["comments"]
     migration_metadata = CommentsBase.metadata
+    routes = [_CommentFeed]
 
     def model_routes(
         self,
@@ -61,6 +68,3 @@ class CommentsConfig(AppConfig):
                 )
             )
         return routes
-
-    def extra_routes(self, settings: Settings) -> list[Route]:
-        return [Route("GET", FEED, "api", "comment_feed", "", authenticated_only=True)]
