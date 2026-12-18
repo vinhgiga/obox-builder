@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .core import Context
     from .db import Model
+    from .ui import BulkAction
     from .views import RouteSpec
 import calendar
 import json
@@ -14,6 +15,7 @@ from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, inspect
 
+from .core import call
 from .i18n import gettext_noop
 from .query import Count, Query, Search, loaders, path, where
 from .views import CrudView
@@ -120,6 +122,45 @@ def render(ctx: Context, template: str, **data: Any):
     )
 
 
+async def bulk(ctx: Context, action: BulkAction, filtered: Any):
+    view = ctx.spec.view
+    model = view.model
+    form = action.form() if action.form else None
+    available = Query(model, where=view.where).compile(ctx)
+    apply = ctx.text("_apply") == "1"
+    across = not apply and ctx.text("_all") == "1"
+    raw: list[Any]
+    if apply:
+        if form is None:
+            raise HTTPException(422, gettext_noop("Invalid item"))
+        raw = ctx.form.getlist(form.selection_name)
+    else:
+        raw = json.loads(ctx.text("_ids"))
+    if type(raw) is not list:
+        raise HTTPException(422, gettext_noop("Invalid item"))
+    ids = {int(str(x)) for x in raw}
+    stmt = (available if apply else filtered).where(
+        ~model.id.in_(ids) if across else model.id.in_(ids)
+    )
+    selected = {row.id: row for row in await ctx.db.scalars(stmt.order_by(model.id))}
+    if not selected or (not across and ids != selected.keys()):
+        raise HTTPException(422, gettext_noop("Invalid item"))
+    rows = list(selected.values())
+    if form and not apply:
+        context = await form.context(ctx, rows, available)
+        return HTMLResponse(ctx.render(form.template_name, action=action, rows=rows, **context))
+
+    lock = getattr(getattr(model, "_policy", None), "lock_when", None)
+    if lock and await ctx.db.scalar(stmt.where(lock.sql(model, ctx))):
+        raise HTTPException(409)
+    values = await form.clean(ctx, rows) if form else {}
+    response = await call(action.handler, ctx, rows, **values)
+    if response is not None:
+        return response
+    ctx.emit("obox:saved", count=len(rows))
+    return HTMLResponse("", 204)
+
+
 async def grid(ctx: Context):
     v = ctx.spec.view
     m = v.model
@@ -153,6 +194,14 @@ async def grid(ctx: Context):
 
     def statement(**kw: Any):
         return Query(m, where=v.where, search=search, **kw).compile(ctx).where(filters)
+
+    bulk_actions = [a for a in v.bulk_actions if ctx.has_perm(a.perm)]
+    if ctx.request.method == "POST":
+        name = ctx.request.path_params["action"]
+        action = next((a for a in bulk_actions if a.name == name), None)
+        if not action:
+            raise HTTPException(403)
+        return await bulk(ctx, action, statement())
 
     stmt = statement(order_by=order)
     total = (
@@ -201,7 +250,7 @@ async def grid(ctx: Context):
             (keys[i], counts[i]) for i in range(len(keys)) if previous[: i + 1] != keys[: i + 1]
         ]
         previous = keys
-        rows.append((headers, links, [value(obj, k) for k in names]))
+        rows.append((obj.id, headers, links, [value(obj, k) for k in names]))
 
     def change(**kw: Any):
         params = {**p, **kw}
@@ -212,6 +261,7 @@ async def grid(ctx: Context):
     return render(
         ctx,
         "grid.html",
+        bulk_actions=bulk_actions,
         groups=[k.removeprefix("-") for k in grouping],
         kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
         config={

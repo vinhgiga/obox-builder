@@ -30,7 +30,7 @@
 {% endmacro %}
 
 {% macro multi_select(field, options, placeholder="") %}
-{% set selected = (field.value or [])|map('string')|list %}
+{% set selected = field.value if field.value is mapping else (field.value or [])|map('string')|list %}
 {% call _picker(field, placeholder, true) %}
 {% for value, label in options %}{{ _choice(field.name, value, label, selected) }}{% endfor %}
 {% endcall %}

@@ -1,0 +1,14 @@
+{% extends "bulk.html" %}
+{% block fields %}
+  <label class="mb-3">Biểu mẫu
+    <select class="form-select" name="template_id" required>
+      <option value="">Chọn biểu mẫu</option>
+      {% for template in templates %}<option value="{{ template.id }}">{{ template.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Chu kỳ
+    <textarea class="form-control" name="interval_pattern" rows="3" maxlength="512" required
+              placeholder="DTSTART:{{ ctx.today().strftime('%Y%m%d') }}&#10;RRULE:FREQ=MONTHLY;COUNT=12"></textarea>
+  </label>
+{% endblock %}
+{% block submit %}Lưu lịch{% endblock %}

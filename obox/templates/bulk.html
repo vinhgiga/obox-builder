@@ -1,0 +1,12 @@
+{% from "selects.html" import multi_select with context %}
+<form class="card card-body" method="post" hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="_apply" value="1">
+  <h2>{{ _(action.label) }}</h2>
+  {% block selection %}<div class="mb-3">{{ multi_select(picker, options) }}</div>{% endblock %}
+  {% block fields %}{% endblock %}
+  <div class="d-flex gap-2 mt-3">
+    <button class="btn btn-primary">{% block submit %}{{ _(action.label) }}{% endblock %}</button>
+    <button type="button" class="btn" onclick="this.closest('dialog').close()">{{ _('Close') }}</button>
+  </div>
+</form>

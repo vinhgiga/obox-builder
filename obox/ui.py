@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .db import Model
+    from .forms import BulkForm
     from .views import View
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -96,6 +97,16 @@ class Action(Button):
     def __init__(self, name: str, **kw: Any):
         super().__init__(**kw)
         self.name = name
+
+
+class BulkAction(Button):
+    def __init__(
+        self, name: str, *, label: str, perm: Any, handler: Any, form: type[BulkForm] | None = None
+    ):
+        super().__init__(label, perm=perm)
+        self.name = name
+        self.handler = handler
+        self.form = form
 
 
 class Link(Button):

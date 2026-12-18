@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from .db import Model
     from .query import Aggregate
-    from .ui import Inline, Link
+    from .ui import BulkAction, Inline, Link
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -25,6 +25,7 @@ class View:
     search: Sequence[str] = ()
     readonly_fields: Sequence[str] = ()
     inlines: Sequence[Inline] = ()
+    bulk_actions: Sequence[BulkAction] = ()
     row_actions: Sequence[Link] = ()
     summary: dict[str, Aggregate] = {}
     where: Any = None

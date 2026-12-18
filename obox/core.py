@@ -234,6 +234,11 @@ class Registry:
                         seen.add(spec.path)
                         self.routes[spec.name] = spec
                         self.permissions.update(codes(spec.perm))
+                        if spec.action == "list":
+                            if len({a.name for a in obj.bulk_actions}) != len(obj.bulk_actions):
+                                raise ValueError(f"Duplicate bulk action on {obj}")
+                            for bulk in obj.bulk_actions:
+                                self.permissions.update(codes(bulk.perm))
                         for action in getattr(obj, "actions", ()):
                             if isinstance(action, ui.Action):
                                 permission = getattr(action, "perm", spec.perm)

@@ -20,7 +20,7 @@ msgstr ""
 
 #: obox/contrib/analytics/web.py:181
 msgid "(Empty)"
-msgstr "Trống"
+msgstr "(Trống)"
 
 #: obox/contrib/files/web.py:337
 msgid "A comment upload needs a record ID"
@@ -1532,3 +1532,15 @@ msgstr "Kết quả trước"
 
 msgid "Next result"
 msgstr "Kết quả sau"
+
+msgid "Select loaded records"
+msgstr "Chọn các bản ghi đã tải"
+
+msgid "Select record {id}"
+msgstr "Chọn bản ghi {id}"
+
+msgid "selected"
+msgstr "đã chọn"
+
+msgid "Select all {count} records"
+msgstr "Chọn tất cả {count} bản ghi"

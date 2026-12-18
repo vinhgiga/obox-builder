@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from obox.uploads import purge
 from sqlalchemy import inspect
 
-from .models import Execution, ExecutionItem, TemplateItem
+from .models import Execution, ExecutionItem, Schedule, TemplateItem
 
 
 async def prepare_orders(ctx, template):
@@ -40,6 +40,20 @@ async def create_items(ctx, execution):
         raise HTTPException(422, "Biểu mẫu chưa có hạng mục")
     for key in ids:
         ctx.add(ExecutionItem(execution_id=execution.id, template_item_id=key))
+
+
+async def add_schedules(ctx, items, *, template_id, interval_pattern):
+    for item in items:
+        schedule = ctx.add(
+            Schedule(
+                item_id=item.id,
+                template_id=template_id,
+                interval_pattern=interval_pattern,
+                created_by_id=ctx.user.id,
+            )
+        )
+        await ctx.db.flush()
+        await generate(ctx, schedule)
 
 
 async def generate(ctx, schedule):

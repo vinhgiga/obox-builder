@@ -15,6 +15,7 @@ from obox.query import Count, Month
 from obox.ui import (
     Action,
     Autocomplete,
+    BulkAction,
     Button,
     Col,
     DatePickerInput,
@@ -29,9 +30,18 @@ from obox.ui import (
     Textarea,
 )
 
+from .forms import ScheduleForm
 from .models import Execution, Item, Schedule, Survey, Template, TemplateItem
 from .rules import ALL_OK, APPROVABLE, DUE_TODAY, OVERDUE, PENDING
-from .services import approve, create_items, generate, prepare_orders, purge_future, smart_fill
+from .services import (
+    add_schedules,
+    approve,
+    create_items,
+    generate,
+    prepare_orders,
+    purge_future,
+    smart_fill,
+)
 
 
 @route
@@ -39,6 +49,15 @@ class ItemCrud(CrudView):
     label = "Thiết bị"
     model = Item
     filters = ["category"]
+    bulk_actions = [
+        BulkAction(
+            "add_schedules",
+            label="Thêm lịch",
+            perm="checksheet.schedule.create",
+            form=ScheduleForm,
+            handler=add_schedules,
+        )
+    ]
     search = ["code", "name"]
 
 

@@ -346,7 +346,43 @@ function setupGrid(grid) {
   const termOf = text => text.trim().normalize().toLowerCase()
   let term = "", matches = [], index = -1, timer
   let visible = [], loading, failed = false, start = -1, end = -1
-  let loaded = (Number(grid.dataset.page)-1)*Number(grid.dataset.size)
+  const offset = (Number(grid.dataset.page)-1)*Number(grid.dataset.size)
+  let loaded = offset
+  const bulk = grid.querySelector("[data-bulk]")
+  const toggle = grid.querySelector("[data-select-all]")
+  const selected = new Set()
+  const total = Number(grid.dataset.total)
+  // Across all pages, the set contains the unchecked exceptions.
+  let across = false
+  function syncSelection() {
+    const count = across ? total - selected.size : selected.size
+    toggle.checked = count > 0 && (across ? !selected.size : count === loaded - offset)
+    toggle.indeterminate = count > 0 && !toggle.checked
+    bulk.hidden = !count
+    bulk.querySelector("[data-selected]").textContent = number.format(count)
+    bulk.querySelector("[data-across]").hidden = across || !toggle.checked || count === total
+    bulk.elements._ids.value = JSON.stringify([...selected])
+    bulk.elements._all.value = across ? "1" : "0"
+    for (const box of body.querySelectorAll("[data-select-row]"))
+      box.checked = across !== selected.has(box.value)
+  }
+  if (bulk) {
+    function choose(all, loaded) {
+      across = all
+      selected.clear()
+      if (loaded) for (const row of rows) if (row.id) selected.add(row.id)
+      syncSelection()
+    }
+    toggle.onchange = () => choose(false, toggle.checked)
+    bulk.querySelector("[data-across]").onclick = () => choose(true)
+    bulk.querySelector("[data-reset]").onclick = () => choose(false)
+    body.addEventListener("change", ({target}) => {
+      if (!target.matches("[data-select-row]")) return
+      if (target.checked !== across) selected.add(target.value)
+      else selected.delete(target.value)
+      syncSelection()
+    })
+  }
   function append(source) {
     let continuation = rows.length > 0
     for (let row of source.querySelectorAll("tbody tr")) {
@@ -366,7 +402,7 @@ function setupGrid(grid) {
         const cells = [...row.querySelectorAll("[data-field]")]
         if (cells.length) {
           loaded++
-          row = {actions:row.cells[0].innerHTML,
+          row = {id:row.querySelector("[data-select-row]")?.value, actions:row.cells[0].innerHTML,
             values:Object.fromEntries(cells.map(cell => [cell.dataset.field, cell.textContent]))}
         }
         row.parents = parents.slice()
@@ -375,6 +411,7 @@ function setupGrid(grid) {
       rows.push(row)
       if (!row.parents.some(p => p.collapsed)) visible.push(row)
     }
+    if (bulk) syncSelection()
     status.textContent = number.format(loaded) + " / " + number.format(Number(grid.dataset.total))
   }
   function rebuild() {
@@ -419,6 +456,7 @@ function setupGrid(grid) {
     const actions = node.insertCell()
     actions.className = "grid-actions"
     actions.innerHTML = row.actions
+    if (row.id) actions.querySelector("input").checked = across !== selected.has(row.id)
     order.forEach(key => {
       const value = row.values[key]
       const cell = node.insertCell()

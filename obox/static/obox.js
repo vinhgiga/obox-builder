@@ -68,9 +68,9 @@ document.addEventListener("change", e => {
 })
 document.addEventListener("obox:saved", e => {
   const modal = document.querySelector("#modal")
-  if (!modal?.open) return
+  if (!modal?.open && !document.querySelector('#main [data-bulk]')) return
   if (e.detail.next_url) htmx.ajax("GET", e.detail.next_url, {target: modal, swap: "innerHTML"})
-  else {
+  else if (modal?.open) {
     modal.close()
     modal.replaceChildren()
   }

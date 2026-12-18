@@ -70,6 +70,16 @@ obox-view .icon{font-size:16px}
 .grid-scroll td{background:white}
 .grid-scroll tr:hover td{background:#f6faff}
 .grid-scroll .table .grid-actions{width:135px;padding:0 5px;position:sticky;left:0;color:#687890}
+[data-bulk]:not([hidden]){display:flex;align-items:center;gap:10px}
+[data-bulk]:not([hidden]) + strong{display:none}
+.grid-actions input{width:16px;height:16px;margin:0 8px;vertical-align:middle;cursor:pointer;accent-color:#1264b5}
+.grid-actions:has(input) span{display:none}
+@media (hover:hover){
+  tr:not(:hover) .grid-actions:has([data-select-row]:not(:checked,:focus)) span{display:inline-block}
+  tr:not(:hover) [data-select-row]:not(:checked,:focus){position:absolute;opacity:0}
+}
+.grid-scroll tr:has([data-select-row]:checked) td{background:#edf5ff}
+#modal .obox-picker-pills{max-height:9rem;overflow:auto}
 .grid-actions span{display:inline-block;width:32px;text-align:center;font-size:12px}
 .grid-action{display:inline-flex;padding:3px;color:#687890}
 .grid-action:hover,.grid-scroll th .grid-action{color:#1264b5}

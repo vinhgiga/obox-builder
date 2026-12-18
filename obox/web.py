@@ -291,7 +291,9 @@ def create_app(settings: Settings | ModuleType):
         if reg.nodes[spec.view]:
             mount(path + "/_c/{component}", spec.name + ".component", ["GET"], spec)
             mount(path + "/_c/{component}/options", spec.name + ".options", ["GET"], spec)
-        if any(hasattr(a, "handler") for a in getattr(spec.view, "actions", ())):
+        if (spec.action == "list" and spec.view.bulk_actions) or any(
+            hasattr(a, "handler") for a in getattr(spec.view, "actions", ())
+        ):
             mount(path + "/_a/{action}", spec.name + ".action", ["POST"], spec)
 
     @app.exception_handler(HTTPException)
