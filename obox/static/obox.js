@@ -117,11 +117,14 @@ document.addEventListener("click", e => {
   const month = now.getMonth() - Number(preset.dataset.period === "last_month")
   const first = new Date(now.getFullYear(), month, 1)
   const last = new Date(now.getFullYear(), month + 1, 0)
-  preset.parentElement.querySelectorAll("input").forEach((input,i) => {
+  const range = preset.closest("[data-date-range]")
+  const inputs = [...(range?.querySelectorAll("obox-datepicker input") ?? [])]
+  inputs.forEach((input,i) => {
     const date = i ? last : first
     input.value = [date.getFullYear(),date.getMonth()+1,date.getDate()].map(n => String(n).padStart(2,"0")).join("-")
-    input.dispatchEvent(new Event("change", { bubbles:true }))
   })
+  inputs.forEach(input => input.dispatchEvent(new Event("input", { bubbles:true })))
+  inputs.forEach(input => input.dispatchEvent(new Event("change", { bubbles:true })))
 })
 document.addEventListener("change", e => {
   const component = e.target.closest(".component")

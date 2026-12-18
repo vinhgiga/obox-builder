@@ -17,7 +17,11 @@ class OboxDatepicker extends HTMLElement {
       this.popup = this.querySelector(".date-picker-popover");
       this.placeholder = this.input.placeholder;
       this.input.addEventListener("input", () => this.validate());
-      this.trigger?.addEventListener("click", () => this.popup.hidden ? this.open() : this.close());
+      this.addEventListener("click", (event) => {
+        if (!this.popup || this.trigger?.hidden || this.popup.contains(event.target)) return;
+        if (this.popup.hidden) this.open();
+        else this.close();
+      });
     }
     this.setKind(this.dataset.dateKind);
   }
@@ -112,7 +116,7 @@ class OboxDatepicker extends HTMLElement {
   position() {
     this.popup.style.position = "fixed";
     this.popup.style.inset = "auto";
-    const anchor = this.trigger.getBoundingClientRect();
+    const anchor = this.getBoundingClientRect();
     const popup = this.popup.getBoundingClientRect();
     const margin = 8;
     const below = anchor.bottom + popup.height + 4 <= innerHeight - margin;
