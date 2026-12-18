@@ -3,8 +3,28 @@ from datetime import UTC, datetime, time, timedelta
 from dateutil.rrule import rrulestr
 from fastapi import HTTPException
 from obox.uploads import purge
+from sqlalchemy import inspect
 
 from .models import Execution, ExecutionItem, TemplateItem
+
+
+async def prepare_orders(ctx, template):
+    # Free occupied positions before swapping rows or reusing a deleted position.
+    removed = inspect(template).attrs["items"].history.deleted
+    changed = [item for item in template.items if inspect(item).attrs.order.history.has_changes()]
+    if not changed or (not removed and all(item.id is None for item in changed)):
+        return
+    used = {item.order for item in [*template.items, *removed]}
+    for item in changed:
+        used.update(inspect(item).attrs.order.history.deleted)
+    orders = [item.order for item in changed]
+    temporary = min(used)
+    for item in changed:
+        temporary -= 1
+        item.order = temporary
+    await ctx.db.flush()
+    for item, order in zip(changed, orders, strict=True):
+        item.order = order
 
 
 async def create_items(ctx, execution):

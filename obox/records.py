@@ -92,15 +92,19 @@ async def inputs(
             raw = ctx.text(name)
             if not raw and c.default and inspect(obj).transient and typ is not bool:
                 continue
+            label = c.info.get("label") or key
             if not raw and not c.nullable and typ is not bool:
-                raise HTTPException(422, f"{key} là bắt buộc")
+                raise HTTPException(422, f"{label} là bắt buộc")
             if raw and kind in ("select", "radio") and raw not in dict(options):
                 raise HTTPException(422, key)
             if typ is bool:
                 raw = raw or "0"
             if raw and (length := getattr(c.type, "length", None)) and len(raw) > length:
                 raise HTTPException(422, key)
-            setattr(obj, key, coerce(attr, raw, ctx) if raw else None)
+            try:
+                setattr(obj, key, coerce(attr, raw, ctx) if raw else None)
+            except ValueError as exc:
+                raise HTTPException(422, f"{label} không hợp lệ") from exc
         result.append(
             {
                 "key": c.info.get("label") or key,
@@ -184,6 +188,12 @@ async def record(ctx: Context):
         return HTMLResponse("", headers={"HX-Trigger": json.dumps({"obox:patch": patch})})
     readonly = locked or mode in ("read", "delete")
     save = post and not readonly and (not action or action.save_first)
+    destinations: dict[str, str] = {}
+    if issubclass(v, CrudView) and v.save_options and ctx.spec.perm and not readonly:
+        for destination in ("create", "update"):
+            spec = ctx.reg.find(m, destination)
+            if spec and spec.view is v and ctx.has_perm(spec.perm):
+                destinations[destination] = spec.name
     names = (
         v.fields
         if v.fields is not None
@@ -200,10 +210,23 @@ async def record(ctx: Context):
     for inline in v.inlines:
         children = getattr(obj, inline.relation)
         rows: list[Any] = []
-        for i, row in enumerate(children):
-            prefix = f"{inline.relation}-{i}-"
-            if save and ctx.form.getlist(prefix + "id") != [str(row.id)]:
+        entries = [(f"{inline.relation}-{i}-", row) for i, row in enumerate(children)]
+        if inline.dynamic and not readonly:
+            child = getattr(m, inline.relation).property.mapper.class_
+            if save:
+                for key in ctx.form:
+                    if key.startswith(inline.relation + "-new-") and key.endswith("-id"):
+                        row = child()
+                        children.append(row)
+                        entries.append((key[:-2], row))
+            else:
+                entries.append((f"{inline.relation}-new-__index__-", child()))
+        for prefix, row in entries:
+            if save and ctx.form.getlist(prefix + "id") != [str(value(row, "id"))]:
                 raise HTTPException(422, "Sai hạng mục")
+            if save and inline.dynamic and ctx.text(prefix + "delete"):
+                children.remove(row)
+                continue
             rows.append(
                 (
                     row,
@@ -215,7 +238,7 @@ async def record(ctx: Context):
             )
         if save and any(
             key.startswith(inline.relation + "-")
-            and not any(key.startswith(prefix) for _, prefix, _ in rows)
+            and not any(key.startswith(prefix) for prefix, _ in entries)
             for key in ctx.form
         ):
             raise HTTPException(422, "Sai hạng mục")
@@ -246,9 +269,16 @@ async def record(ctx: Context):
         await call(getattr(v, "after_" + mode, None), ctx, obj)
         await ctx.db.flush()
 
+        destination = ctx.text("_save")
+        next_url = None
+        if destination in destinations:
+            params = {"id": obj.id} if destination == "update" else {}
+            next_url = ctx.url(destinations[destination], **params)
         if ctx.hx:
-            ctx.emit("obox:saved", id=obj.id)
+            ctx.emit("obox:saved", id=obj.id, next_url=next_url)
             return HTMLResponse("", 204)
+        if next_url:
+            return redirect(ctx, next_url)
         if ctx.spec.perm is None:
             return HTMLResponse("Cảm ơn bạn")
         target = link(ctx, m, "list")
@@ -263,6 +293,7 @@ async def record(ctx: Context):
         readonly=readonly,
         locked=locked,
         actions=visible,
+        destinations=destinations,
         mode=mode,
         buttons=ui,
     )

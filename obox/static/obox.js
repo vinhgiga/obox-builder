@@ -44,11 +44,33 @@ charts()
 document.addEventListener("htmx:before:cleanup", e => {
   e.target.querySelectorAll("canvas[data-chart]").forEach(canvas => Chart.getChart(canvas)?.destroy())
 })
-document.addEventListener("obox:saved", () => {
+document.addEventListener("click", e => {
+  const add = e.target.closest("[data-add-row]")
+  if (!add) return
+  const body = add.parentElement.querySelector("tbody")
+  const html = add.previousElementSibling.innerHTML.replaceAll("__index__", add.dataset.addRow++)
+  body.insertAdjacentHTML("beforeend", html)
+  const row = body.lastElementChild
+  const order = row.querySelector('[name$="-order"]')
+  if (order) {
+    const orders = body.querySelectorAll('[name$="-order"]:enabled')
+    order.value = 1 + Math.max(0, ...Array.from(orders, input => Number(input.value)))
+  }
+  row.querySelector("input[type=text]")?.focus()
+})
+document.addEventListener("change", e => {
+  if (!e.target.matches(".inline-items .form-check-input")) return
+  const inputs = e.target.closest("tr").querySelectorAll(".form-control, .form-select")
+  for (const input of inputs) input.disabled = e.target.checked
+})
+document.addEventListener("obox:saved", e => {
   const modal = document.querySelector("#modal")
   if (!modal?.open) return
-  modal.close()
-  modal.replaceChildren()
+  if (e.detail.next_url) htmx.ajax("GET", e.detail.next_url, {target: modal, swap: "innerHTML"})
+  else {
+    modal.close()
+    modal.replaceChildren()
+  }
   const main = document.querySelector("#main")
   if (main?.querySelector(".month, .table")) htmx.ajax("GET", location.href, {target: main, swap: "innerHTML"})
 })
@@ -58,7 +80,10 @@ document.addEventListener("obox:patch", e => {
 })
 document.addEventListener("htmx:after:swap", e => {
   const target = e.detail.ctx.target
-  if (target?.id === "modal" && !target.open) target.showModal()
+  if (target?.id === "modal") {
+    if (!target.open) target.showModal()
+    else target.querySelector(".form-control")?.focus()
+  }
   charts()
 })
 document.addEventListener("htmx:after:request", e => {

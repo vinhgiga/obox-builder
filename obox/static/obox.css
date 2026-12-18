@@ -93,3 +93,8 @@ obox-view .icon{font-size:16px}
   .grid-rule{flex-wrap:wrap}
   .grid-nested{min-width:0}
 }
+.inline-items{overflow:auto;max-height:45vh}
+.inline-items th:first-child{width:7rem}
+.inline-items th.text-center{width:4rem}
+.inline-items :is(th,td){padding:.5rem}
+.inline-items tr:has(.form-check-input:checked){background:#fff0f0}

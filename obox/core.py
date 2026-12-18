@@ -380,6 +380,8 @@ class Context:
             self.events = []
             for name, payload in batch:
                 topics[name] = {}
+                if name == "obox:saved" and payload.get("next_url"):
+                    topics[name]["next_url"] = payload["next_url"]
                 for handler in self.reg.handlers.get(name, []):
                     start = len(self.events)
                     try:

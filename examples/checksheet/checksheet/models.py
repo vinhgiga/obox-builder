@@ -13,13 +13,14 @@ class Item(Model):
 
 
 class Template(Model):
-    name: Mapped[str]
+    name: Mapped[str] = col(label="Tên biểu mẫu")
+    items: Mapped[list["TemplateItem"]] = owned(order_by="TemplateItem.order")
 
 
 class TemplateItem(Model):
     template_id: Mapped[int] = fk(Template)
-    name: Mapped[str]
-    order: Mapped[int]
+    name: Mapped[str] = col(label="Tên hạng mục")
+    order: Mapped[int] = col(label="Thứ tự")
     __table_args__ = (UniqueConstraint("template_id", "order"),)
 
 

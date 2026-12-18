@@ -158,6 +158,7 @@ class Card(Component):
 
 
 class Inline(Component):
+    dynamic = False
     readonly_fields: Sequence[str] = ()
     fields: Sequence[str]
     widgets: dict[str, Any] = {}

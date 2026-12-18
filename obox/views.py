@@ -62,6 +62,7 @@ class DeleteView(View):
 
 
 class CrudView(View):
+    save_options = False
     actions = ("list", "read", "create", "update", "delete")
     path: dict[str, str] = {}
     perm: dict[str, str | None] = {}

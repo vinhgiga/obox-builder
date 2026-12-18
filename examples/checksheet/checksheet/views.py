@@ -31,7 +31,7 @@ from obox.ui import (
 
 from .models import Execution, Item, Schedule, Survey, Template, TemplateItem
 from .rules import ALL_OK, APPROVABLE, DUE_TODAY, OVERDUE, PENDING
-from .services import approve, create_items, generate, purge_future, smart_fill
+from .services import approve, create_items, generate, prepare_orders, purge_future, smart_fill
 
 
 @route
@@ -46,6 +46,9 @@ class ItemCrud(CrudView):
 class TemplateCrud(CrudView):
     label = "Biểu mẫu"
     model = Template
+    save_options = True
+    inlines = [Inline("items", title="Hạng mục", fields=["order", "name"], dynamic=True)]
+    before_update = prepare_orders
 
 
 @route
