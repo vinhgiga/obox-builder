@@ -19,7 +19,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -30,6 +29,7 @@ from starlette.datastructures import FormData, QueryParams
 
 from . import auth, ui
 from .db import Database, Model, label
+from .i18n import Localization
 from .query import encode, field, path, where
 from .uploads import is_attachment
 from .views import AppConfig, Page, View, resolve
@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     DATABASE_ROUTERS: list[str] = []
     TIMEZONE: str = "Asia/Ho_Chi_Minh"
     LANGUAGE: str = "vi"
+    SUPPORTED_LOCALES: list[str] = ["en"]
     ROLES: dict[str, list[str]] = {}
     PERMISSIONS: list[str] = []
     AUTH_USER_MODEL: str = "obox.auth.User"
@@ -108,13 +109,23 @@ class Registry:
         self.nodes: dict[type[View], dict[str, ui.Component]] = {}
         modules: dict[str, list[ModuleType | None]] = {}
         dirs = [Path("templates")]
+        locale_dirs = [Path("locale")]
         for pkg in dict.fromkeys(["obox.auth", "obox.files", *self.settings.INSTALLED_APPS]):
             root = importlib.import_module(pkg)
             if pkg not in ("obox.auth", "obox.files"):
-                dirs.append(Path(root.__file__ or ".").parent / "templates")
+                root_dir = Path(root.__file__ or ".").parent
+                dirs.append(root_dir / "templates")
+                locale_dirs.append(root_dir / "locale")
             modules[pkg] = (
                 [root] if pkg in ("obox.auth", "obox.files") else [optional(pkg + ".models")]
             )
+        locale_dirs.append(Path(__file__).parent / "locale")
+        self.localization = Localization(
+            self.settings.LANGUAGE,
+            self.settings.SUPPORTED_LOCALES,
+            list(dict.fromkeys(locale_dirs)),
+            self.settings.TIMEZONE,
+        )
         models = [
             m.class_
             for m in Model.registry.mappers
@@ -273,6 +284,11 @@ class Context:
     def __init__(self, reg: Registry, db: AsyncSession, request: Request | None = None):
         self.reg, self.db, self._request = reg, db, request
         self.settings, self.database = reg.settings, reg.database
+        self.locale = (
+            getattr(request.state, "obox_locale", reg.localization.default)
+            if request
+            else reg.localization.default
+        )
         self.user: auth.User | SimpleNamespace = SimpleNamespace(id=None, is_superuser=False)
         self.grants: set[str] = set()
         self.events: list[tuple[str, dict[str, Any]]] = []
@@ -292,11 +308,11 @@ class Context:
         return value
 
     def now(self):
-        return datetime.now(ZoneInfo(self.settings.TIMEZONE))
+        return datetime.now(self.locale.timezone)
 
     def local(self, value: datetime):
         return (value if value.tzinfo else value.replace(tzinfo=UTC)).astimezone(
-            ZoneInfo(self.settings.TIMEZONE)
+            self.locale.timezone
         )
 
     def today(self):
@@ -426,5 +442,12 @@ class Context:
 
     def render(self, template: str, **kw: Any):
         return self.reg.env.get_template(template).render(
-            ctx=self, url_for=self.url, csrf=self.request.session["csrf"], **kw
+            ctx=self,
+            url_for=self.url,
+            csrf=self.request.session["csrf"],
+            _=self.locale.gettext,
+            pgettext=self.locale.pgettext,
+            ngettext=self.locale.ngettext,
+            localize=self.locale.format,
+            **kw,
         )

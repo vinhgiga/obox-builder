@@ -15,6 +15,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import declared_attr, foreign, relationship
 
 from .files import Attachment
+from .i18n import gettext_noop
 
 
 def attachments(name: str = "attachments"):
@@ -88,7 +89,7 @@ async def files(ctx: Context, root: Model, row: Model, key: str, name: str, save
                 or (ext in magic and data.startswith(magic[ext]))
             )
         ):
-            raise HTTPException(422, "File không hợp lệ")
+            raise HTTPException(422, gettext_noop("Invalid file"))
         if ext == "txt":
             data.decode()
         storage_key = ctx.today().strftime("%Y/%m/") + uuid.uuid4().hex

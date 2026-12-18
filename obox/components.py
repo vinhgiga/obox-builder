@@ -14,6 +14,7 @@ from markupsafe import Markup
 
 from . import ui
 from .core import call
+from .i18n import gettext_noop
 from .query import Bucket, Count, Query, field, loaders, where
 from .screens import link, render, value
 
@@ -250,6 +251,10 @@ async def page(ctx: Context):
         parts[k] = (
             await component(ctx, c, nodes, False)
             if permitted(ctx, c, nodes)
-            else ("Không có quyền" if c.denied == "placeholder" else "")
+            else (
+                ctx.locale.gettext(gettext_noop("You do not have permission"))
+                if c.denied == "placeholder"
+                else ""
+            )
         )
     return render(ctx, "page.html", c=parts)

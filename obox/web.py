@@ -29,6 +29,7 @@ from .auth import LOGIN, Permission, RolePermission, User, UserRole, passwords
 from .core import Context, Registry, current
 from .db import utcnow
 from .files import Attachment
+from .i18n import gettext_noop
 
 
 def redirect(ctx: Context, url: str):
@@ -68,7 +69,7 @@ async def account(ctx: Context, name: str):
                     passwords.verify, ctx.text("password"), user.password_hash
                 )
             ):
-                raise HTTPException(422, "Sai tài khoản hoặc mật khẩu")
+                raise HTTPException(422, gettext_noop("Invalid username or password"))
             user.last_login_at = utcnow()
             s.clear()
             s.update(
@@ -94,7 +95,7 @@ async def account(ctx: Context, name: str):
         if len(password) < 8 or not await asyncio.to_thread(
             passwords.verify, ctx.text("old"), ctx.user.password_hash
         ):
-            raise HTTPException(422, "Mật khẩu không hợp lệ")
+            raise HTTPException(422, gettext_noop("Invalid current or new password"))
         ctx.user.password_hash = await asyncio.to_thread(passwords.hash, password)
         ctx.user.session_version += 1
         s.clear()
@@ -162,7 +163,7 @@ async def dispatch(ctx: Context, name: str, spec: RouteSpec | None):
         if not isinstance(token, str) or not secrets.compare_digest(
             token.encode(), req.session["csrf"].encode()
         ):
-            raise HTTPException(403, "CSRF")
+            raise HTTPException(403, gettext_noop("Invalid request token"))
     perm = spec.perm if spec else None if name == "login" else LOGIN
     if not ctx.has_perm(perm):
         if not ctx.user.id:
@@ -203,14 +204,21 @@ def create_app(settings: Settings | ModuleType):
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any):
+        locale = reg.localization.select(request.headers.get("Accept-Language", ""))
+        request.state.obox_locale = locale
         response = await call_next(request)
         response.headers.update(
             {
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "same-origin",
                 "X-Frame-Options": "DENY",
+                "Content-Language": locale.language,
             }
         )
+        vary = [value.strip() for value in response.headers.get("Vary", "").split(",") if value]
+        if "accept-language" not in (value.lower() for value in vary):
+            vary.append("Accept-Language")
+        response.headers["Vary"] = ", ".join(vary)
         return response
 
     def track(*args: Any):
@@ -290,13 +298,15 @@ def create_app(settings: Settings | ModuleType):
     async def error(request: Request, exc: HTTPException):
         from html import escape
 
+        locale = getattr(request.state, "obox_locale", reg.localization.default)
         return HTMLResponse(
-            f'<div class="alert alert-danger">{escape(str(exc.detail))}</div>',
+            f'<div class="alert alert-danger">{escape(locale.gettext(str(exc.detail)))}</div>',
             status_code=exc.status_code,
         )
 
     @app.exception_handler(IntegrityError)
     async def conflict(request: Request, exc: Exception):
-        return HTMLResponse("Dữ liệu trùng hoặc đang được sử dụng", 422)
+        locale = getattr(request.state, "obox_locale", reg.localization.default)
+        return HTMLResponse(locale.gettext(gettext_noop("Data already exists or is in use.")), 422)
 
     return app

@@ -20,7 +20,7 @@ function charts() {
       data: {
         labels: points.map(p => p[0]),
         datasets: [{
-          label: "Số lượng", data: points.map(p => p[1]),
+          label: canvas.dataset.chartLabel || "Count", data: points.map(p => p[1]),
           backgroundColor: "#176757", borderRadius: 4, maxBarThickness: 72
         }]
       },
@@ -28,7 +28,10 @@ function charts() {
         maintainAspectRatio: false,
         animation: false,
         plugins: { legend: { display: false } },
-        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        scales: { y: { beginAtZero: true, ticks: {
+          precision: 0,
+          callback: value => new Intl.NumberFormat(document.documentElement.lang).format(value)
+        } } },
         onHover(_, hits) {
           canvas.style.cursor = points[hits[0]?.index]?.[2] ? "pointer" : ""
         },

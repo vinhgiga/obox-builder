@@ -14,8 +14,53 @@ from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, inspect
 
+from .i18n import gettext_noop
 from .query import Count, Query, Search, loaders, path, where
 from .views import CrudView
+
+CLIENT_MESSAGES = [
+    gettext_noop("Drag to reorder or use ↑ ↓"),
+    gettext_noop("Search columns"),
+    gettext_noop("Show all"),
+    gettext_noop("Hide all"),
+    gettext_noop("Remove"),
+    gettext_noop("Field"),
+    gettext_noop("Order"),
+    gettext_noop("Ascending"),
+    gettext_noop("Descending"),
+    gettext_noop("Add field"),
+    gettext_noop("All conditions"),
+    gettext_noop("Any condition"),
+    gettext_noop("Combine"),
+    gettext_noop("Compare"),
+    gettext_noop("Equals"),
+    gettext_noop("Not equal"),
+    gettext_noop("Contains"),
+    gettext_noop("Starts with"),
+    gettext_noop("Ends with"),
+    gettext_noop("Empty"),
+    gettext_noop("Has value"),
+    gettext_noop("Is null"),
+    gettext_noop("Is not null"),
+    gettext_noop("Yes"),
+    gettext_noop("No"),
+    gettext_noop("Value"),
+    gettext_noop("Condition"),
+    gettext_noop("Condition group"),
+    gettext_noop("Loading…"),
+    gettext_noop("Load failed"),
+    gettext_noop("Retry"),
+    gettext_noop("Search visible columns"),
+    gettext_noop("Searching…"),
+    gettext_noop("Search incomplete"),
+    gettext_noop("Previous result"),
+    gettext_noop("Next result"),
+    gettext_noop("Invalid date."),
+    gettext_noop("Invalid date and time."),
+    gettext_noop("Value…"),
+    gettext_noop("Open calendar"),
+    gettext_noop("Calendar"),
+]
 
 
 def value(obj: Any, path: str):
@@ -144,7 +189,7 @@ async def grid(ctx: Context):
         locked = lock and flags.pop(0)
         links = [
             (label, link(ctx, m, action, obj.id))
-            for label, action in [("Xem", "read"), ("Sửa", "update"), ("Xóa", "delete")]
+            for label, action in [("View", "read"), ("Edit", "update"), ("Delete", "delete")]
             if not locked or action == "read"
         ]
         links.extend(
@@ -171,7 +216,8 @@ async def grid(ctx: Context):
         kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
         config={
             "fields": names,
-            "labels": {k: v.labels.get(k, k) for k in group_fields},
+            "labels": {k: ctx.locale.gettext(v.labels.get(k, k)) for k in group_fields},
+            "messages": {message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
             "filters": {k: path(m, k)[1].type.python_type.__name__ for k in v.filters},
             "group": grouping,
             "sort": sorts,
@@ -204,7 +250,7 @@ async def month(ctx: Context):
     for obj in await ctx.db.scalars(stmt):
         events.setdefault(getattr(obj, v.date_field), []).append(
             (
-                " · ".join(str(value(obj, f)) for f in v.fields or ()),
+                " · ".join(str(ctx.locale.format(value(obj, f))) for f in v.fields or ()),
                 link(ctx, m, "update", obj.id) or link(ctx, m, "read", obj.id),
             )
         )
@@ -253,4 +299,4 @@ async def screen(ctx: Context):
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as e:
         if ctx.settings.DEBUG and isinstance(e, (TypeError, KeyError)):
             raise
-        raise HTTPException(422, "Dữ liệu không hợp lệ") from e
+        raise HTTPException(422, gettext_noop("Invalid data.")) from e

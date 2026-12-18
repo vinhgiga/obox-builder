@@ -1,25 +1,28 @@
 {% from "icons.html" import icon with context %}
-{% macro choices() %}{% for k,l in options %}<option value="{{ k }}">{{ l }}</option>{% endfor %}{% endmacro %}
+{% from "datepicker.html" import datepicker with context %}
+{% from "selects.html" import multi_select with context %}
+{% macro choices() %}{% for k,l in options %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}{% endmacro %}
 {% if options_only %}{{ choices() }}{% else %}
 {% set url_c=url_for(ctx.spec.name,component=c.name) if c.keys or c.lazy or c.refresh_every or c.refresh_on or kind in ["Table","PivotTable"] else none %}
 <div id="c-{{ c.name }}" class="component" {% if url_c %}hx-get="{{ url_c }}" hx-trigger="{{ triggers }}"{% endif %} {% if include %}hx-include="{{ include }}"{% endif %} hx-swap="outerHTML" data-refresh="{{ c.refresh_on|join(' ') }}">
-{% if c.title is defined %}<h3>{{ c.title }}</h3>{% endif %}
-{% if waiting %}<span data-state="waiting">Chờ chọn dữ liệu</span>
+{% if c.title is defined %}<h3>{{ _(c.title) }}</h3>{% endif %}
+{% if waiting %}<span data-state="waiting">{{ _('Choose a value to continue') }}</span>
 {% elif lazy %}<div class="placeholder col-6"></div>
-{% elif kind=='Number' %}<a class="display-5" {% if url %}href="{{ url }}"{% endif %}>{{ number }}</a>
-{% elif kind=='Bar' %}<div class="chart"><canvas role="img" aria-label="{{ c.title|default(c.name) }}" data-chart='{{ points|tojson }}'></canvas></div>
+{% elif kind=='Number' %}<a class="display-5" {% if url %}href="{{ url }}"{% endif %}>{{ localize(number) }}</a>
+{% elif kind=='Bar' %}<div class="chart"><canvas role="img" aria-label="{{ _(c.title|default(c.name)) }}" data-chart-label="{{ _('Count') }}" data-chart='{{ points|tojson }}'></canvas></div>
 {% elif kind=='Card' %}{{ c.content }}
-{% elif kind=='Link' %}{% set dest=ctx.reg.routes[c.target] %}{% if ctx.has_perm(dest.perm) %}<a class="btn" href="{{ url_for(c.target) }}">{{ c.label }}</a>{% endif %}
+{% elif kind=='Link' %}{% set dest=ctx.reg.routes[c.target] %}{% if ctx.has_perm(dest.perm) %}<a class="btn" href="{{ url_for(c.target) }}">{{ _(c.label) }}</a>{% endif %}
 {% elif kind=='FileInput' %}<input type="file" name="{{ c.name }}" multiple>
 {% elif kind=='NumberInput' %}<input type="number" class="form-control" name="{{ c.name }}">
-{% elif kind=='SegmentedControl' %}<div class="btn-group">{% for k,l in options %}<input class="btn-check" id="{{ c.name }}-{{ loop.index }}" name="{{ c.name }}" type="radio" value="{{ k }}"><label class="btn btn-outline-primary" for="{{ c.name }}-{{ loop.index }}">{{ l }}</label>{% endfor %}</div>
-{% elif kind=='Button' %}<button class="btn btn-primary" type="button" {% if c.client %}onclick="{{ c.client }}"{% endif %}>{% if c.icon is defined %}{{ icon(c.icon) }}{% endif %}{{ c.label }}</button>
-{% elif kind=='DatePickerInput' and c.mode=='single' %}<input class="form-control" type="date" name="{{ c.name }}">
-{% elif kind=='DatePickerInput' %}<div class="d-flex gap-1">{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ 'Tháng này' if preset=='this_month' else 'Tháng trước' }}</button>{% endfor %}{% for key in ['start','end'] %}<input class="form-control" type="date" name="{{ c.name }}-{{ key }}" {{ 'required' if c.required }}>{% endfor %}</div>
+{% elif kind=='SegmentedControl' %}<div class="btn-group">{% for k,l in options %}<input class="btn-check" id="{{ c.name }}-{{ loop.index }}" name="{{ c.name }}" type="radio" value="{{ k }}"><label class="btn btn-outline-primary" for="{{ c.name }}-{{ loop.index }}">{{ _(l) }}</label>{% endfor %}</div>
+{% elif kind=='Button' %}<button class="btn btn-primary" type="button" {% if c.client %}onclick="{{ c.client }}"{% endif %}>{% if c.icon is defined %}{{ icon(c.icon) }}{% endif %}{{ _(c.label) }}</button>
+{% elif kind=='DatePickerInput' and c.mode=='single' %}{{ datepicker('date', c.label or c.name, name=c.name, required=c.required) }}
+{% elif kind=='DatePickerInput' %}<div class="d-flex flex-wrap gap-1">{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=c.name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
 {% elif kind=='Autocomplete' %}<input class="form-control" name="{{ c.name }}" list="opts-{{ c.name }}" hx-get="{{ url_for(ctx.spec.name,component=c.name,options=true) }}" hx-trigger="input changed delay:300ms" hx-target="#opts-{{ c.name }}" hx-swap="innerHTML"><datalist id="opts-{{ c.name }}"></datalist>
-{% elif kind in ['Select','MultiSelect'] %}<select class="form-select" name="{{ c.name }}" {{ 'multiple' if kind=='MultiSelect' }} {{ 'required' if c.required }}>{% if kind=="Select" %}<option selected value="">Chọn {{ c.name }}</option>{% endif %}{{ choices() }}</select>
-{% elif kind in ['Table','PivotTable'] %}<div class="table-responsive"><table class="table"><thead><tr><th></th>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
-{% for url,cells in rows %}<tr><td>{% if url %}<a href="{{ url }}">Xem</a>{% endif %}</td>{% for cell in cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% elif kind=='MultiSelect' %}{% set field={"name":c.name,"label":c.label or c.name,"value":ctx.params.getlist(c.name)} %}{{ multi_select(field, options, _('All')) }}
+{% elif kind=='Select' %}<select class="form-select" name="{{ c.name }}" {{ 'required' if c.required }}><option selected value="">{{ _('Select {field}', field=c.label or c.name) }}</option>{{ choices() }}</select>
+{% elif kind in ['Table','PivotTable'] %}<div class="table-responsive"><table class="table"><thead><tr><th></th>{% for h in headers %}<th>{{ _(h) }}</th>{% endfor %}</tr></thead><tbody>
+{% for url,cells in rows %}<tr><td>{% if url %}<a href="{{ url }}">{{ _('View') }}</a>{% endif %}</td>{% for cell in cells %}<td>{{ localize(cell) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
 {% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button type="button" class="btn" hx-get="{{ url_c }}?{{ c.name }}_page={{ n }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}
 {% elif custom is defined %}{{ custom }}{% else %}<input class="form-control" name="{{ c.name }}" type="{{ 'checkbox' if kind=='Switch' else 'text' }}">{% endif %}
 <small id="error-{{ c.name }}"></small></div>{% endif %}

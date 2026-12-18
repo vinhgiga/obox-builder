@@ -19,6 +19,7 @@ from sqlalchemy.orm import selectinload
 from . import ui
 from .core import call
 from .db import Stamped
+from .i18n import gettext_noop
 from .query import coerce, field, loaders
 from .screens import fields, link, render, value
 from .uploads import files, is_attachment, purge
@@ -94,9 +95,20 @@ async def inputs(
                 continue
             label = c.info.get("label") or key
             if not raw and not c.nullable and typ is not bool:
-                raise HTTPException(422, f"{label} là bắt buộc")
+                raise HTTPException(
+                    422,
+                    ctx.locale.gettext(
+                        gettext_noop("{field} is required"), field=ctx.locale.gettext(str(label))
+                    ),
+                )
             if raw and kind in ("select", "radio") and raw not in dict(options):
-                raise HTTPException(422, key)
+                raise HTTPException(
+                    422,
+                    ctx.locale.gettext(
+                        gettext_noop("Invalid value for {field}"),
+                        field=ctx.locale.gettext(key),
+                    ),
+                )
             if typ is bool:
                 raw = raw or "0"
             if raw and (length := getattr(c.type, "length", None)) and len(raw) > length:
@@ -104,7 +116,12 @@ async def inputs(
             try:
                 setattr(obj, key, coerce(attr, raw, ctx) if raw else None)
             except ValueError as exc:
-                raise HTTPException(422, f"{label} không hợp lệ") from exc
+                raise HTTPException(
+                    422,
+                    ctx.locale.gettext(
+                        gettext_noop("{field} is invalid"), field=ctx.locale.gettext(str(label))
+                    ),
+                ) from exc
         result.append(
             {
                 "key": c.info.get("label") or key,
@@ -223,7 +240,7 @@ async def record(ctx: Context):
                 entries.append((f"{inline.relation}-new-__index__-", child()))
         for prefix, row in entries:
             if save and ctx.form.getlist(prefix + "id") != [str(value(row, "id"))]:
-                raise HTTPException(422, "Sai hạng mục")
+                raise HTTPException(422, gettext_noop("Invalid item"))
             if save and inline.dynamic and ctx.text(prefix + "delete"):
                 children.remove(row)
                 continue
@@ -241,7 +258,7 @@ async def record(ctx: Context):
             and not any(key.startswith(prefix) for prefix, _ in entries)
             for key in ctx.form
         ):
-            raise HTTPException(422, "Sai hạng mục")
+            raise HTTPException(422, gettext_noop("Invalid item"))
         groups.append((inline, rows))
     if post:
         await call(getattr(v, "before_" + mode, None), ctx, obj)
@@ -264,7 +281,12 @@ async def record(ctx: Context):
                     await files(ctx, obj, obj, key, key, True)
         if action:
             if action.when and not await action.when.check(ctx, m, obj.id):
-                raise HTTPException(422, getattr(action, "message", "Điều kiện chưa thỏa"))
+                raise HTTPException(
+                    422,
+                    ctx.locale.gettext(
+                        getattr(action, "message", gettext_noop("Condition not met"))
+                    ),
+                )
             await call(action.handler, ctx, obj)
         await call(getattr(v, "after_" + mode, None), ctx, obj)
         await ctx.db.flush()
@@ -280,9 +302,11 @@ async def record(ctx: Context):
         if next_url:
             return redirect(ctx, next_url)
         if ctx.spec.perm is None:
-            return HTMLResponse("Cảm ơn bạn")
+            return HTMLResponse(ctx.locale.gettext(gettext_noop("Thank you")))
         target = link(ctx, m, "list")
-        return redirect(ctx, target) if target else HTMLResponse("Đã lưu")
+        return redirect(ctx, target) if target else HTMLResponse(
+            ctx.locale.gettext(gettext_noop("Saved"))
+        )
     visible = [a for a in actions if not getattr(a, "when", None) or await a.when.check(ctx, m, pk)]
     return render(
         ctx,

@@ -36,6 +36,8 @@ function setupView(grid) {
 function setupGrid(grid) {
   const config = JSON.parse(grid.dataset.config)
   const {fields, labels, filters} = config
+  const t = message => config.messages?.[message] || message
+  const number = new Intl.NumberFormat(document.documentElement.lang)
   const menu = key => grid.querySelector('[data-menu="' + key + '"]')
   const editor = key => menu(key).querySelector("[data-editor]")
   const count = (key, n) => menu(key).querySelector(".tool-count").textContent = n || ""
@@ -61,6 +63,31 @@ function setupGrid(grid) {
     for (const [k, label] of Object.entries(options)) input.add(new Option(label, k))
     if (Object.hasOwn(options, value)) input.value = value
     return input
+  }
+  function datepicker(kind) {
+    const picker = el("obox-datepicker", "input-group input-group-sm")
+    picker.dataset.dateKind = kind === "datetime" ? "datetime-local" : "date"
+    picker.dataset.weekStart = "0"
+    picker.dataset.invalidDate = t("Invalid date.")
+    picker.dataset.invalidDatetime = t("Invalid date and time.")
+    const input = Object.assign(el("input", "form-control form-control-sm"), {type:"text", placeholder:t("Value…")})
+    input.setAttribute("aria-label", t("Value"))
+    const trigger = Object.assign(el("button", "btn btn-sm btn-icon"), {type:"button"})
+    trigger.setAttribute("data-date-toggle", "")
+    trigger.setAttribute("aria-haspopup", "dialog")
+    trigger.setAttribute("aria-expanded", "false")
+    trigger.setAttribute("aria-label", t("Open calendar"))
+    trigger.title = t("Open calendar")
+    trigger.hidden = true
+    trigger.append(icon("ti-calendar"))
+    const popup = Object.assign(el("div", "date-picker-popover"), {hidden:true})
+    popup.setAttribute("role", "dialog")
+    popup.setAttribute("aria-label", t("Calendar"))
+    const calendar = el("div")
+    calendar.setAttribute("data-date-calendar", "")
+    popup.append(calendar)
+    picker.append(input, trigger, popup)
+    return picker
   }
   function apply(key, value) {
     const url = new URL(location.href)
@@ -107,7 +134,7 @@ function setupGrid(grid) {
     }
   }
   function grip(row) {
-    const handle = button("Kéo để đổi thứ tự hoặc dùng phím ↑ ↓", null, "ti-grip-vertical", true)
+    const handle = button(t("Drag to reorder or use ↑ ↓"), null, "ti-grip-vertical", true)
     handle.classList.add("grid-grip")
     handle.draggable = true
     handle.ondragstart = e => {
@@ -177,7 +204,7 @@ function setupGrid(grid) {
     columns(grid)
     try { localStorage.setItem(pref, JSON.stringify([...hidden])) } catch {}
   }
-  const lookup = Object.assign(el("input", "form-control form-control-sm"), {placeholder:"Tìm cột"})
+  const lookup = Object.assign(el("input", "form-control form-control-sm"), {placeholder:t("Search columns")})
   lookup.oninput = () => {
     for (const item of fieldList.children) item.hidden = !item.textContent.toLowerCase().includes(lookup.value.toLowerCase())
   }
@@ -196,8 +223,8 @@ function setupGrid(grid) {
     row.append(label,grip(row))
     fieldList.append(row)
   }
-  choices.append(button("Hiện tất cả", () => {hidden.clear(); sync(); find.oninput()}),
-    button("Ẩn tất cả", () => {fields.forEach(k => hidden.add(k)); sync(); find.oninput()}))
+  choices.append(button(t("Show all"), () => {hidden.clear(); sync(); find.oninput()}),
+    button(t("Hide all"), () => {fields.forEach(k => hidden.add(k)); sync(); find.oninput()}))
   sync()
 
   function controls(key, read, clear) {
@@ -205,7 +232,7 @@ function setupGrid(grid) {
     menu(key).querySelector("[data-apply]").onclick = () => apply(key === "filter" ? "where" : key, read())
   }
   function removable(list, row) {
-    row.append(button("Xóa", () => row.remove(), "ti-trash", true), grip(row))
+    row.append(button(t("Remove"), () => row.remove(), "ti-trash", true), grip(row))
     list.append(row)
   }
   for (const key of ["sort","group"]) {
@@ -217,17 +244,17 @@ function setupGrid(grid) {
       const name = order?.replace(/^-/, "") ?? keys.find(k => !selected().includes(k))
       if (!name) return
       const row = el("div","grid-rule")
-      const field = select(options, name, "Cột")
+      const field = select(options, name, t("Field"))
       field.onfocus = () => {
         for (const opt of field.options) opt.disabled = opt.value !== field.value && selected().includes(opt.value)
       }
-      row.append(field, select({"asc":"Tăng dần",desc:"Giảm dần"}, order?.startsWith("-") ? "desc" : "asc", "Thứ tự"))
+      row.append(field, select({"asc":t("Ascending"),desc:t("Descending")}, order?.startsWith("-") ? "desc" : "asc", t("Order")))
       removable(list,row)
     }
     const orders = config[key].filter(k => keys.includes(k.replace(/^-/, "")))
     orders.forEach(add)
     count(key, orders.length)
-    editor(key).append(list,button("Thêm cột", () => add(), "ti-plus"))
+    editor(key).append(list,button(t("Add field"), () => add(), "ti-plus"))
     controls(key, () => [...list.children].map(row =>
       (row.children[1].value === "desc" ? "-" : "") + row.firstChild.value).join(","), () => list.replaceChildren())
     if (key === "sort") for (const head of grid.querySelectorAll("thead [data-field]")) {
@@ -240,7 +267,7 @@ function setupGrid(grid) {
     const options = Object.fromEntries(Object.keys(filters).map(k => [k,labels[k]]))
     let active = 0
     function group(root, data, depth = 0) {
-      const join = select({AND:"Tất cả điều kiện", OR:"Một trong các điều kiện"}, data.OR ? "OR" : "AND", "Kết hợp")
+      const join = select({AND:t("All conditions"), OR:t("Any condition")}, data.OR ? "OR" : "AND", t("Combine"))
       const list = el("div")
       function add(clause = {}) {
         const row = el("div","grid-rule")
@@ -252,19 +279,20 @@ function setupGrid(grid) {
         } else {
           const ops = raw && typeof raw === "object" ? raw : {equals:raw}
           const [key, val] = Object.entries(ops)[0]
-          const field = select(options,name,"Cột")
-          const op = select({},null,"So sánh")
+          const field = select(options,name,t("Field"))
+          const op = select({},null,t("Compare"))
           let input
           function update() {
             const kind = filters[field.value]
-            const tests = {equals:"Bằng",not:"Khác"}
-            if (kind === "str") Object.assign(tests,{contains:"Chứa", startsWith:"Bắt đầu bằng", endsWith:"Kết thúc bằng",empty:"Trống",filled:"Có giá trị"})
+            const tests = {equals:t("Equals"),not:t("Not equal")}
+            if (kind === "str") Object.assign(tests,{contains:t("Contains"), startsWith:t("Starts with"), endsWith:t("Ends with"),empty:t("Empty"),filled:t("Has value")})
             if (kind !== "bool") Object.assign(tests,{lt:"<",lte:"≤",gt:">",gte:"≥"})
-            Object.assign(tests,{null:"Là NULL",present:"Không NULL"})
+            Object.assign(tests,{null:t("Is null"),present:t("Is not null")})
             op.replaceChildren(...Object.entries(tests).map(([k,v]) => new Option(v,k)))
             input?.remove()
-            input = kind === "bool" ? select({true:"Có",false:"Không"},null,"Giá trị") :
-              Object.assign(el("input","form-control form-control-sm"),{type:({int:"number",float:"number",Decimal:"number",date:"date",datetime:"datetime-local"})[kind] || "text",step:kind === "int" ? "1" : "any",placeholder:"Giá trị"})
+            input = kind === "bool" ? select({true:t("Yes"),false:t("No")},null,t("Value")) :
+              ["date","datetime"].includes(kind) ? datepicker(kind) :
+              Object.assign(el("input","form-control form-control-sm"),{type:({int:"number",float:"number",Decimal:"number"})[kind] || "text",step:kind === "int" ? "1" : "any",placeholder:t("Value")})
             op.after(input)
           }
           row.append(field,op)
@@ -292,8 +320,8 @@ function setupGrid(grid) {
         }
         removable(list,row)
       }
-      root.append(join,list,button("Điều kiện", () => add(), "ti-plus"))
-      if (depth < 3) root.append(button("Nhóm điều kiện", () => add({OR:[{}]}), "ti-plus"))
+      root.append(join,list,button(t("Condition"), () => add(), "ti-plus"))
+      if (depth < 3) root.append(button(t("Condition group"), () => add({OR:[{}]}), "ti-plus"))
       for (const clause of data.AND || data.OR || []) add(clause)
       return () => {
         const items = [...list.children].map(row => row.read()).filter(Boolean)
@@ -347,7 +375,7 @@ function setupGrid(grid) {
       rows.push(row)
       if (!row.parents.some(p => p.collapsed)) visible.push(row)
     }
-    status.textContent = loaded + " / " + grid.dataset.total
+    status.textContent = number.format(loaded) + " / " + number.format(Number(grid.dataset.total))
   }
   function rebuild() {
     visible = rows.filter(row => !row.parents.some(p => p.collapsed))
@@ -357,7 +385,7 @@ function setupGrid(grid) {
   async function load() {
     if (loading) return loading
     if (!next || next.hidden || failed || !grid.isConnected) return
-    status.textContent = "Đang tải…"
+    status.textContent = t("Loading…")
     loading = (async () => {
       try {
         const response = await fetch(next.href, {headers:{"HX-Request":"true"}})
@@ -370,8 +398,8 @@ function setupGrid(grid) {
         else next.hidden = true
       } catch {
         failed = true
-        status.textContent = "Tải thất bại"
-        next.textContent = "Thử lại"
+        status.textContent = t("Load failed")
+        next.textContent = t("Retry")
       } finally {
         loading = null
         draw()
@@ -428,7 +456,7 @@ function setupGrid(grid) {
   new ResizeObserver(draw).observe(viewport)
   draw()
 
-  const find = Object.assign(el("input","form-control form-control-sm"),{type:"search",placeholder:"Tìm trong cột đang hiện"})
+  const find = Object.assign(el("input","form-control form-control-sm"),{type:"search",placeholder:t("Search visible columns")})
   const result = el("span")
   function step(delta) {
     body.querySelector(".grid-current")?.classList.remove("grid-current")
@@ -446,7 +474,7 @@ function setupGrid(grid) {
     viewport.scrollTop = Math.max(0, visible.indexOf(row)*height - viewport.clientHeight/2)
     draw()
     mounted.get(row)?.cells[i+1].scrollIntoView({block:"nearest",inline:"nearest"})
-    result.textContent = (index+1) + "/" + matches.length
+    result.textContent = number.format(index+1) + "/" + number.format(matches.length)
   }
   find.oninput = () => {
     clearTimeout(timer)
@@ -455,13 +483,13 @@ function setupGrid(grid) {
     term = termOf(find.value)
     mounted.clear()
     rebuild()
-    result.textContent = term ? "Đang tìm…" : ""
+    result.textContent = term ? t("Searching…") : ""
     if (!term) return
     const query = term
     timer = setTimeout(async () => {
       while (next && !next.hidden && !failed && grid.isConnected && query === term) await load()
       if (!grid.isConnected || query !== term) return
-      if (failed) return result.textContent = "Tìm kiếm chưa hoàn tất"
+      if (failed) return result.textContent = t("Search incomplete")
       matches = []
       for (const row of rows) if (row.values) order.forEach((key,i) => {
         if (!hidden.has(key) && termOf(row.values[key]).includes(term)) matches.push({row,i})
@@ -470,7 +498,7 @@ function setupGrid(grid) {
     },250)
   }
   find.onkeydown = e => {if (e.key === "Enter") step(e.shiftKey ? -1 : 1)}
-  editor("find").append(find,result,button("Kết quả trước", () => step(-1), "ti-arrow-up", true),
-    button("Kết quả sau", () => step(1), "ti-arrow-down", true))
+  editor("find").append(find,result,button(t("Previous result"), () => step(-1), "ti-arrow-up", true),
+    button(t("Next result"), () => step(1), "ti-arrow-down", true))
   choices.addEventListener("change", find.oninput)
 }

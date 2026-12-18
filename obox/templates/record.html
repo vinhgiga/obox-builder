@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon with context %}
+{% from "datepicker.html" import datepicker with context %}
 {% macro control(f) %}
 {% if f.kind=='files' %}
-{% for file in f.files %}<a href="{{ url_for('obox.files.read',id=file.id) }}">{{ file.filename }}</a>{% if not f.readonly %}<label><input type="checkbox" name="{{ f.name }}-remove" value="{{ file.id }}"> Xóa</label>{% endif %}{% endfor %}
+{% for file in f.files %}<a href="{{ url_for('obox.files.read',id=file.id) }}">{{ file.filename }}</a>{% if not f.readonly %}<label><input type="checkbox" name="{{ f.name }}-remove" value="{{ file.id }}"> {{ _('Remove') }}</label>{% endif %}{% endfor %}
 {% if not f.readonly %}<input class="form-control" type="file" multiple name="{{ f.name }}">{% endif %}
-{% elif f.readonly %}<strong>{{ f.val }}</strong>
-{% elif f.kind=='select' %}<select class="form-select" name="{{ f.name }}" {{ 'required' if f.required }}><option></option>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if f.val|string==k }}>{{ l }}</option>{% endfor %}</select>
+{% elif f.readonly %}<strong>{{ localize(f.val) }}</strong>
+{% elif f.kind=='select' %}<select class="form-select" name="{{ f.name }}" {{ 'required' if f.required }}><option></option>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if f.val|string==k }}>{{ _(l) }}</option>{% endfor %}</select>
 {% elif f.kind=='radio' %}<div class="btn-group">{% for k,l in f.options %}<input class="btn-check" type="radio" id="{{ f.name }}-{{ k }}" name="{{ f.name }}" value="{{ k }}" {{ 'checked' if f.val==k }}><label class="btn btn-outline-primary" for="{{ f.name }}-{{ k }}">{{ l }}</label>{% endfor %}</div>
+{% elif f.kind in ['date','datetime-local'] %}{{ datepicker(f.kind, f.key, value=f.val, name=f.name, required=f.required, readonly=f.readonly) }}
 {% elif f.kind=='textarea' %}<textarea class="form-control" name="{{ f.name }}">{{ f.val }}</textarea>
 {% elif f.kind=='checkbox' %}<input type="checkbox" name="{{ f.name }}" {{ 'checked' if f.val }}>
 {% else %}<input class="form-control" name="{{ f.name }}" aria-label="{{ f.key }}" type="{{ f.kind }}" {% if f.kind=='number' %}step="any"{% endif %} value="{{ f.val }}" {{ 'required' if f.required }}>{% endif %}
@@ -16,8 +18,8 @@
   {% for f in controls %}<td>{{ control(f) }}</td>{% endfor %}
   {% if not readonly %}<td class="text-center">
     <input type="hidden" name="{{ prefix }}id" value="{{ row.id or '' }}">
-    {% if row.id %}<input class="form-check-input" type="checkbox" name="{{ prefix }}delete" aria-label="Xóa hạng mục">
-    {% else %}<button class="btn btn-icon btn-ghost-danger" type="button" aria-label="Bỏ dòng" onclick="this.closest('tr').remove()">{{ icon("ti-x") }}</button>{% endif %}
+    {% if row.id %}<input class="form-check-input" type="checkbox" name="{{ prefix }}delete" aria-label="{{ _('Remove item') }}">
+    {% else %}<button class="btn btn-icon btn-ghost-danger" type="button" aria-label="{{ _('Remove row') }}" onclick="this.closest('tr').remove()">{{ icon("ti-x") }}</button>{% endif %}
   </td>{% endif %}
 </tr>
 {% endmacro %}
@@ -25,32 +27,32 @@
 <form class="card card-body" enctype="multipart/form-data" method="post" {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
-{% block heading %}<h2>{{ view.label or spec.name }}</h2>{% endblock %}
-{% for key in view.readonly_fields %}<p>{{ view.labels.get(key,key) }} · {{ value(obj,key) }}</p>{% endfor %}
-{% for f in form %}<label class="mb-3">{{ f.key }} {{ control(f) }}</label>{% endfor %}
-{% for inline,rows in groups %}<h3>{{ inline.title }}</h3>
+{% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}
+{% for key in view.readonly_fields %}<p>{{ _(view.labels.get(key,key)) }} · {{ localize(value(obj,key)) }}</p>{% endfor %}
+{% for f in form %}<label class="mb-3">{{ _(f.key) }} {{ control(f) }}</label>{% endfor %}
+{% for inline,rows in groups %}<h3>{{ _(inline.title) }}</h3>
 {% if inline.dynamic %}
 {% if rows %}
 <div class="inline-items border rounded">
   <table class="table table-vcenter mb-0">
-    <thead><tr>{% for f in rows[0][2] %}<th>{{ f.key }}</th>{% endfor %}{% if not readonly %}<th class="text-center">Xóa</th>{% endif %}</tr></thead>
+    <thead><tr>{% for f in rows[0][2] %}<th>{{ _(f.key) }}</th>{% endfor %}{% if not readonly %}<th class="text-center">{{ _('Delete') }}</th>{% endif %}</tr></thead>
     <tbody>{% for row,prefix,controls in rows if row.id %}{{ inline_row(row,prefix,controls) }}{% endfor %}</tbody>
   </table>
   {% if not readonly %}
   <template>{{ inline_row(*rows[-1]) }}</template>
-  <button type="button" class="btn btn-ghost-primary m-1" data-add-row="0">{{ icon("ti-plus") }}Thêm hạng mục</button>
+  <button type="button" class="btn btn-ghost-primary m-1" data-add-row="0">{{ icon("ti-plus") }}{{ _('Add item') }}</button>
   {% endif %}
 </div>
-{% else %}<p>Chưa có hạng mục</p>{% endif %}
+{% else %}<p>{{ _('No items yet') }}</p>{% endif %}
 {% else %}
 {% for row,prefix,controls in rows %}<div class="checkrow"><input type="hidden" name="{{ prefix }}id" value="{{ row.id }}"><span>{% for k in inline.readonly_fields %}{{ value(row,k) }}{% endfor %}</span>{% for f in controls %}<div>{{ control(f) }}</div>{% endfor %}</div>{% endfor %}
 {% endif %}{% endfor %}
 <div class="d-flex flex-wrap gap-2 mt-3">{% if not readonly %}
-{% for a in actions %}{% if a.client %}<button type="button" class="btn" onclick="{{ a.client }}">{{ a.label }}</button>
-{% elif a.mode is defined %}<button class="btn btn-outline-primary" type="{{ 'button' if a.mode=='patch' else 'submit' }}" name="intent" value="{{ a.name }}" {% if a.mode=='patch' %}hx-post="{{ url_for(spec.name,id=obj.id,action=a.name) }}" hx-swap="none"{% endif %}>{{ a.label }}</button>{% else %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}Lưu</button>{% endif %}{% endfor %}
-{% if not actions %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}Lưu</button>{% endif %}
-{% if 'create' in destinations %}<button class="btn" name="_save" value="create">Lưu và thêm mới</button>{% endif %}
-{% if 'update' in destinations %}<button class="btn" name="_save" value="update">Lưu và tiếp tục chỉnh sửa</button>{% endif %}
-{% elif mode=='delete' and not locked %}<button type="submit" class="btn btn-danger">{{ icon("ti-trash") }}Xác nhận xóa</button>{% endif %}
-{% if fragment %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}Đóng</button>{% endif %}</div></form>
+{% for a in actions %}{% if a.client %}<button type="button" class="btn" onclick="{{ a.client }}">{{ _(a.label) }}</button>
+{% elif a.mode is defined %}<button class="btn btn-outline-primary" type="{{ 'button' if a.mode=='patch' else 'submit' }}" name="intent" value="{{ a.name }}" {% if a.mode=='patch' %}hx-post="{{ url_for(spec.name,id=obj.id,action=a.name) }}" hx-swap="none"{% endif %}>{{ _(a.label) }}</button>{% else %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}{% endfor %}
+{% if not actions %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}
+{% if 'create' in destinations %}<button class="btn" name="_save" value="create">{{ _('Save and add another') }}</button>{% endif %}
+{% if 'update' in destinations %}<button class="btn" name="_save" value="update">{{ _('Save and continue editing') }}</button>{% endif %}
+{% elif mode=='delete' and not locked %}<button type="submit" class="btn btn-danger">{{ icon("ti-trash") }}{{ _('Confirm delete') }}</button>{% endif %}
+{% if fragment %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}</div></form>
 {% endblock %}

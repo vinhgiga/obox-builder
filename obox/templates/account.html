@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <form class="card card-body mx-auto account-form" method="post">
-<h2>{{ 'Đăng nhập' if login else 'Đổi mật khẩu' }}</h2>
+<h2>{{ _('Sign in') if login else _('Change password') }}</h2>
 <input type="hidden" name="csrf" value="{{ csrf }}">
-{% if login %}<label>Tài khoản<input class="form-control" name="username" required autofocus></label>
-{% else %}<label>Mật khẩu cũ<input class="form-control" type="password" name="old" required></label>{% endif %}
-<label>Mật khẩu{{ "" if login else " mới" }}<input class="form-control" type="password" name="password" required></label>
-<button type="submit" class="btn btn-primary mt-3">Tiếp tục</button></form>
+{% if login %}<label>{{ _('Username') }}<input class="form-control" name="username" required autofocus></label>
+{% else %}<label>{{ _('Current password') }}<input class="form-control" type="password" name="old" required></label>{% endif %}
+<label>{{ _('Password') if login else _('New password') }}<input class="form-control" type="password" name="password" required></label>
+<button type="submit" class="btn btn-primary mt-3">{{ _('Continue') }}</button></form>
 {% endblock %}
