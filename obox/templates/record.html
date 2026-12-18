@@ -29,13 +29,13 @@
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}
 {% for key in view.readonly_fields %}<p>{{ _(view.labels.get(key,key)) }} · {{ localize(value(obj,key)) }}</p>{% endfor %}
-{% for f in form %}<label class="mb-3">{{ _(f.key) }} {{ control(f) }}</label>{% endfor %}
+{% for f in form %}<label class="mb-3">{{ _(f.key) }}{% if f.required and not f.readonly %} <span class="text-danger" aria-hidden="true">*</span>{% endif %} {{ control(f) }}</label>{% endfor %}
 {% for inline,rows in groups %}<h3>{{ _(inline.title) }}</h3>
 {% if inline.dynamic %}
 {% if rows %}
 <div class="inline-items border rounded">
   <table class="table table-vcenter mb-0">
-    <thead><tr>{% for f in rows[0][2] %}<th>{{ _(f.key) }}</th>{% endfor %}{% if not readonly %}<th class="text-center">{{ _('Delete') }}</th>{% endif %}</tr></thead>
+    <thead><tr>{% for f in rows[0][2] %}<th>{{ _(f.key) }}{% if f.required and not f.readonly %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</th>{% endfor %}{% if not readonly %}<th class="text-center">{{ _('Delete') }}</th>{% endif %}</tr></thead>
     <tbody>{% for row,prefix,controls in rows if row.id %}{{ inline_row(row,prefix,controls) }}{% endfor %}</tbody>
   </table>
   {% if not readonly %}
