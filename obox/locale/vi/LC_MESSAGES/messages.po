@@ -1077,6 +1077,10 @@ msgstr "Xem thêm"
 msgid "Show records when these conditions match"
 msgstr "Hiện bản ghi thỏa các điều kiện sau"
 
+#: obox/templates/account.html
+msgid "Show password"
+msgstr "Hiện mật khẩu"
+
 #: obox/contrib/auth/templates/obox/login.html:9 obox/contrib/auth/web.py:65
 #: obox/web/templates/obox/page.html:27
 msgid "Sign in"
