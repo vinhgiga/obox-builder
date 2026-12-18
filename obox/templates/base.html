@@ -1,0 +1,16 @@
+{% from "icons.html" import icon with context %}
+{% if not fragment|default(false) %}
+<!doctype html><html lang="{{ ctx.settings.LANGUAGE }}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ view.label or spec.name if spec is defined else "obox" }}</title>
+{% for file in ['vendor/tabler.min.css','obox.css'] %}<link rel="stylesheet" href="{{ url_for('static',path=file) }}">{% endfor %}
+{% for file in ['vendor/htmx.min.js','vendor/tabler.min.js','vendor/chart.umd.min.js','obox.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
+</head><body hx-headers:inherited='{{ {"X-CSRF-Token":csrf}|tojson }}'>
+<header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}">obox</a>
+{% if ctx.user.id %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><a href="{{ url_for('password') }}">{{ icon("user") }} {{ ctx.user.display_name }}</a> <button class="btn btn-sm ms-3">{{ icon("logout") }}Đăng xuất</button></form>{% endif %}</header>
+<nav class="nav nav-tabs px-4 bg-white" hx-boost:inherited="true">{% for title,links in tabs|default([]) %}<a class="nav-link {{ 'active' if sidebar==links }}" href="{{ url_for(links[0].name) }}">{{ title }}</a>{% endfor %}</nav>
+<div class="layout">{% if sidebar|default([]) %}<aside class="nav flex-column p-3" hx-boost:inherited="true">{% for s in sidebar %}<a class="nav-link {{ 'fw-bold' if s==spec }}" href="{{ url_for(s.name) }}">{{ s.view.label or s.name }}</a>{% endfor %}</aside>{% endif %}
+<main id="main" class="p-4">{% endif %}
+{% block content %}{% endblock %}
+{% if not fragment|default(false) %}</main></div>
+<dialog id="modal"></dialog><div id="notice" role="alert"></div></body></html>{% endif %}

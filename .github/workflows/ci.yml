@@ -1,0 +1,34 @@
+name: obox
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: obox
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: obox
+        ports: ["5432:5432"]
+        options: --health-cmd="pg_isready -U obox" --health-interval=5s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked --group browser
+      - run: uv run ruff check
+      - run: uv run pyright
+      - run: uv run pytest -q
+      - run: uv run pytest -q
+        env:
+          OBOX_TEST_DB: postgresql+asyncpg://obox:test@localhost:5432/obox
+      - if: matrix.python == '3.12'
+        run: |
+          uv run --group browser playwright install --with-deps chromium
+          OBOX_BROWSER=1 uv run --group browser pytest -q tests/test_browser.py
+      - run: uv build

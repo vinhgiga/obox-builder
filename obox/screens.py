@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .core import Context
+    from .db import Model
+    from .views import RouteSpec
+import calendar
+import json
+from datetime import date, timedelta
+
+from fastapi import HTTPException
+from fastapi.responses import HTMLResponse
+from sqlalchemy import inspect
+
+from .query import Count, Query, Search, loaders, where
+from .views import CrudView
+
+
+def value(obj: Any, path: str):
+    for key in path.split("."):
+        if obj is None:
+            return ""
+        obj = getattr(obj, key)
+    return "" if obj is None else getattr(obj, "value", obj)
+
+
+def fields(m: type[Model]):
+    return [
+        c.key
+        for c in inspect(m).columns
+        if not c.info.get("hidden")
+        and c.key not in getattr(getattr(m, "_policy", None), "hidden_fields", ())
+    ]
+
+
+def link(ctx: Context, m: type[Model], action: str, pk: int | None = None, **kw: Any):
+    spec = ctx.reg.find(m, action)
+    if not spec or not ctx.has_perm(spec.perm):
+        return None
+    return ctx.url(spec.name, **({"id": pk} if pk else {}), **kw)
+
+
+def render(ctx: Context, template: str, **data: Any):
+    spec = ctx.spec
+    v = spec.view
+    empty: list[RouteSpec] = []
+    empty_tabs: list[tuple[str, list[RouteSpec]]] = []
+    tabs = next(
+        (tabs for tabs in ctx.tabs.values() if any(spec in links for _, links in tabs)),
+        ctx.tabs.get(spec.name.split(".")[0], empty_tabs),
+    )
+    sidebar = next((links for _, links in tabs if spec in links), empty)
+    if not sidebar and hasattr(v, "model"):
+        sidebar = next(
+            (
+                links
+                for _, links in tabs
+                if any(getattr(s.view, "model", None) == v.model for s in links)
+            ),
+            empty,
+        )
+    return HTMLResponse(
+        ctx.render(
+            v.template_name or template,
+            spec=spec,
+            view=v,
+            tabs=tabs,
+            sidebar=sidebar,
+            fragment=ctx.hx and not ctx.request.headers.get("HX-Boosted"),
+            value=value,
+            **data,
+        )
+    )
+
+
+async def grid(ctx: Context):
+    v = ctx.spec.view
+    m = v.model
+    p = ctx.params
+    names = v.fields or fields(m)
+    allowed = set(v.filters)
+    conditions = [json.loads(p.get("where", "{}"))]
+    for k, x in p.items():
+        if k.startswith("f.") and x:
+            if ".." in x:
+                lo, hi = x.split("..", 1)
+                x = {"gte": lo, "lte": hi}
+            conditions.append({k[2:]: x})
+    filters = where(m, {"AND": conditions}, ctx, allowed)
+    sort = p.get("sort", "")
+    if sort and sort.lstrip("-") not in names:
+        raise ValueError(sort)
+    order = [*v.grouping, *([sort] if sort else v.ordering), "id"]
+    search = Search(v.search, p["q"]) if v.search and p.get("q") else None
+
+    def statement(**kw: Any):
+        return Query(m, where=v.where, search=search, **kw).compile(ctx).where(filters)
+
+    stmt = statement(order_by=order)
+    total = (
+        (await ctx.db.execute(statement(aggregates={"total_rows": Count(), **v.summary})))
+        .mappings()
+        .one()
+    )
+    groups: dict[tuple[Any, ...], int] = {}
+    for i in range(len(v.grouping)):
+        for row in await ctx.db.execute(
+            statement(group_by=v.grouping[: i + 1], aggregates={"n": Count()})
+        ):
+            groups[tuple(row[:-1])] = row[-1]
+    actions = [
+        a
+        for a in v.row_actions
+        if ctx.has_perm(getattr(a, "perm", None)) and ctx.has_perm(ctx.reg.routes[a.target].perm)
+    ]
+    lock = getattr(getattr(m, "_policy", None), "lock_when", None)
+    if lock:
+        stmt = stmt.add_columns(lock.sql(m, ctx))
+    for a in actions:
+        stmt = stmt.add_columns(a.when.sql(m, ctx) if a.when else m.id)
+    page = max(1, int(p.get("page", 1)))
+    size = getattr(v, "page_size", 25)
+    rows: list[Any] = []
+    previous = ()
+    for obj, *flags in await ctx.db.execute(
+        stmt.options(*loaders(m, [*names, *v.grouping])).limit(size).offset((page - 1) * size)
+    ):
+        locked = lock and flags.pop(0)
+        links = [
+            (label, link(ctx, m, action, obj.id))
+            for label, action in [("Xem", "read"), ("Sửa", "update"), ("Xóa", "delete")]
+            if not locked or action == "read"
+        ]
+        links.extend(
+            (a.label, ctx.url(a.target, id=obj.id))
+            for a, flag in zip(actions, flags, strict=True)
+            if flag and not locked
+        )
+        keys = tuple(value(obj, k) for k in v.grouping)
+        headers = [
+            (keys[i], groups[keys[: i + 1]])
+            for i in range(len(keys))
+            if previous[: i + 1] != keys[: i + 1]
+        ]
+        previous = keys
+        rows.append((headers, links, [value(obj, k) for k in names]))
+
+    def change(**kw: Any):
+        return ctx.url(ctx.spec.name, **{**p, **kw})
+
+    return render(
+        ctx,
+        "grid.html",
+        rows=rows,
+        names=names,
+        create=link(ctx, m, "create"),
+        total=total,
+        page=page,
+        size=size,
+        change=change,
+        modal=issubclass(v, CrudView) or getattr(v, "modal", False),
+    )
+
+
+async def month(ctx: Context):
+    v = ctx.spec.view
+    m = v.model
+    first = date.fromisoformat(ctx.params.get("month", ctx.today().strftime("%Y-%m")) + "-01")
+    weeks = calendar.Calendar().monthdatescalendar(first.year, first.month)
+    day = getattr(m, v.date_field)
+    stmt = (
+        ctx.q(m)
+        .where(day.between(weeks[0][0], weeks[-1][-1]), where(m, v.where, ctx))
+        .options(*loaders(m, v.fields or ()))
+        .order_by(day)
+    )
+    events: dict[date, list[tuple[str, str | None]]] = {}
+    for obj in await ctx.db.scalars(stmt):
+        events.setdefault(getattr(obj, v.date_field), []).append(
+            (
+                " · ".join(str(value(obj, f)) for f in v.fields or ()),
+                link(ctx, m, "update", obj.id) or link(ctx, m, "read", obj.id),
+            )
+        )
+
+    def add(d: Any):
+        return [
+            (
+                a.label,
+                ctx.url(
+                    a.target, **{"initial." + k: x.format(date=d) for k, x in a.initial.items()}
+                ),
+            )
+            for a in v.day_actions
+            if ctx.has_perm(ctx.reg.routes[a.target].perm)
+        ]
+
+    def nav(n: int):
+        return ctx.url(ctx.spec.name, month=(first + timedelta(days=n)).strftime("%Y-%m"))
+
+    return render(
+        ctx,
+        "calendar.html",
+        weeks=weeks,
+        events=events,
+        add=add,
+        prev=nav(-1),
+        next=nav(32),
+        first=first,
+    )
+
+
+async def screen(ctx: Context):
+    from .components import page
+    from .records import record
+
+    try:
+        match ctx.spec.action:
+            case "list":
+                return await grid(ctx)
+            case "calendar":
+                return await month(ctx)
+            case "view":
+                return await page(ctx)
+            case _:
+                return await record(ctx)
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as e:
+        if ctx.settings.DEBUG and isinstance(e, (TypeError, KeyError)):
+            raise
+        raise HTTPException(422, "Dữ liệu không hợp lệ") from e

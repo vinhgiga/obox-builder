@@ -1,0 +1,89 @@
+import asyncio
+import os
+import socket
+
+import pytest
+import uvicorn
+from test_app import PASSWORD, create
+
+
+@pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER with browser group")
+async def test_browser(client):
+    from playwright.async_api import async_playwright
+
+    await create(client)
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    host, port = sock.getsockname()
+    ready = asyncio.Event()
+
+    class Server(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets)
+            ready.set()
+
+    server = Server(uvicorn.Config(client.app, log_level="warning", lifespan="off", loop="asyncio"))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        await asyncio.wait_for(ready.wait(), 10)
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(executable_path=os.getenv("OBOX_CHROME"))
+            page = await browser.new_page()
+            page.set_default_timeout(4500)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            url = f"http://{host}:{port}"
+            await page.goto(url + "/auth/login")
+            await page.fill("[name=username]", "admin")
+            await page.fill("[name=password]", PASSWORD)
+            await page.click("button")
+            await page.wait_for_selector(".month")
+            await page.click(".event")
+            await page.wait_for_selector("dialog[open]")
+            await page.get_by_text("Điền gợi ý").click()
+            await page.wait_for_selector("input[type=radio]:checked", state="attached")
+            assert await page.input_value("[name=check_date]") == str(client.today)
+            await page.get_by_text("Tất cả OK").click()
+            assert await page.locator("input:checked").count() == 2
+            await page.fill("[name=check_date]", str(client.today))
+            await page.get_by_text("Lưu", exact=True).click()
+            await page.wait_for_selector("dialog[open]", state="hidden")
+            await page.wait_for_selector(".event")
+            await page.click('nav a[href="/checksheet/dashboard"]')
+            await page.wait_for_function(
+                "document.querySelectorAll('canvas[data-chart]').length === 2"
+                " && Object.keys(Chart.instances).length === 2"
+            )
+            assert await page.evaluate("htmx.version.startsWith('4.')")
+            assert await page.evaluate("document.querySelector('svg.icon').getBBox().width > 0")
+            assert await page.locator("#c-pending a").inner_text() == "1"
+            await page.evaluate("""() => {
+                window.firstChart = Chart.getChart(document.querySelector('#c-monthly canvas'))
+                obox.refresh('monthly')
+            }""")
+            await page.wait_for_function("""() => {
+                const canvas = document.querySelector('#c-monthly canvas')
+                const chart = canvas && Chart.getChart(canvas)
+                return chart && chart !== firstChart && !Chart.instances[firstChart.id]
+            }""")
+            canvas = page.locator("#c-monthly canvas")
+            pos = await canvas.evaluate(
+                "(c) => Chart.getChart(c).getDatasetMeta(0).data[0].getCenterPoint(true)"
+            )
+            await canvas.click(position=pos)
+            await page.wait_for_url("**/app/execution?where=*")
+            assert "Motor" in await page.locator("tbody").inner_text()
+            await page.goto(url + "/checksheet/query")
+            await page.click("#c-submit button")
+            await page.wait_for_selector("#error-category.text-danger")
+            await page.select_option("[name=category]", "A")
+            await page.select_option("[name=devices]", "AX")
+            for key in ("start", "end"):
+                await page.fill(f"[name=period-{key}]", str(client.today))
+            await page.click("#c-submit button")
+            await page.wait_for_selector("#c-results td")
+            assert not errors
+            await browser.close()
+    finally:
+        server.should_exit = True
+        await task

@@ -1,0 +1,152 @@
+import asyncio
+import re
+
+from checksheet.models import Execution
+from sqlalchemy import func, select
+
+PASSWORD = "test-password"
+
+
+async def login(c, name):
+    c.cookies.clear()
+    c.headers.pop("X-CSRF-Token", None)
+    body = (await c.get("/auth/login")).text
+    c.headers["X-CSRF-Token"] = re.search('name="csrf" value="([^"]+)', body)[1]
+    if name:
+        r = await c.post("/auth/login", data={"username": name, "password": PASSWORD})
+        assert r.status_code == 303, r.text
+        body = (await c.get("/auth/password")).text
+        c.headers["X-CSRF-Token"] = re.search('name="csrf" value="([^"]+)', body)[1]
+
+
+BASE = "/checksheet/execution"
+EDIT = BASE + "/1/edit"
+
+
+async def create(c):
+    r = await c.post(
+        BASE + "/new", data={"item_id": 1, "template_id": 1, "planned_date": str(c.today)}
+    )
+    assert r.status_code == 303, r.text
+
+
+def form(c):
+    return {
+        "items-0-id": 1,
+        "items-1-id": 2,
+        "items-0-status": "OK",
+        "items-1-status": "NG",
+        "check_date": str(c.today),
+    }
+
+
+async def test_sheet(client):
+    c = client
+    await create(c)
+    assert "Motor" in (await c.get(EDIT)).text
+    data = form(c)
+    r = await c.post(
+        EDIT,
+        data={**data, "intent": "approve", "items-1-status": ""},
+        files={"items-0-attachments": ("x.txt", b"a")},
+    )
+    assert r.status_code == 422, r.text
+    assert not list(c.reg.settings.MEDIA_ROOT.glob("*/*/*"))
+    assert (await c.post(EDIT, data={**data, "items-0-id": 2})).status_code == 422
+    r = await c.post(
+        EDIT,
+        data=data,
+        files=[("items-0-attachments", ("x.txt", b"a")), ("items-0-attachments", ("y.txt", b"b"))],
+    )
+    assert r.status_code == 303, r.text
+    file_url = re.search(r'href="(/_files/\d+)"[^>]*>x.txt', (await c.get(EDIT)).text)[1]
+    assert (await c.get(file_url)).content == b"a"
+    assert "Phê duyệt" in (await c.get("/app/execution")).text
+    r = await c.post(EDIT, data={**data, "intent": "approve"}, headers={"HX-Request": "true"})
+    assert r.status_code == 204
+    assert "approve" in r.headers["HX-Trigger"]
+    assert "stamp" in (await c.get(EDIT)).text
+    assert (await c.post(EDIT, data=data)).status_code == 409
+    assert (await c.post(BASE + "/1/delete", data=data)).status_code == 409
+    await login(c, "inspector")
+    assert (await c.get(file_url)).status_code == 404
+    assert (await c.get(EDIT)).status_code == 404
+    assert (await c.post(EDIT, data={**data, "intent": "approve"})).status_code == 403
+
+
+async def test_race(client):
+    c = client
+    await create(c)
+    r = await asyncio.gather(
+        *(c.post(EDIT, data={**form(c), "intent": "approve"}) for _ in range(2))
+    )
+    assert sorted(x.status_code for x in r) == [303, 409]
+
+
+async def test_dashboard(client):
+    c = client
+    await create(c)
+    for path in [
+        "/checksheet/dashboard",
+        "/checksheet/query",
+        "/app/execution/calendar",
+        "/checksheet/item",
+        "/checksheet/lookup",
+    ]:
+        r = await c.get(path)
+        assert r.status_code == 200, r.text
+    base = "/checksheet/dashboard/_c/"
+    for name in ("due", "overdue", "pending", "monthly", "categories"):
+        r = await c.get(base + name)
+        assert r.status_code == 200, r.text
+        if name == "due":
+            assert ">1</a>" in r.text
+            url = re.search('href="([^"]+)"', r.text)[1]
+            assert "Motor" in (await c.get(url)).text
+    query = "/checksheet/query/_c/"
+    assert "waiting" in (await c.get(query + "devices")).text
+    assert "Motor" in (await c.get(query + "devices?category=A")).text
+    assert (await c.get(query + "results")).status_code == 422
+    r = await c.get(
+        query + "results",
+        params={
+            "category": "A",
+            "devices": "AX",
+            "period-start": str(c.today),
+            "period-end": str(c.today),
+        },
+    )
+    assert "Oil" in r.text, r.text
+    assert "Noise" in r.text, r.text
+    assert "Motor" in (await c.get("/checksheet/lookup/_c/device/options?q=Mo")).text
+    await login(c, "inspector")
+    assert ">0</a>" in (await c.get(base + "due")).text
+    assert "Motor" not in (await c.get("/app/execution")).text
+
+
+async def test_schedule(client):
+    c = client
+    base = "/checksheet/schedule"
+    data = {
+        "template_id": 1,
+        "item_id": 1,
+        "interval_pattern": f"DTSTART:{c.today:%Y%m%d}\nRRULE:FREQ=DAILY;COUNT=3",
+    }
+    assert (await c.post(base + "/new", data=data)).status_code == 303
+    async with c.reg.database.session() as db:
+        assert await db.scalar(select(func.count()).select_from(Execution)) == 3
+    assert (await c.post(EDIT, data=form(c))).status_code == 303
+    assert (await c.post(base + "/1/delete", data={"x": 1})).status_code == 303
+    async with c.reg.database.session() as db:
+        row = (await db.scalars(select(Execution))).one()
+        assert row.schedule_id is None
+
+
+async def test_public(client):
+    c = client
+    await login(c, None)
+    path = "/checksheet/survey/new"
+    assert (await c.post(path, data={"feedback": "ok"})).status_code == 200
+    assert (await c.get("/checksheet/survey")).status_code == 303
+    c.headers.clear()
+    assert (await c.post(path, data={"feedback": "ok"})).status_code == 403

@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI, Request
+
+    from .core import Context, Registry, Settings
+    from .views import RouteSpec
+import asyncio
+import json
+import secrets
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import event, select
+from sqlalchemy.exc import IntegrityError
+from starlette.exceptions import HTTPException
+from starlette.middleware.sessions import SessionMiddleware
+
+from .auth import LOGIN, Permission, RolePermission, User, UserRole, passwords
+from .core import Context, Registry, current
+from .db import utcnow
+from .files import Attachment
+
+
+def redirect(ctx: Context, url: str):
+    if ctx.hx:
+        return HTMLResponse("", headers={"HX-Redirect": url})
+    return RedirectResponse(url, 303)
+
+
+async def identify(ctx: Context):
+    s = ctx.request.session
+    s.setdefault("csrf", secrets.token_urlsafe())
+    if s.get("uid") and time.time() - s["start"] < ctx.settings.SESSION_MAX:
+        user = await ctx.db.get(ctx.reg.user_model, s["uid"])
+        if user and user.is_active and user.session_version == s["version"]:
+            ctx.user = user
+            ctx.grants = set(
+                await ctx.db.scalars(
+                    select(Permission.code)
+                    .join(RolePermission)
+                    .join(UserRole, UserRole.role_id == RolePermission.role_id)
+                    .where(UserRole.user_id == user.id)
+                )
+            )
+
+
+async def account(ctx: Context, name: str):
+    s = ctx.request.session
+    if name == "login":
+        if ctx.form:
+            username = ctx.text("username")
+            throttle(ctx, username, 8)
+            user = await ctx.db.scalar(select(ctx.reg.user_model).where(User.username == username))
+            if (
+                not user
+                or not user.is_active
+                or not await asyncio.to_thread(
+                    passwords.verify, ctx.text("password"), user.password_hash
+                )
+            ):
+                raise HTTPException(422, "Sai tài khoản hoặc mật khẩu")
+            user.last_login_at = utcnow()
+            s.clear()
+            s.update(
+                uid=user.id,
+                version=user.session_version,
+                start=time.time(),
+                csrf=secrets.token_urlsafe(),
+            )
+            target = ctx.params.get("next", "")
+            if (
+                not target.startswith("/")
+                or target.startswith("//")
+                or "\\" in target
+                or urlsplit(target).netloc
+            ):
+                target = ctx.url("home")
+            return redirect(ctx, target)
+    elif name == "logout":
+        s.clear()
+        return redirect(ctx, ctx.url("login"))
+    elif ctx.form:
+        password = ctx.text("password")
+        if len(password) < 8 or not await asyncio.to_thread(
+            passwords.verify, ctx.text("old"), ctx.user.password_hash
+        ):
+            raise HTTPException(422, "Mật khẩu không hợp lệ")
+        ctx.user.password_hash = await asyncio.to_thread(passwords.hash, password)
+        ctx.user.session_version += 1
+        s.clear()
+        return redirect(ctx, ctx.url("login"))
+    return HTMLResponse(ctx.render("account.html", login=name == "login"))
+
+
+def throttle(ctx: Context, key: Any, limit: int):
+    ip = ctx.request.client.host if ctx.request.client else ""
+    hits = ctx.request.app.state.hits[ip, key]
+    now = time.monotonic()
+    while hits and hits[0] < now - 60:
+        hits.popleft()
+    if len(hits) >= limit:
+        raise HTTPException(429)
+    hits.append(now)
+
+
+async def download(ctx: Context):
+    file = await ctx.db.get(Attachment, ctx.request.path_params["id"])
+    if not file:
+        raise HTTPException(404)
+    model = ctx.database.models[file.root_table]
+    spec = ctx.reg.find(model, "read")
+    if not spec:
+        raise HTTPException(403)
+    ctx.require(spec.perm)
+    if not await ctx.db.scalar(ctx.q(model).where(model.id == file.root_id)):
+        raise HTTPException(404)
+    return FileResponse(
+        ctx.settings.MEDIA_ROOT / file.storage_key,
+        filename=file.filename,
+        media_type="application/octet-stream",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+def navigation(ctx: Context):
+    ctx.tabs = {}
+    for app, config in ctx.reg.apps.items():
+        tabs: list[tuple[str, list[RouteSpec]]] = []
+        for tab in config.tabs:
+            links = [
+                s
+                for v in tab.views
+                for s in ctx.reg.routes.values()
+                if s.view == v and s.action in ("list", "calendar", "view") and ctx.has_perm(s.perm)
+            ]
+            if links:
+                tabs.append((tab.title, links))
+        if tabs:
+            ctx.tabs[app] = tabs
+
+
+async def dispatch(ctx: Context, name: str, spec: RouteSpec | None):
+    from .screens import screen
+
+    req = ctx.request
+    if req.method == "POST":
+        ctx.db.info["written"] = True
+    await identify(ctx)
+    if req.method == "POST":
+        ctx.form = await req.form()
+        token = req.headers.get("X-CSRF-Token") or ctx.form.get("csrf", "")
+        if not isinstance(token, str) or not secrets.compare_digest(
+            token.encode(), req.session["csrf"].encode()
+        ):
+            raise HTTPException(403, "CSRF")
+    perm = spec.perm if spec else None if name == "login" else LOGIN
+    if not ctx.has_perm(perm):
+        if not ctx.user.id:
+            return redirect(ctx, ctx.url("login", next=req.url.path))
+        raise HTTPException(403)
+    navigation(ctx)
+    if spec:
+        ctx.spec = spec
+        if perm is None and ctx.form:
+            throttle(ctx, spec.name, getattr(spec.view, "rate_limit", 5))
+            if ctx.form.get("website"):
+                raise HTTPException(422)
+        return await screen(ctx)
+    if name in ("login", "logout", "password"):
+        return await account(ctx, name)
+    if name == "obox.files.read":
+        return await download(ctx)
+    for app, tabs in ctx.tabs.items():
+        if name in ("home", app):
+            return redirect(ctx, ctx.url(tabs[0][1][0].name))
+    if name == "home":
+        for route in ctx.reg.routes.values():
+            if route.action in ("list", "view") and ctx.has_perm(route.perm):
+                return redirect(ctx, ctx.url(route.name))
+    raise HTTPException(403)
+
+
+def create_app(settings: Settings | ModuleType):
+    reg = Registry(settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        await reg.database.dispose()
+
+    app = FastAPI(openapi_url=None, lifespan=lifespan)
+    app.state.registry = reg
+
+    @app.middleware("http")
+    async def headers(request: Request, call_next: Any):
+        response = await call_next(request)
+        response.headers.update(
+            {
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "same-origin",
+                "X-Frame-Options": "DENY",
+            }
+        )
+        return response
+
+    def track(*args: Any):
+        ctx = current.get(None)
+        if ctx:
+            ctx.queries += 1
+
+    if reg.settings.DEBUG:
+        for engine in reg.database.engines.values():
+            event.listen(engine.sync_engine, "before_cursor_execute", track)
+    app.state.hits = defaultdict(deque)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=reg.settings.SECRET_KEY,
+        max_age=reg.settings.SESSION_IDLE,
+        https_only=not reg.settings.DEBUG,
+    )
+    app.mount(
+        "/static/obox", StaticFiles(directory=Path(__file__).parent / "static"), name="static"
+    )
+    if Path("static").is_dir():
+        app.mount("/static", StaticFiles(directory="static"), name="project_static")
+
+    def mount(
+        path: str, name: str, methods: list[str] | tuple[str, ...], spec: RouteSpec | None = None
+    ):
+        async def endpoint(request: Request):
+            async with reg.database.session() as db:
+                ctx = Context(reg, db, request)
+                event.listen(db.sync_session, "after_flush", ctx.collect)
+                token = current.set(ctx)
+                try:
+                    response = await dispatch(ctx, name, spec)
+                    if response.status_code >= 400:
+                        await db.rollback()
+                        return response
+                    await db.commit()
+                except BaseException:
+                    await db.rollback()
+                    for f in ctx.created:
+                        f.unlink(missing_ok=True)
+                    raise
+                finally:
+                    current.reset(token)
+                    await request.close()
+                for f in ctx.removed:
+                    f.unlink(missing_ok=True)
+                if ctx.events:
+                    topics = await ctx.notify()
+                    response.headers["HX-Trigger"] = json.dumps(topics)
+                if reg.settings.DEBUG:
+                    response.headers["X-Obox-Queries"] = str(ctx.queries)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+
+        app.add_api_route(
+            path, endpoint, methods=list(methods), name=name, response_class=HTMLResponse
+        )
+
+    mount("/", "home", ["GET"])
+    mount("/auth/login", "login", ["GET", "POST"])
+    mount("/auth/logout", "logout", ["POST"])
+    mount("/auth/password", "password", ["GET", "POST"])
+    mount("/_files/{id:int}", "obox.files.read", ["GET"])
+    for label in reg.apps:
+        mount("/" + label, label, ["GET"])
+    for spec in sorted(reg.routes.values(), key=lambda s: "{" in s.path):
+        path = spec.path.replace("{id}", "{id:int}")
+        mount(path, spec.name, spec.methods, spec)
+        if reg.nodes[spec.view]:
+            mount(path + "/_c/{component}", spec.name + ".component", ["GET"], spec)
+            mount(path + "/_c/{component}/options", spec.name + ".options", ["GET"], spec)
+        if any(hasattr(a, "handler") for a in getattr(spec.view, "actions", ())):
+            mount(path + "/_a/{action}", spec.name + ".action", ["POST"], spec)
+
+    @app.exception_handler(HTTPException)
+    async def error(request: Request, exc: HTTPException):
+        from html import escape
+
+        return HTMLResponse(
+            f'<div class="alert alert-danger">{escape(str(exc.detail))}</div>',
+            status_code=exc.status_code,
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def conflict(request: Request, exc: Exception):
+        return HTMLResponse("Dữ liệu trùng hoặc đang được sử dụng", 422)
+
+    return app

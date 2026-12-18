@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .db import Model
+    from .views import View
+from collections.abc import Sequence
+from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
+
+from .db import label
+from .query import Predicate, Query
+
+
+class Component:
+    keys: Sequence[Component | str] = ()
+    perm: Any
+    required = False
+    lazy = False
+    refresh_every: int | None = None
+    refresh_on: Sequence[str] = ()
+    where: Any = None
+    data: type[Model] | None = None
+    query: Query | None = None
+    denied = "hide"
+
+    def __init__(self, label: str = "", **options: Any):
+        self.label = label
+        source = options.get("data")
+        if isinstance(source, Query):
+            self.query = source
+            options["data"] = source.model
+        vars(self).update(options)
+
+    def __set_name__(self, owner: type, name: str):
+        self.name = name
+
+    def permission(self):
+        if hasattr(self, "perm"):
+            return self.perm
+        if self.data is not None:
+            return f"{label(self.data)}.{self.data.__source__}.list"
+        return None
+
+
+class TextInput(Component):
+    pass
+
+
+class NumberInput(TextInput):
+    pass
+
+
+class FileInput(TextInput):
+    pass
+
+
+class DatePickerInput(TextInput):
+    mode = "single"
+    presets: Sequence[str] = ()
+
+
+class Switch(TextInput):
+    pass
+
+
+class Select(TextInput):
+    value = "id"
+    options: Sequence[Any] = ()
+
+
+class MultiSelect(Select):
+    pass
+
+
+class Autocomplete(Select):
+    min_chars = 2
+    limit = 20
+
+
+class Button(Component):
+    client = None
+
+
+class Save(Button):
+    pass
+
+
+class Action(Button):
+    handler: Any
+    when: Predicate | None = None
+    mode = "save"
+    save_first = False
+
+    def __init__(self, name: str, **kw: Any):
+        super().__init__(**kw)
+        self.name = name
+
+
+class Link(Button):
+    initial: dict[str, str] = {}
+    when: Predicate | None = None
+
+    def __init__(self, target: str, **kw: Any):
+        super().__init__(**kw)
+        self.target = target
+
+
+class Table(Component):
+    fields: Sequence[str | Pivot | Col] = ()
+    row_actions = ()
+    page_size = 25
+
+
+@dataclass(frozen=True)
+class Pivot:
+    field: str
+    cell: str
+    order: str | None = None
+
+
+@dataclass(frozen=True)
+class Col:
+    predicate: Predicate
+    label: str
+    labels: tuple[str, str]
+
+
+class PivotTable(Table):
+    pass
+
+
+def paths(component: Table):
+    for key in component.fields:
+        if isinstance(key, Pivot):
+            yield key.field
+            yield key.cell
+            if key.order:
+                yield key.order
+        elif isinstance(key, str):
+            yield key
+
+
+class Number(Component):
+    lazy = True
+    drilldown = False
+
+
+class Bar(Number):
+    x: Any
+    y: Any
+    order = None
+
+
+class Card(Component):
+    content = ""
+
+
+class Inline(Component):
+    readonly_fields: Sequence[str] = ()
+    fields: Sequence[str]
+    widgets: dict[str, Any] = {}
+
+    def __init__(self, relation: str, **kw: Any):
+        super().__init__(**kw)
+        self.relation = relation
+
+
+class SegmentedControl(Select):
+    pass
+
+
+class Textarea(TextInput):
+    pass
+
+
+def graph(view: type[View]) -> dict[str, Component]:
+    nodes = {
+        k: v
+        for cls in reversed(view.__mro__)
+        for k, v in vars(cls).items()
+        if isinstance(v, Component)
+    }
+    deps: dict[str, list[str]] = {}
+    for name, c in nodes.items():
+        deps[name] = [key if isinstance(key, str) else key.name for key in c.keys]
+        for key in deps[name]:
+            if key not in nodes:
+                raise ValueError(f"{name}: unknown key {key}")
+            if not isinstance(nodes[key], (TextInput, Button)):
+                raise ValueError(f"{name}: {key} must be input or button")
+        for key in c.keys:
+            if not isinstance(key, str) and nodes[key.name] is not key:
+                raise ValueError(f"{name}: foreign key")
+    try:
+        return {name: nodes[name] for name in TopologicalSorter(deps).static_order()}
+    except CycleError as e:
+        raise ValueError(" -> ".join(e.args[1])) from e

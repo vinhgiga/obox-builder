@@ -1,0 +1,387 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from .core import Context
+    from .db import Model
+import json
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from operator import attrgetter
+
+from sqlalchemy import and_, false, func, inspect, or_, select, true
+from sqlalchemy.orm import selectinload
+from sqlalchemy.sql import ColumnElement
+
+
+def token(key: str, *args: Any):
+    return {"$": key, "args": list(args)}
+
+
+def Today(offset_days: int = 0):  # noqa: N802
+    return token("today", offset_days)
+
+
+def Now():  # noqa: N802
+    return token("now")
+
+
+def Param(name: str):  # noqa: N802
+    return token("param", name)
+
+
+@dataclass
+class Ctx:
+    field: str
+
+
+def encode(value: Any):
+    def default(obj: Any):
+        if isinstance(obj, Predicate):
+            return obj.where
+        if isinstance(obj, date):
+            return obj.isoformat()
+        raise ValueError("Non-public token")
+
+    return json.dumps(value, default=default, separators=(",", ":"))
+
+
+def field(m: type[Model], name: str):
+    c = inspect(m).columns.get(name)
+    if (
+        c is None
+        or c.info.get("hidden")
+        or name in getattr(getattr(m, "_policy", None), "hidden_fields", ())
+    ):
+        raise ValueError(f"Unknown field {m.__name__}.{name}")
+    return getattr(m, name)
+
+
+def check_reference(m: type[Model], key: str):
+    allowed = getattr(m, "__public_fields__", None)
+    if allowed is not None and key not in allowed:
+        raise ValueError(key)
+
+
+def path(m: type[Model], name: str):
+    parts = name.split(".")
+    rels: list[Any] = []
+    for part in parts[:-1]:
+        r = inspect(m).relationships.get(part)
+        if r is None:
+            raise ValueError(name)
+        rels.append(getattr(m, part))
+        m = r.mapper.class_
+    if rels:
+        check_reference(m, parts[-1])
+    return rels, field(m, parts[-1])
+
+
+def loaders(m: type[Model], fields: Sequence[str]):
+    for name in fields:
+        rels, _ = path(m, name)
+        loader = None
+        for r in rels:
+            loader = loader.selectinload(r) if loader else selectinload(r)
+        if loader:
+            yield loader
+
+
+def coerce(c: Any, v: Any, ctx: Context | None = None):
+    if isinstance(v, Ctx):
+        return attrgetter(v.field)(ctx) if ctx is not None else None
+    if isinstance(v, dict):
+        v = cast(dict[str, Any], v)
+        key = v.get("$")
+        args = v.get("args", [])
+        if key not in ("today", "now", "param"):
+            raise ValueError("Invalid token")
+        if ctx is None:
+            return None
+        if key in ("today", "param") and (
+            not isinstance(args, list) or len(cast(list[Any], args)) != 1
+        ):
+            raise ValueError(key)
+        args = cast(list[Any], args)
+        if key == "today":
+            return ctx.today() + timedelta(days=int(args[0]))
+        if key == "now":
+            return ctx.now()
+        if not isinstance(args[0], str):
+            raise ValueError(key)
+        v = ctx.params.get(args[0])
+    if v is None:
+        return None
+    if isinstance(v, list):
+        raise ValueError("Expected scalar")
+    typ = c.type.python_type
+    if isinstance(v, typ):
+        return v
+    if typ in (date, datetime):
+        return typ.fromisoformat(str(v))
+    if typ is bool:
+        return v in ("true", "on", "1", 1)
+    return typ(v)
+
+
+def compare(c: Any, value: Any, ctx: Context | None):
+    ops: dict[str, Any] = (
+        cast(dict[str, Any], value)
+        if isinstance(value, dict) and "$" not in value
+        else {"equals": value}
+    )
+    terms: list[Any] = []
+    for k, v in ops.items():
+        if k == "mode":
+            continue
+        if k in ("in", "notIn"):
+            if not isinstance(v, list):
+                raise ValueError(k)
+            test = c.in_([coerce(c, x, ctx) for x in cast(list[Any], v)])
+            terms.append(test if k == "in" else ~test)
+            continue
+        if k == "not":
+            terms.append(~compare(c, v, ctx))
+            continue
+        if k in ("contains", "startsWith", "endsWith"):
+            method = ("i" if ops.get("mode") == "insensitive" else "") + k.lower()
+            terms.append(getattr(c, method)(str(v), autoescape=True))
+            continue
+        op = {"equals": "eq", "lt": "lt", "gt": "gt", "lte": "le", "gte": "ge"}.get(k)
+        if not op:
+            raise ValueError(k)
+        val = coerce(c, v, ctx)
+        if val is None and op != "eq":
+            if ctx is not None:
+                raise ValueError(k)
+            continue
+        terms.append(getattr(c, "__" + op + "__")(val))
+    return and_(true(), *terms)
+
+
+def where(
+    m: type[Model],
+    data: Any,
+    ctx: Context | None = None,
+    allowed: set[str] | None = None,
+    prefix: str = "",
+    depth: int = 0,
+) -> ColumnElement[bool]:
+    if depth > 12:
+        raise ValueError("Filter too deep")
+    if isinstance(data, Predicate):
+        data = data.where
+    if data is None:
+        return true()
+    if not isinstance(data, dict):
+        raise ValueError("Expected filter")
+    terms: list[Any] = []
+    for key, v in cast(dict[str, Any], data).items():
+
+        def sub(obj: Any, model: type[Model] = m, pre: str = prefix):
+            return where(model, obj, ctx, allowed, pre, depth + 1)
+
+        if prefix and key not in ("AND", "OR", "NOT"):
+            check_reference(m, key)
+        if key in ("AND", "OR"):
+            if not isinstance(v, list):
+                raise ValueError(key)
+            tests = [sub(x) for x in cast(list[Any], v)]
+            terms.append(and_(true(), *tests) if key == "AND" else or_(false(), *tests))
+        elif key == "NOT":
+            terms.append(~sub(v))
+        elif "." in key:
+            head, tail = key.split(".", 1)
+            terms.append(sub({head: {tail: v}}))
+        elif key in inspect(m).relationships:
+            r = getattr(m, key)
+            target = r.property.mapper.class_
+            pre = prefix + key + "."
+            if allowed is not None and not any(x.startswith(pre) for x in allowed):
+                raise ValueError(key)
+            if not isinstance(v, dict):
+                raise ValueError(key)
+            v = cast(dict[str, Any], v)
+            if r.property.uselist:
+                for op, test in v.items():
+                    expr = sub(test, target, pre)
+                    if op == "some":
+                        terms.append(r.any(expr))
+                    elif op == "none":
+                        terms.append(~r.any(expr))
+                    elif op == "every":
+                        terms.append(~r.any(expr.is_not(true())))
+                    else:
+                        raise ValueError(op)
+            else:
+                test = sub(v.get("is", v), target, pre)
+                if ctx and r.property.info.get("guarded"):
+                    test = and_(test, ctx.scope(target))
+                terms.append(r.has(test))
+        else:
+            if allowed is not None and prefix + key not in allowed:
+                raise ValueError(key)
+            terms.append(compare(field(m, key), v, ctx))
+    return and_(true(), *terms)
+
+
+@dataclass
+class Predicate:
+    where: dict[str, Any]
+
+    def sql(self, m: type[Model], ctx: Context | None = None):
+        return where(m, self, ctx)
+
+    def column(self, label: str):
+        return (self, label)
+
+    def guard_clause(self, m: type[Model], ctx: Context | None = None):
+        return self.sql(m, ctx)
+
+    async def check(self, ctx: Context, m: type[Model], pk: int):
+        return bool(
+            await ctx.db.scalar(
+                ctx.q(m).where(m.id == pk, self.sql(m, ctx)).with_only_columns(m.id)
+            )
+        )
+
+    def __and__(self, other: Predicate):
+        return Predicate({"AND": [self.where, other.where]})
+
+    def __or__(self, other: Predicate):
+        return Predicate({"OR": [self.where, other.where]})
+
+    def __invert__(self):
+        return Predicate({"NOT": self.where})
+
+
+@dataclass
+class Aggregate:
+    name: str
+    field: str | None
+    where: object
+
+
+def aggregate(name: str):
+    def build(field: str | None = None, where: Any = None):
+        return Aggregate(name, field, where)
+
+    return build
+
+
+Count, Sum, Avg, Min, Max = map(aggregate, ["count", "sum", "avg", "min", "max"])
+
+
+@dataclass
+class Bucket:
+    unit: str
+    field: str
+
+
+def Month(f: str):  # noqa: N802
+    return Bucket("month", f)
+
+
+def Year(f: str):  # noqa: N802
+    return Bucket("year", f)
+
+
+def Day(f: str):  # noqa: N802
+    return Bucket("day", f)
+
+
+@dataclass
+class Search:
+    fields: Sequence[str]
+    term: str
+
+
+class Query:
+    def __init__(
+        self,
+        model: type[Model],
+        *,
+        select: Sequence[str] = (),
+        where: Any = None,
+        order_by: Sequence[str] = (),
+        search: Search | None = None,
+        group_by: Sequence[str | Bucket] = (),
+        aggregates: dict[str, Aggregate] | None = None,
+        having: dict[str, Any] | None = None,
+    ):
+        (
+            self.model,
+            self.fields,
+            self.where,
+            self.order,
+            self.search,
+            self.groups,
+            self.aggs,
+            self.having,
+        ) = model, select, where, order_by, search, group_by, aggregates or {}, having or {}
+
+    def compile(self, ctx: Context | None = None):
+        m = self.model
+        joins: dict[Any, None] = {}
+
+        def column(key: str):
+            rels, c = path(m, key)
+            for r in rels:
+                joins[r] = None
+            return c
+
+        cols: dict[str, Any] = {}
+        for key in self.groups or self.fields:
+            if isinstance(key, Bucket):
+                c = column(key.field)
+                fmt = {"month": "YYYY-MM", "year": "YYYY", "day": "YYYY-MM-DD"}[key.unit]
+                sqlite = (
+                    not ctx
+                    or ctx.database.engines[ctx.database.aliases[m.__tablename__]].dialect.name
+                    == "sqlite"
+                )
+                cols[key.field] = (
+                    func.strftime(
+                        fmt.replace("YYYY", "%Y").replace("MM", "%m").replace("DD", "%d"), c
+                    )
+                    if sqlite
+                    else func.to_char(c, fmt)
+                )
+            else:
+                cols[key] = column(key)
+        for key, a in self.aggs.items():
+            fn = getattr(func, a.name)
+            expr = fn(column(a.field)) if a.field else fn()
+            cols[key] = expr.filter(where(m, a.where, ctx)) if a.where else expr
+        stmt = ctx.q(m) if ctx else select(m)
+        if cols:
+            stmt = stmt.with_only_columns(
+                *(c.label(k) for k, c in cols.items()), maintain_column_froms=True
+            )
+        stmt = stmt.where(where(m, self.where, ctx))
+        if self.search:
+            stmt = stmt.where(
+                or_(
+                    *(
+                        column(k).icontains(self.search.term, autoescape=True)
+                        for k in self.search.fields
+                    )
+                )
+            )
+        if self.groups:
+            stmt = stmt.group_by(*list(cols.values())[: len(self.groups)])
+        for k, v in self.having.items():
+            stmt = stmt.having(compare(cols[k], v, ctx))
+        for order in self.order:
+            key = order.removeprefix("-")
+            c = cols[key] if key in cols else column(key)
+            stmt = stmt.order_by(c.desc() if order.startswith("-") else c)
+        for r in joins:
+            stmt = stmt.outerjoin(
+                r.and_(ctx.scope(r.property.mapper.class_))
+                if ctx and r.property.info.get("guarded")
+                else r
+            )
+        return stmt

@@ -1,0 +1,118 @@
+from checksheet.models import Execution, ExecutionItem, Item
+from obox import ui
+from obox.query import Count, Predicate, Query
+from sqlalchemy import select
+from test_app import BASE, EDIT, create, form, login
+
+
+async def test_matrix(client):
+    c = client
+    await create(c)
+    for principal in (None, "nobody", "inspector", "admin"):
+        await login(c, principal)
+        for s in c.reg.routes.values():
+            path = s.path.replace("{id}", "1")
+            allowed = (
+                s.perm is None
+                or principal == "admin"
+                or (
+                    principal == "inspector"
+                    and (
+                        s.name
+                        in {
+                            "checksheet.execution.list",
+                            "checksheet.execution.overdue",
+                            "checksheet.execution.calendar",
+                            "checksheet.execution.update",
+                            "checksheet.execution.read",
+                            "checksheet.execution.create",
+                            "checksheet.item.list",
+                        }
+                        or c.reg.nodes[s.view]
+                    )
+                )
+            )
+            paths = [path]
+            for name, node in c.reg.nodes[s.view].items():
+                paths.append(path + "/_c/" + name)
+                if isinstance(node, ui.Autocomplete):
+                    paths.append(paths[-1] + "/options")
+            for url in paths:
+                r = await c.get(url)
+                expected = 303 if not principal else 403
+                if allowed:
+                    expected = 200
+                    if url.endswith("/_c/results"):
+                        expected = 422
+                    elif "{id}" in s.path and (
+                        s.name.split(".")[1] in ["schedule", "survey"] or principal == "inspector"
+                    ):
+                        expected = 404
+                assert r.status_code == expected, (principal, url, r.status_code, r.text[:160])
+            if "POST" in s.methods and not allowed:
+                assert (await c.post(path, data={"x": 1})).status_code == (
+                    303 if not principal else 403
+                )
+
+
+async def test_queries(client):
+    c = client
+    await create(c)
+    grid = await c.get("/app/execution")
+    assert "Phê duyệt" not in grid.text
+    for _ in range(5):
+        await create(c)
+    assert (await c.get("/app/execution")).headers["X-Obox-Queries"] == grid.headers[
+        "X-Obox-Queries"
+    ]
+    dashboard = await c.get("/checksheet/dashboard")
+    assert dashboard.headers["X-Obox-Queries"] == "2"
+    assert "every 300s [!document.hidden]" in dashboard.text
+    assert (
+        await c.get("/app/execution", params={"where": '{"created_by_id":1}'})
+    ).status_code == 422
+    assert (await c.get("/app/execution?sort=created_by_id")).status_code == 422
+    assert (await c.get("/checksheet/lookup/_c/device/options?q=M")).text.strip() == ""
+    async with c.reg.database.session() as db:
+        pred = Predicate({"items": {"every": {"status": "OK"}}})
+        assert not list(await db.scalars(select(Execution).where(pred.sql(Execution))))
+        row = await db.get(Execution, 1)
+        await db.execute(ExecutionItem.__table__.delete().where(ExecutionItem.execution_id == 1))
+        assert list(await db.scalars(select(Execution).where(pred.sql(Execution)))) == [row]
+        stmt = Query(
+            Item,
+            group_by=["category"],
+            aggregates={"n": Count()},
+            having={"n": {"gt": 0}},
+            order_by=["-n"],
+        ).compile()
+        assert (await db.execute(stmt)).all() == [("A", 1)]
+
+
+async def test_files_delete(client):
+    c = client
+    await create(c)
+    assert (
+        await c.post(EDIT, data=form(c), files={"items-0-attachments": ("x.png", b"bad")})
+    ).status_code == 422
+    assert (
+        await c.post(EDIT, data=form(c), files={"items-0-attachments": ("x.txt", b"ok")})
+    ).status_code == 303
+    assert list(c.reg.settings.MEDIA_ROOT.glob("*/*/*"))
+    assert (await c.post(BASE + "/1/delete")).status_code == 303
+    assert not list(c.reg.settings.MEDIA_ROOT.glob("*/*/*"))
+
+
+async def test_roles(client):
+    c = client
+    await login(c, "inspector")
+    await create(c)
+    assert (await c.post(EDIT, data=form(c))).status_code == 303
+    assert "Phê duyệt" not in (await c.get(EDIT)).text
+    assert (await c.post(EDIT, data={**form(c), "intent": "approve"})).status_code == 403
+    await login(c, "approver")
+    assert (await c.get(EDIT)).status_code == 404
+    await login(c, None)
+    for _ in range(5):
+        assert (await c.post("/checksheet/survey/new", data={"feedback": "hi"})).status_code == 200
+    assert (await c.post("/checksheet/survey/new", data={"feedback": "hi"})).status_code == 429

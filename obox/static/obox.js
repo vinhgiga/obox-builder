@@ -1,0 +1,105 @@
+window.obox = {
+  fill(selector, value) {
+    document.querySelectorAll(selector).forEach(input => {
+      if (input.type === "radio") input.checked = input.value === value
+      else input.value = value
+      input.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  },
+  refresh(name) {
+    const el = document.getElementById("c-" + name)
+    if (el) htmx.trigger(el, "obox:refresh")
+  }
+}
+function charts() {
+  for (const canvas of document.querySelectorAll("canvas[data-chart]")) {
+    if (Chart.getChart(canvas)) continue
+    const points = JSON.parse(canvas.dataset.chart)
+    new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: points.map(p => p[0]),
+        datasets: [{
+          label: "Số lượng", data: points.map(p => p[1]),
+          backgroundColor: "#176757", borderRadius: 4, maxBarThickness: 72
+        }]
+      },
+      options: {
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        onHover(_, hits) {
+          canvas.style.cursor = points[hits[0]?.index]?.[2] ? "pointer" : ""
+        },
+        onClick(_, hits) {
+          const url = points[hits[0]?.index]?.[2]
+          if (url) location.assign(url)
+        }
+      }
+    })
+  }
+}
+charts()
+document.addEventListener("htmx:before:cleanup", e => {
+  e.target.querySelectorAll("canvas[data-chart]").forEach(canvas => Chart.getChart(canvas)?.destroy())
+})
+document.addEventListener("obox:saved", () => {
+  const modal = document.querySelector("#modal")
+  if (!modal?.open) return
+  modal.close()
+  modal.replaceChildren()
+  const main = document.querySelector("#main")
+  if (main?.querySelector(".month, .table")) htmx.ajax("GET", location.href, {target: main, swap: "innerHTML"})
+})
+document.addEventListener("obox:patch", e => {
+  for (const [name, value] of Object.entries(e.detail))
+    if (name !== "elt") obox.fill('[name="' + CSS.escape(name) + '"]', value)
+})
+document.addEventListener("htmx:after:swap", e => {
+  const target = e.detail.ctx.target
+  if (target?.id === "modal" && !target.open) target.showModal()
+  charts()
+})
+document.addEventListener("htmx:after:request", e => {
+  const { response, text } = e.detail.ctx
+  if (response.status < 400 || (response.status === 422 && text.includes("hx-swap-oob"))) return
+  e.preventDefault()
+  const modal = document.querySelector("dialog[open]")
+  let notice = document.querySelector("#notice")
+  if (modal) {
+    notice = modal.querySelector("[role=alert]") || modal.appendChild(document.createElement("div"))
+    notice.setAttribute("role", "alert")
+    notice.className = "alert alert-danger m-2"
+  }
+  notice.textContent = new DOMParser().parseFromString(text, "text/html").body.textContent
+  setTimeout(() => modal ? notice.remove() : notice.textContent = "", 5000)
+})
+document.addEventListener("obox:event", e => {
+  const names = e.detail.names
+  document.querySelectorAll("[data-refresh]").forEach(el => {
+    if (el.dataset.refresh.split(" ").some(p => names.some(name => p === name || (p.endsWith("*") && name.startsWith(p.slice(0,-1))))))
+      htmx.trigger(el, "obox:refresh")
+  })
+})
+document.addEventListener("click", e => {
+  const preset = e.target.closest("[data-period]")
+  if (!preset) return
+  const now = new Date()
+  const month = now.getMonth() - Number(preset.dataset.period === "last_month")
+  const first = new Date(now.getFullYear(), month, 1)
+  const last = new Date(now.getFullYear(), month + 1, 0)
+  preset.parentElement.querySelectorAll("input").forEach((input,i) => {
+    const date = i ? last : first
+    input.value = [date.getFullYear(),date.getMonth()+1,date.getDate()].map(n => String(n).padStart(2,"0")).join("-")
+    input.dispatchEvent(new Event("change", { bubbles:true }))
+  })
+})
+document.addEventListener("change", e => {
+  const component = e.target.closest(".component")
+  if (component) htmx.trigger(document.body, "obox:change-" + component.id.slice(2))
+  const error = component?.querySelector("small")
+  if (error) error.textContent = ""
+})
+
+

@@ -1,0 +1,45 @@
+from types import ModuleType
+
+from .auth import LOGIN, AllOf, AnyOf, policy
+from .core import Settings, on, url_for
+from .views import (
+    AppConfig,
+    CalendarView,
+    CreateView,
+    CrudView,
+    DeleteView,
+    DetailView,
+    GridView,
+    Page,
+    Tab,
+    UpdateView,
+    route,
+)
+
+__all__ = [
+    "LOGIN",
+    "AllOf",
+    "AnyOf",
+    "AppConfig",
+    "CalendarView",
+    "CreateView",
+    "CrudView",
+    "DeleteView",
+    "DetailView",
+    "GridView",
+    "Page",
+    "Settings",
+    "Tab",
+    "UpdateView",
+    "create_app",
+    "on",
+    "policy",
+    "route",
+    "url_for",
+]
+
+
+def create_app(settings: Settings | ModuleType):
+    from .web import create_app
+
+    return create_app(settings)

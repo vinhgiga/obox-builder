@@ -1,0 +1,428 @@
+from __future__ import annotations
+
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from fastapi import Request
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from .views import RouteSpec
+import importlib
+import inspect
+import logging
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import delete, select
+from sqlalchemy.orm import with_loader_criteria
+from starlette.datastructures import FormData, QueryParams
+
+from . import auth, ui
+from .db import Database, Model, label
+from .query import encode, field, path, where
+from .uploads import is_attachment
+from .views import AppConfig, Page, View, resolve
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    SECRET_KEY: str
+    DEBUG: bool = False
+    INSTALLED_APPS: list[str] = ["obox.auth"]
+    DATABASES: dict[str, str | dict[str, Any]] = {"default": "sqlite+aiosqlite:///db.sqlite3"}
+    DATABASE_ROUTERS: list[str] = []
+    TIMEZONE: str = "Asia/Ho_Chi_Minh"
+    LANGUAGE: str = "vi"
+    ROLES: dict[str, list[str]] = {}
+    PERMISSIONS: list[str] = []
+    AUTH_USER_MODEL: str = "obox.auth.User"
+    MEDIA_ROOT: Path = Path("media")
+    MAX_FILE_SIZE: int = 10485760
+    MAX_FILES_PER_FIELD: int = 10
+    ALLOWED_TYPES: list[str] = ["png", "jpg", "jpeg", "pdf", "txt"]
+    SESSION_IDLE: int = 3600
+    SESSION_MAX: int = 86400
+    HORIZON: int = 90
+
+
+def settings_from(module: Settings | ModuleType):
+    if isinstance(module, Settings):
+        return module
+    return Settings(**{k: getattr(module, k) for k in Settings.model_fields if hasattr(module, k)})
+
+
+def optional(name: str):
+    try:
+        return importlib.import_module(name)
+    except ModuleNotFoundError as e:
+        if e.name != name:
+            raise
+        return None
+
+
+def on(name: str):
+    def register(fn: Any):
+        fn._event = name
+        return fn
+
+    return register
+
+
+async def call(fn: Any, *args: Any, **kw: Any):
+    if fn:
+        value = fn(*args, **kw)
+        return await value if inspect.isawaitable(value) else value
+    return None
+
+
+def codes(perm: Any) -> Iterator[str]:
+    if isinstance(perm, tuple):
+        for p in cast(tuple[Any, ...], perm):
+            yield from codes(p)
+    elif perm is not None and perm != auth.LOGIN:
+        if not isinstance(perm, str) or not re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+){2}", perm):
+            raise ValueError(f"Invalid permission {perm}")
+        yield perm
+
+
+class Registry:
+    def __init__(self, settings: Settings | ModuleType):
+        self.settings = settings_from(settings)
+        self.routes: dict[str, RouteSpec] = {}
+        self.apps: dict[str, type[AppConfig]] = {}
+        self.handlers: dict[str, list[Callable[..., Any]]] = {}
+        self.permissions: set[str] = set()
+        for code in self.settings.PERMISSIONS:
+            self.permissions.update(codes(code))
+        self.nodes: dict[type[View], dict[str, ui.Component]] = {}
+        modules: dict[str, list[ModuleType | None]] = {}
+        dirs = [Path("templates")]
+        for pkg in dict.fromkeys(["obox.auth", "obox.files", *self.settings.INSTALLED_APPS]):
+            root = importlib.import_module(pkg)
+            if pkg not in ("obox.auth", "obox.files"):
+                dirs.append(Path(root.__file__ or ".").parent / "templates")
+            modules[pkg] = (
+                [root] if pkg in ("obox.auth", "obox.files") else [optional(pkg + ".models")]
+            )
+        models = [
+            m.class_
+            for m in Model.registry.mappers
+            if any(
+                m.class_.__module__ == pkg or m.class_.__module__.startswith(pkg + ".")
+                for pkg in modules
+            )
+        ]
+        self.user_model = auth.get_user_model(self.settings.AUTH_USER_MODEL)
+        self.database = Database(self.settings, models)
+        self.guarded = {
+            r.mapper.class_
+            for model in models
+            for r in model.__mapper__.relationships
+            if r.info.get("guarded")
+        }
+        self.env = Environment(
+            loader=FileSystemLoader([*dirs, Path(__file__).parent / "templates"]),
+            autoescape=True,
+            auto_reload=self.settings.DEBUG,
+            undefined=StrictUndefined,
+        )
+        seen: set[str] = {"/", "/auth/login", "/auth/logout", "/auth/password"}
+        custom: set[str] = set()
+        for pkg, mods in modules.items():
+            app = pkg.split(".")[-1]
+            if pkg not in ("obox.auth", "obox.files"):
+                mods.extend(
+                    optional(pkg + "." + k)
+                    for k in ("policies", "rules", "views", "events", "apps")
+                )
+            for mod in filter(None, mods):
+                for obj in list(vars(mod).values()):
+                    if getattr(obj, "__module__", None) != mod.__name__:
+                        continue
+                    if inspect.isfunction(obj) and hasattr(obj, "_event"):
+                        self.handlers.setdefault(vars(obj)["_event"], []).append(obj)
+                    if not inspect.isclass(obj):
+                        continue
+                    if issubclass(obj, AppConfig):
+                        self.apps[app] = obj
+                    if not issubclass(obj, View) or "route_options" not in vars(obj):
+                        continue
+                    nodes = self.nodes[obj] = ui.graph(obj)
+                    for c in nodes.values():
+                        self.permissions.update(codes(c.permission()))
+                        if c.query:
+                            c.query.compile()
+                        if c.data:
+                            if not callable(c.where):
+                                where(c.data, c.where)
+                            if isinstance(c, ui.Select):
+                                field(c.data, c.value)
+                                if c.label:
+                                    field(c.data, c.label)
+                            if isinstance(c, ui.Table):
+                                for key in ui.paths(c):
+                                    path(c.data, key)
+                            if isinstance(c, ui.Bar):
+                                path(c.data, getattr(c.x, "field", c.x))
+                    if obj.template_name:
+                        self.env.get_template(obj.template_name)
+                    if hasattr(obj, "model"):
+                        for key in [
+                            *(obj.fields or []),
+                            *obj.filters,
+                            *obj.search,
+                            *obj.ordering,
+                            *obj.grouping,
+                            *obj.readonly_fields,
+                        ]:
+                            if not is_attachment(obj.model, key):
+                                path(obj.model, key.lstrip("-"))
+                        for inline in obj.inlines:
+                            rel = getattr(obj.model, inline.relation).property
+                            if not rel.info.get("owned"):
+                                raise ValueError(inline.relation)
+                            child = rel.mapper.class_
+                            for key in [*inline.fields, *inline.readonly_fields]:
+                                if not is_attachment(child, key):
+                                    path(child, key)
+                        where(obj.model, obj.where)
+                    for spec in resolve(obj, app):
+                        if (
+                            issubclass(obj, Page)
+                            and nodes
+                            and "perm" not in obj.route_options
+                            and not hasattr(obj, "perm")
+                        ):
+                            spec.perm = (
+                                auth.AnyOf(
+                                    *(
+                                        c.permission()
+                                        for c in nodes.values()
+                                        if c.data is not None or hasattr(c, "perm")
+                                    )
+                                )
+                                or spec.perm
+                            )
+                        if spec.perm is None and hasattr(obj, "model") and obj.fields is None:
+                            raise ValueError(f"{obj}: public views require explicit fields")
+                        if spec.name in self.routes or spec.path in seen or "/_" in spec.path:
+                            raise ValueError(
+                                f"Route collision {obj}: {spec.name} {spec.path}, set path/name"
+                            )
+                        seen.add(spec.path)
+                        self.routes[spec.name] = spec
+                        self.permissions.update(codes(spec.perm))
+                        for action in getattr(obj, "actions", ()):
+                            if isinstance(action, ui.Action):
+                                permission = getattr(action, "perm", spec.perm)
+                                if permission != spec.perm and isinstance(permission, str):
+                                    if permission in custom:
+                                        raise ValueError(
+                                            f"Duplicate action permission {permission}"
+                                        )
+                                    custom.add(permission)
+                                self.permissions.update(codes(permission))
+        for config in self.apps.values():
+            used: set[type[View]] = set()
+            for tab in config.tabs:
+                for view in tab.views:
+                    if view not in self.nodes or view in used:
+                        raise ValueError(f"Invalid tab entry {view}")
+                    used.add(view)
+
+    def find(self, m: type[Model], action: str):
+        return next(
+            (
+                s
+                for s in self.routes.values()
+                if getattr(s.view, "model", None) == m and s.action == action
+            ),
+            None,
+        )
+
+
+current: ContextVar[Context] = ContextVar("obox")
+
+
+def url_for(name: str, **kwargs: Any):
+    return current.get().url(name, **kwargs)
+
+
+class Context:
+    spec: RouteSpec
+    tabs: dict[str, list[tuple[str, list[RouteSpec]]]]
+    queries: int = 0
+
+    @property
+    def request(self) -> Request:
+        if self._request is None:
+            raise RuntimeError("No HTTP request")
+        return self._request
+
+    def __init__(self, reg: Registry, db: AsyncSession, request: Request | None = None):
+        self.reg, self.db, self._request = reg, db, request
+        self.settings, self.database = reg.settings, reg.database
+        self.user: auth.User | SimpleNamespace = SimpleNamespace(id=None, is_superuser=False)
+        self.grants: set[str] = set()
+        self.events: list[tuple[str, dict[str, Any]]] = []
+        self.created: list[Path] = []
+        self.removed: list[Path] = []
+        self.paths: dict[str, str] = {}
+        self.memo: dict[Any, Any] = {}
+        self.elevated = False
+        self.params = request.query_params if request else QueryParams()
+        self.hx = bool(request and request.headers.get("HX-Request"))
+        self.form = FormData()
+
+    def text(self, name: str) -> str:
+        value = self.form.get(name, "")
+        if not isinstance(value, str):
+            raise HTTPException(422, name)
+        return value
+
+    def now(self):
+        return datetime.now(ZoneInfo(self.settings.TIMEZONE))
+
+    def local(self, value: datetime):
+        return (value if value.tzinfo else value.replace(tzinfo=UTC)).astimezone(
+            ZoneInfo(self.settings.TIMEZONE)
+        )
+
+    def today(self):
+        return self.now().date()
+
+    def has_perm(self, p: Any) -> bool:
+        if isinstance(p, auth.AnyOf):
+            return any(map(self.has_perm, p))
+        if isinstance(p, auth.AllOf):
+            return all(map(self.has_perm, p))
+        if p is None or self.elevated:
+            return True
+        if not self.user.id:
+            return False
+        return (
+            p == auth.LOGIN
+            or self.user.is_superuser
+            or any(
+                g == p or g == "*" or (g.endswith(".*") and p.startswith(g[:-1]))
+                for g in self.grants
+            )
+        )
+
+    def require(self, p: Any):
+        if not self.has_perm(p):
+            raise HTTPException(403)
+
+    def scope(self, m: type[Model]):
+        fn = getattr(getattr(m, "_policy", None), "scope", None)
+        return where(m, fn(self) if fn and not self.elevated else None, self)
+
+    def q(self, m: type[Model]):
+        stmt = select(m).where(self.scope(m))
+        for target in self.reg.guarded:
+            if target is not m:
+                stmt = stmt.options(
+                    with_loader_criteria(target, self.scope(target), loader_only=True)
+                )
+        return stmt
+
+    def add(self, obj: Any):
+        self.db.add(obj)
+        return obj
+
+    async def delete(self, m: type[Model], where: Any):
+        from .query import where as compile_where
+
+        lock = getattr(getattr(m, "_policy", None), "lock_when", None)
+        stmt = delete(m).where(self.scope(m), compile_where(m, where, self))
+        if lock:
+            stmt = stmt.where(~lock.sql(m, self))
+        return await self.db.execute(stmt)
+
+    @contextmanager
+    def system(self):
+        logging.getLogger(__name__).info("system context user=%s", self.user.id)
+        old = self.elevated
+        self.elevated = True
+        try:
+            yield self
+        finally:
+            self.elevated = old
+
+    def collect(self, session: Any, *args: Any):
+        for verb, changes in (
+            ("created", session.new),
+            ("updated", session.dirty),
+            ("deleted", session.deleted),
+        ):
+            for obj in changes:
+                if verb == "updated" and not session.is_modified(obj, include_collections=False):
+                    continue
+                self.emit(f"{label(obj.__class__)}.{obj.__source__}.{verb}", obj=obj)
+
+    async def notify(self) -> dict[str, Any]:
+        topics: dict[str, Any] = {}
+        batch = self.events
+        for _ in range(8):
+            if not batch:
+                break
+            self.events = []
+            for name, payload in batch:
+                topics[name] = {}
+                for handler in self.reg.handlers.get(name, []):
+                    start = len(self.events)
+                    try:
+                        await call(handler, SimpleNamespace(name=name, **payload), self)
+                        await self.db.commit()
+                    except Exception:
+                        await self.db.rollback()
+                        del self.events[start:]
+                        topics["obox:warning"] = {}
+                        logging.getLogger(__name__).exception("Observer failed %s", name)
+            batch = self.events
+        if batch:
+            logging.getLogger(__name__).warning("Event depth limit exceeded")
+        if topics:
+            topics["obox:event"] = {"names": list(topics)}
+        return topics
+
+    def emit(self, name: str, **payload: Any):
+        self.events.append((name, payload))
+
+    def url(self, name: str, **kw: Any):
+        suffix = ""
+        if c := kw.pop("component", None):
+            suffix = "/_c/" + c + ("/options" if kw.pop("options", False) else "")
+        if a := kw.pop("action", None):
+            suffix = "/_a/" + a
+        params = {k: kw.pop(k) for k in ["id", "path"] if k in kw}
+        if params:
+            route = str(self.request.app.url_path_for(name, **params))
+        else:
+            if name not in self.paths:
+                self.paths[name] = str(self.request.app.url_path_for(name))
+            route = self.paths[name]
+        if "where" in kw:
+            kw["where"] = encode(kw["where"])
+        return (
+            self.request.scope.get("root_path", "")
+            + str(route)
+            + suffix
+            + ("?" + urlencode(kw, doseq=True) if kw else "")
+        )
+
+    def render(self, template: str, **kw: Any):
+        return self.reg.env.get_template(template).render(
+            ctx=self, url_for=self.url, csrf=self.request.session["csrf"], **kw
+        )
