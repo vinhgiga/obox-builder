@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% from "icons.html" import icon with context %}
 {% block content %}
-<h2><a href="{{ prev }}" aria-label="Tháng trước">{{ icon("chevron-left") }}</a> {{ first.strftime('%m / %Y') }} <a href="{{ next }}" aria-label="Tháng sau">{{ icon("chevron-right") }}</a></h2>
+<h2><a href="{{ prev }}" aria-label="Tháng trước">{{ icon("ti-chevron-left") }}</a> {{ first.strftime('%m / %Y') }} <a href="{{ next }}" aria-label="Tháng sau">{{ icon("ti-chevron-right") }}</a></h2>
 <div class="month">{% for label in ['T2','T3','T4','T5','T6','T7','CN'] %}<b>{{ label }}</b>{% endfor %}
 {% for week in weeks %}{% for d in week %}<div class="{{ 'muted' if d.month!=first.month }}">
 <details><summary class="{{ 'text-primary' if d==ctx.today() }}">{{ d.day }}</summary>
-{% for title,url in add(d) %}<a href="{{ url }}" hx-get="{{ url }}" hx-target="#modal">{{ icon("plus") }} {{ title }}</a>{% endfor %}</details>
+{% for title,url in add(d) %}<a href="{{ url }}" hx-get="{{ url }}" hx-target="#modal">{{ icon("ti-plus") }} {{ title }}</a>{% endfor %}</details>
 {% for title,url in events.get(d,[]) %}{% if url %}<a class="event" href="{{ url }}" hx-get="{{ url }}" hx-target="#modal">{{ title }}</a>{% else %}{{ title }}{% endif %}{% endfor %}
 </div>{% endfor %}{% endfor %}</div>{% endblock %}

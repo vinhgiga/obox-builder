@@ -11,3 +11,33 @@ dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backd
 .stamp{float:right;border:3px double #bd2138;color:#bd2138;transform:rotate(-6deg);text-align:center;padding:.65rem;border-radius:6px;font-weight:bold}
 #notice:not(:empty){position:fixed;bottom:20px;right:20px;background:#a42e39;color:white;padding:16px;z-index:9999}
 @media(max-width:720px){.layout{display:block}aside.nav{min-height:0;flex-direction:row!important}.metrics,.checkrow{grid-template-columns:1fr}.month>*{padding:3px}main{overflow:auto}}
+
+obox-grid{display:block;--grid-line:#dfe6ed}
+.grid-tools,.grid-rule,[data-menu=find] [data-editor]{display:flex;align-items:center;gap:6px}
+.grid-tools{position:relative;flex-wrap:wrap;margin-bottom:12px}
+.grid-tools summary span:not(:empty){margin-left:6px;color:#116454;font-weight:700}
+.grid-tools details[open] summary,.grid-tools summary:has(span:not(:empty)){background:#dbf4ed}
+.grid-panel{position:absolute;top:calc(100% + 6px);right:0;z-index:10;max-width:100%;width:max-content;min-width:min(100%,260px);max-height:60vh;overflow:auto;padding:14px;gap:12px}
+.grid-panel label{display:block;padding:6px 2px}
+.grid-rule{margin:8px 0;overflow-wrap:anywhere}
+.grid-rule :is(input:not([type=checkbox]),select),.grid-rule label{min-width:115px;width:auto;flex:1}
+.grid-panel .btn-icon{flex:none;width:32px;height:32px;border:0;box-shadow:none;color:#526478;background:transparent}
+.grid-rule .btn-icon:hover{background:#e3eaf1}
+.grid-rule .grid-grip{cursor:grab}
+.grid-grip .icon{pointer-events:none}
+.grid-dragging{opacity:.4}
+.grid-rule[data-drop=before]{box-shadow:0 -2px #176757}
+.grid-rule[data-drop=after]{box-shadow:0 2px #176757}
+.grid-nested{padding:8px;background:#f5f7fa;border:1px solid var(--grid-line);border-radius:6px;flex:1}
+.grid-scroll{overflow:auto;height:clamp(270px,calc(100dvh - 255px),1000px);overflow-anchor:none}
+.grid-scroll table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;min-width:max-content}
+.grid-scroll thead{position:sticky;top:0;z-index:1}
+.grid-scroll :is(td,th){white-space:nowrap;padding:0 10px;height:44px;border-right:1px solid var(--grid-line);vertical-align:middle}
+.grid-scroll th{background:#f6f8fb;text-transform:none;letter-spacing:normal;font-size:13px;width:310px}
+.grid-scroll [data-field]{width:190px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.grid-scroll [data-level] td{padding:0;background:#edf4f7}
+.grid-scroll [data-level] button{background:none;border:none;font-weight:600;color:#284556}
+.grid-scroll [aria-expanded]::before{content:"▾  "}
+.grid-scroll [aria-expanded=false]::before{content:"▸  "}
+.grid-scroll td.grid-match{background:#fff2b0}
+.grid-scroll td.grid-current{box-shadow:inset 0 0 0 2px #e59200}

@@ -12,9 +12,9 @@ from datetime import date, timedelta
 
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
-from sqlalchemy import inspect
+from sqlalchemy import func, inspect
 
-from .query import Count, Query, Search, loaders, where
+from .query import Count, Query, Search, loaders, path, where
 from .views import CrudView
 
 
@@ -84,16 +84,26 @@ async def grid(ctx: Context):
     conditions = [json.loads(p.get("where", "{}"))]
     for k, x in p.items():
         if k.startswith("f.") and x:
-            value = x
+            criterion = x
             if ".." in x:
                 lo, hi = x.split("..", 1)
-                value = {"gte": lo, "lte": hi}
-            conditions.append({k[2:]: value})
+                criterion = {"gte": lo, "lte": hi}
+            conditions.append({k[2:]: criterion})
     filters = where(m, {"AND": conditions}, ctx, allowed)
-    sort = p.get("sort", "")
-    if sort and sort.lstrip("-") not in names:
-        raise ValueError(sort)
-    order = [*v.grouping, *([sort] if sort else v.ordering), "id"]
+    group_fields = list(
+        dict.fromkeys([*names, *v.filters, *(k.removeprefix("-") for k in v.grouping)])
+    )
+
+    def ordering(key: str, choices: list[str]):
+        parts = p[key].split(",") if p.get(key) else []
+        keys = {x.removeprefix("-") for x in parts}
+        if len(keys) != len(parts) or not keys.issubset(choices):
+            raise ValueError(key)
+        return parts
+
+    grouping = ordering("group", group_fields) if "group" in p else list(v.grouping)
+    sorts = ordering("sort", list(names)) if "sort" in p else list(v.ordering)
+    order = [*grouping, *sorts, "id"]
     search = Search(v.search, p["q"]) if v.search and p.get("q") else None
 
     def statement(**kw: Any):
@@ -105,12 +115,12 @@ async def grid(ctx: Context):
         .mappings()
         .one()
     )
-    groups: dict[tuple[Any, ...], int] = {}
-    for i in range(len(v.grouping)):
-        for row in await ctx.db.execute(
-            statement(group_by=v.grouping[: i + 1], aggregates={"n": Count()})
-        ):
-            groups[tuple(row[:-1])] = row[-1]
+    # Group keys are already joined by order_by. Count before LIMIT/OFFSET.
+    partitions: list[Any] = []
+    for key in grouping:
+        column = path(m, key.removeprefix("-"))[1]
+        partitions.append(column)
+        stmt = stmt.add_columns(column, func.count().over(partition_by=partitions))
     actions = [
         a
         for a in v.row_actions
@@ -124,10 +134,13 @@ async def grid(ctx: Context):
     page = max(1, int(p.get("page", 1)))
     size = getattr(v, "page_size", 25)
     rows: list[Any] = []
-    previous = ()
+    previous: list[Any] = []
     for obj, *flags in await ctx.db.execute(
-        stmt.options(*loaders(m, [*names, *v.grouping])).limit(size).offset((page - 1) * size)
+        stmt.options(*loaders(m, names)).limit(size).offset((page - 1) * size)
     ):
+        keys = flags[: len(grouping) * 2 : 2]
+        counts = flags[1 : len(grouping) * 2 : 2]
+        del flags[: len(grouping) * 2]
         locked = lock and flags.pop(0)
         links = [
             (label, link(ctx, m, action, obj.id))
@@ -139,21 +152,30 @@ async def grid(ctx: Context):
             for a, flag in zip(actions, flags, strict=True)
             if flag and not locked
         )
-        keys = tuple(value(obj, k) for k in v.grouping)
         headers = [
-            (keys[i], groups[keys[: i + 1]])
-            for i in range(len(keys))
-            if previous[: i + 1] != keys[: i + 1]
+            (keys[i], counts[i]) for i in range(len(keys)) if previous[: i + 1] != keys[: i + 1]
         ]
         previous = keys
         rows.append((headers, links, [value(obj, k) for k in names]))
 
     def change(**kw: Any):
-        return ctx.url(ctx.spec.name, **{**p, **kw})
+        params = {**p, **kw}
+        if "where" in params:
+            params["where"] = conditions[0]
+        return ctx.url(ctx.spec.name, **params)
 
     return render(
         ctx,
         "grid.html",
+        groups=[k.removeprefix("-") for k in grouping],
+        config={
+            "fields": names,
+            "labels": {k: v.labels.get(k, k) for k in group_fields},
+            "filters": {k: path(m, k)[1].type.python_type.__name__ for k in v.filters},
+            "group": grouping,
+            "sort": sorts,
+            "where": conditions,
+        },
         rows=rows,
         names=names,
         create=link(ctx, m, "create"),

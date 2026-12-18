@@ -116,3 +116,35 @@ async def test_roles(client):
     for _ in range(5):
         assert (await c.post("/checksheet/survey/new", data={"feedback": "hi"})).status_code == 200
     assert (await c.post("/checksheet/survey/new", data={"feedback": "hi"})).status_code == 429
+
+
+async def test_grid_controls(client):
+    await create(client)
+    url = "/app/execution"
+    for params in [
+        {"group": "created_by_id"},
+        {"sort": "item.code,-item.code"},
+        {"group": "item.name,created_by_id"},
+        {"sort": "planned_date,created_by_id"},
+    ]:
+        assert (await client.get(url, params=params)).status_code == 422
+    params = {
+        "sort": "-planned_date,item.code",
+        "group": "item.category,-check_date",
+        "where": (
+            '{"AND":[{"check_date":null},'
+            '{"OR":[{"item.category":"A"},{"item.category":"B"}]}]}'
+        ),
+        "q": "Motor",
+    }
+    result = await client.get(url, params=params)
+    assert result.status_code == 200
+    assert 'data-total="1"' in result.text
+    assert "Nhóm · A (1)" in result.text
+    assert "Ngày kiểm tra · (Trống) (1)" in result.text
+    assert 'data-total="0"' in (await client.get(url, params={**params, "q": "Pump"})).text
+    for test, total in [("empty", 0), ("filled", 1)]:
+        response = await client.get(
+            url, params={"where": '{"item.category":{"' + test + '":true}}'}
+        )
+        assert f'data-total="{total}"' in response.text

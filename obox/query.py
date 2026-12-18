@@ -136,6 +136,12 @@ def compare(c: Any, value: Any, ctx: Context | None):
     for k, v in ops.items():
         if k == "mode":
             continue
+        if k in ("empty", "filled"):
+            if c.type.python_type is not str:
+                raise ValueError(k)
+            empty = or_(c.is_(None), c == "")
+            terms.append(empty if k == "empty" else ~empty)
+            continue
         if k in ("in", "notIn"):
             if not isinstance(v, list):
                 raise ValueError(k)

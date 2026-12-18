@@ -4,6 +4,7 @@ import socket
 
 import pytest
 import uvicorn
+from checksheet.models import Item
 from test_app import PASSWORD, create
 
 
@@ -55,7 +56,11 @@ async def test_browser(client):
                 " && Object.keys(Chart.instances).length === 2"
             )
             assert await page.evaluate("htmx.version.startsWith('4.')")
-            assert await page.evaluate("document.querySelector('svg.icon').getBBox().width > 0")
+            assert await page.evaluate("""async () => {
+                await document.fonts.ready
+                return document.fonts.check('20px tabler-icons') &&
+                    getComputedStyle(document.querySelector('.ti'), '::before').content !== 'none'
+            }""")
             assert await page.locator("#c-pending a").inner_text() == "1"
             await page.evaluate("""() => {
                 window.firstChart = Chart.getChart(document.querySelector('#c-monthly canvas'))
@@ -82,6 +87,45 @@ async def test_browser(client):
                 await page.fill(f"[name=period-{key}]", str(client.today))
             await page.click("#c-submit button")
             await page.wait_for_selector("#c-results td")
+            async with client.reg.database.session() as db:
+                db.add_all(
+                    [Item(category="B", code=f"B{i:03}", name=f"Pump {i}") for i in range(80)]
+                )
+                await db.commit()
+            await page.goto(url + "/checksheet/item?group=category&sort=code")
+            await page.click("[data-menu=fields] summary")
+            await page.locator("[data-menu=fields] .grid-grip").first.press("ArrowDown")
+            assert (
+                await page.locator("thead [data-field]").first.get_attribute("data-field") == "code"
+            )
+            await page.click('[data-menu=fields] input[value="code"]')
+            assert not await page.locator('th[data-field="code"]').is_visible()
+            await page.click("[data-menu=fields] summary")
+            await page.locator(".grid-scroll").evaluate("el => el.scrollTop = el.scrollHeight")
+            await page.wait_for_selector('[data-status]:has-text("50 / 81")')
+            assert await page.locator("tbody tr").count() < 40
+            await page.click("[data-menu=find] summary")
+            await page.fill("[data-menu=find] input", "Pump 79")
+            assert await page.locator(".grid-current").inner_text() == "Pump 79"
+            await page.click("[data-menu=find] summary")
+            await page.locator(".grid-current").locator("..").get_by_text("Xem").click()
+            await page.wait_for_selector("dialog[open]")
+            await page.keyboard.press("Escape")
+            await page.locator(".grid-scroll").evaluate("el => el.scrollTop = 0")
+            await page.get_by_text("category · B (80)").click()
+            assert await page.locator("tbody tr:not(.grid-space)").count() == 3
+            await page.get_by_text("category · B (80)").click()
+            await page.click("[data-menu=filter] summary")
+            await page.get_by_text("Điều kiện", exact=True).click()
+            await page.fill("[data-menu=filter] input", "A")
+            await page.click("[data-menu=filter] [data-apply]")
+            await page.wait_for_url("**/*where=*")
+            assert "Motor" in await page.locator("tbody").inner_text()
+            assert "Pump" not in await page.locator("tbody").inner_text()
+            assert (
+                await page.locator("thead [data-field]").first.get_attribute("data-field") == "code"
+            )
+            assert not await page.locator('th[data-field="code"]').is_visible()
             assert not errors
             await browser.close()
     finally:
