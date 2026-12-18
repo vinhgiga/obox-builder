@@ -1,6 +1,7 @@
 # Best practices
 
-- Less code is better
+- Prefer generic solutions by default. If they are insufficient, provide a full-control fallback for developers.
+- After those priorities, prefer the solution with less code.
 - Do not modify docs or README files unless explicitly requested by the user.
 
 ## Coding standards
