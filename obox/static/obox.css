@@ -5,6 +5,7 @@ dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backd
 .month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dfe6ed;border:1px solid #dfe6ed;border-radius:10px;overflow:hidden}
 .month>*{background:white;padding:.6rem}.month div{min-height:100px}.month .muted{background:#f1f4f7}.month a{display:block;overflow-wrap:anywhere}.event{background:#dbf4ed;color:#116454;padding:4px;border-radius:6px;margin-top:5px}
 .component{padding:16px;background:white;border:1px solid #e2e7ec;border-radius:10px;margin-bottom:12px}
+.account-form{max-width:420px}.chart{height:270px}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.metrics a{color:#13695e}.metrics .component:first-child a{color:#c34444}
 .checkrow{display:grid;grid-template-columns:2fr 1fr 3fr;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #e4e9ed}
 .stamp{float:right;border:3px double #bd2138;color:#bd2138;transform:rotate(-6deg);text-align:center;padding:.65rem;border-radius:6px;font-weight:bold}

@@ -143,6 +143,6 @@ def resolve(view: type[View], app: str):
             if crud:
                 if not isinstance(value, dict) or value.keys() - set(view.actions):
                     raise ValueError(f"{view}.{key}")
-                value = cast(dict[str, Any], value).get(action, getattr(spec, key))
+                value = cast("dict[str, Any]", value).get(action, getattr(spec, key))
             setattr(spec, key, value)
         yield spec

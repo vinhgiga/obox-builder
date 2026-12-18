@@ -93,7 +93,7 @@ def coerce(c: Any, v: Any, ctx: Context | None = None):
     if isinstance(v, Ctx):
         return attrgetter(v.field)(ctx) if ctx is not None else None
     if isinstance(v, dict):
-        v = cast(dict[str, Any], v)
+        v = cast("dict[str, Any]", v)
         key = v.get("$")
         args = v.get("args", [])
         if key not in ("today", "now", "param"):
@@ -101,10 +101,10 @@ def coerce(c: Any, v: Any, ctx: Context | None = None):
         if ctx is None:
             return None
         if key in ("today", "param") and (
-            not isinstance(args, list) or len(cast(list[Any], args)) != 1
+            not isinstance(args, list) or len(cast("list[Any]", args)) != 1
         ):
             raise ValueError(key)
-        args = cast(list[Any], args)
+        args = cast("list[Any]", args)
         if key == "today":
             return ctx.today() + timedelta(days=int(args[0]))
         if key == "now":
@@ -128,7 +128,7 @@ def coerce(c: Any, v: Any, ctx: Context | None = None):
 
 def compare(c: Any, value: Any, ctx: Context | None):
     ops: dict[str, Any] = (
-        cast(dict[str, Any], value)
+        cast("dict[str, Any]", value)
         if isinstance(value, dict) and "$" not in value
         else {"equals": value}
     )
@@ -139,7 +139,7 @@ def compare(c: Any, value: Any, ctx: Context | None):
         if k in ("in", "notIn"):
             if not isinstance(v, list):
                 raise ValueError(k)
-            test = c.in_([coerce(c, x, ctx) for x in cast(list[Any], v)])
+            test = c.in_([coerce(c, x, ctx) for x in cast("list[Any]", v)])
             terms.append(test if k == "in" else ~test)
             continue
         if k == "not":
@@ -178,7 +178,7 @@ def where(
     if not isinstance(data, dict):
         raise ValueError("Expected filter")
     terms: list[Any] = []
-    for key, v in cast(dict[str, Any], data).items():
+    for key, v in cast("dict[str, Any]", data).items():
 
         def sub(obj: Any, model: type[Model] = m, pre: str = prefix):
             return where(model, obj, ctx, allowed, pre, depth + 1)
@@ -188,7 +188,7 @@ def where(
         if key in ("AND", "OR"):
             if not isinstance(v, list):
                 raise ValueError(key)
-            tests = [sub(x) for x in cast(list[Any], v)]
+            tests = [sub(x) for x in cast("list[Any]", v)]
             terms.append(and_(true(), *tests) if key == "AND" else or_(false(), *tests))
         elif key == "NOT":
             terms.append(~sub(v))
@@ -203,7 +203,7 @@ def where(
                 raise ValueError(key)
             if not isinstance(v, dict):
                 raise ValueError(key)
-            v = cast(dict[str, Any], v)
+            v = cast("dict[str, Any]", v)
             if r.property.uselist:
                 for op, test in v.items():
                     expr = sub(test, target, pre)

@@ -12,3 +12,9 @@ repos:
         entry: uv run pyright
         pass_filenames: false
         types: [python]
+      - id: djlint
+        name: djlint
+        language: system
+        entry: uv run djlint --lint
+        types: [html]
+        files: ^(obox/templates|examples/checksheet/checksheet/templates)/.*\.html$

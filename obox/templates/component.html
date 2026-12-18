@@ -7,7 +7,7 @@
 {% if waiting %}<span data-state="waiting">Chờ chọn dữ liệu</span>
 {% elif lazy %}<div class="placeholder col-6"></div>
 {% elif kind=='Number' %}<a class="display-5" {% if url %}href="{{ url }}"{% endif %}>{{ number }}</a>
-{% elif kind=='Bar' %}<div style="height:270px"><canvas role="img" aria-label="{{ c.title|default(c.name) }}" data-chart='{{ points|tojson }}'></canvas></div>
+{% elif kind=='Bar' %}<div class="chart"><canvas role="img" aria-label="{{ c.title|default(c.name) }}" data-chart='{{ points|tojson }}'></canvas></div>
 {% elif kind=='Card' %}{{ c.content }}
 {% elif kind=='Link' %}{% set dest=ctx.reg.routes[c.target] %}{% if ctx.has_perm(dest.perm) %}<a class="btn" href="{{ url_for(c.target) }}">{{ c.label }}</a>{% endif %}
 {% elif kind=='FileInput' %}<input type="file" name="{{ c.name }}" multiple>
@@ -20,6 +20,6 @@
 {% elif kind in ['Select','MultiSelect'] %}<select class="form-select" name="{{ c.name }}" {{ 'multiple' if kind=='MultiSelect' }} {{ 'required' if c.required }}>{% if kind=="Select" %}<option selected value="">Chọn {{ c.name }}</option>{% endif %}{{ choices() }}</select>
 {% elif kind in ['Table','PivotTable'] %}<div class="table-responsive"><table class="table"><thead><tr><th></th>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
 {% for url,cells in rows %}<tr><td>{% if url %}<a href="{{ url }}">Xem</a>{% endif %}</td>{% for cell in cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-{% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button class="btn" hx-get="{{ url_c }}?{{ c.name }}_page={{ n }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}
+{% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button type="button" class="btn" hx-get="{{ url_c }}?{{ c.name }}_page={{ n }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}
 {% elif custom is defined %}{{ custom }}{% else %}<input class="form-control" name="{{ c.name }}" type="{{ 'checkbox' if kind=='Switch' else 'text' }}">{% endif %}
 <small id="error-{{ c.name }}"></small></div>{% endif %}

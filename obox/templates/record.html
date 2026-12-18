@@ -22,8 +22,8 @@
 {% for row,prefix,controls in rows %}<div class="checkrow"><input type="hidden" name="{{ prefix }}id" value="{{ row.id }}"><span>{% for k in inline.readonly_fields %}{{ value(row,k) }}{% endfor %}</span>{% for f in controls %}<div>{{ control(f) }}</div>{% endfor %}</div>{% endfor %}{% endfor %}
 <div class="d-flex gap-2 mt-3">{% if not readonly %}
 {% for a in actions %}{% if a.client %}<button type="button" class="btn" onclick="{{ a.client }}">{{ a.label }}</button>
-{% elif a.mode is defined %}<button class="btn btn-outline-primary" name="intent" value="{{ a.name }}" {% if a.mode=='patch' %}type="button" hx-post="{{ url_for(spec.name,id=obj.id,action=a.name) }}" hx-swap="none"{% endif %}>{{ a.label }}</button>{% else %}<button class="btn btn-primary">{{ icon("device-floppy") }}Lưu</button>{% endif %}{% endfor %}
-{% if not actions %}<button class="btn btn-primary">{{ icon("device-floppy") }}Lưu</button>{% endif %}
-{% elif mode=='delete' and not locked %}<button class="btn btn-danger">{{ icon("trash") }}Xác nhận xóa</button>{% endif %}
+{% elif a.mode is defined %}<button class="btn btn-outline-primary" type="{{ 'button' if a.mode=='patch' else 'submit' }}" name="intent" value="{{ a.name }}" {% if a.mode=='patch' %}hx-post="{{ url_for(spec.name,id=obj.id,action=a.name) }}" hx-swap="none"{% endif %}>{{ a.label }}</button>{% else %}<button type="submit" class="btn btn-primary">{{ icon("device-floppy") }}Lưu</button>{% endif %}{% endfor %}
+{% if not actions %}<button type="submit" class="btn btn-primary">{{ icon("device-floppy") }}Lưu</button>{% endif %}
+{% elif mode=='delete' and not locked %}<button type="submit" class="btn btn-danger">{{ icon("trash") }}Xác nhận xóa</button>{% endif %}
 {% if fragment %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("x") }}Đóng</button>{% endif %}</div></form>
 {% endblock %}

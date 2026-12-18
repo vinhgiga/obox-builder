@@ -88,7 +88,7 @@ async def call(fn: Any, *args: Any, **kw: Any):
 
 def codes(perm: Any) -> Iterator[str]:
     if isinstance(perm, tuple):
-        for p in cast(tuple[Any, ...], perm):
+        for p in cast("tuple[Any, ...]", perm):
             yield from codes(p)
     elif perm is not None and perm != auth.LOGIN:
         if not isinstance(perm, str) or not re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+){2}", perm):

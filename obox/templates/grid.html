@@ -5,7 +5,7 @@
 <div class="d-flex justify-content-between"><h2>{{ view.label or spec.name }} · {{ total.total_rows }}</h2>{{ anchor("Thêm",create) }}</div>
 <form class="d-flex gap-2 mb-3">{% if view.search %}<input class="form-control" name="q" placeholder="Tìm kiếm" value="{{ ctx.params.get('q','') }}">{% endif %}
 {% for f in view.filters %}<input class="form-control" name="f.{{ f }}" placeholder="{{ view.labels.get(f,f) }}" value="{{ ctx.params.get('f.'+f,'') }}">{% endfor %}
-{% if view.filters or view.search %}<button class="btn">{{ icon("filter") }}Lọc</button>{% endif %}</form>
+{% if view.filters or view.search %}<button type="submit" class="btn">{{ icon("filter") }}Lọc</button>{% endif %}</form>
 <div class="card table-responsive"><table class="table table-vcenter"><thead><tr><th>Thao tác</th>{% for n in names %}<th><a href="{{ change(sort='-'+n if ctx.params.get('sort')==n else n,page=1) }}">{{ view.labels.get(n,n) }}</a></th>{% endfor %}</tr></thead>
 <tbody>{% for headers,links,cells in rows %}{% for key,n in headers %}<tr><th colspan="{{ names|length+1 }}">{{ key }} ({{ n }})</th></tr>{% endfor %}<tr><td class="text-nowrap">{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
 <footer class="card-footer">{% for k in view.summary %}{{ k }} {{ total[k] }} {% endfor %}

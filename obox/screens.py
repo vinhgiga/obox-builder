@@ -84,10 +84,11 @@ async def grid(ctx: Context):
     conditions = [json.loads(p.get("where", "{}"))]
     for k, x in p.items():
         if k.startswith("f.") and x:
+            value = x
             if ".." in x:
                 lo, hi = x.split("..", 1)
-                x = {"gte": lo, "lte": hi}
-            conditions.append({k[2:]: x})
+                value = {"gte": lo, "lte": hi}
+            conditions.append({k[2:]: value})
     filters = where(m, {"AND": conditions}, ctx, allowed)
     sort = p.get("sort", "")
     if sort and sort.lstrip("-") not in names:

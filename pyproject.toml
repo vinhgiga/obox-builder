@@ -28,6 +28,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "djlint>=1.54.9",
     "ruff",
     "pyright",
     "pytest",
@@ -42,6 +43,10 @@ include = ["obox"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 
+[tool.djlint]
+profile = "jinja"
+include = "H006,H042"
+
 [tool.ruff]
 line-length = 100
 src = ["obox"]
@@ -49,6 +54,21 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["A", "ASYNC", "B", "BLE", "C4", "DTZ", "E", "F", "FAST", "G", "I", "LOG", "N", "PERF", "PIE", "PT", "RET", "RUF", "S", "SIM", "T20", "TID", "UP", "W"]
+extend-select = [
+    "ISC",
+    "TC006",
+    "PGH004",
+    "PGH005",
+    "PLW0120",
+    "PLW0177",
+    "PLW1501",
+    "PLW1510",
+    "PLW1641",
+    "PLW2901",
+    "PLE1205",
+    "TRY002",
+    "PTH206",
+]
 ignore = ["RUF012"]
 
 [project.scripts]
