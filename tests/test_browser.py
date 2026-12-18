@@ -50,6 +50,11 @@ async def test_browser(client):
             await page.get_by_text("Lưu", exact=True).click()
             await page.wait_for_selector("dialog[open]", state="hidden")
             await page.wait_for_selector(".event")
+            views = await page.locator("#grid-views a").all_text_contents()
+            await page.click('#grid-views a[href="/app/execution"]')
+            await page.wait_for_selector(".grid-footer")
+            assert await page.locator("#grid-views a").all_text_contents() == views
+            assert await page.locator(".app-tabs [aria-current]").inner_text() == "Thực hiện"
             await page.click('nav a[href="/checksheet/dashboard"]')
             await page.wait_for_function(
                 "document.querySelectorAll('canvas[data-chart]').length === 2"
@@ -93,6 +98,10 @@ async def test_browser(client):
                 )
                 await db.commit()
             await page.goto(url + "/checksheet/item?group=category&sort=code")
+            await page.click(".grid-toggle")
+            assert not await page.locator("#grid-views").is_visible()
+            await page.click(".grid-toggle")
+            assert await page.locator("#grid-views").is_visible()
             await page.click("[data-menu=fields] summary")
             await page.locator("[data-menu=fields] .grid-grip").first.press("ArrowDown")
             assert (
@@ -105,10 +114,12 @@ async def test_browser(client):
             await page.wait_for_selector('[data-status]:has-text("50 / 81")')
             assert await page.locator("tbody tr").count() < 40
             await page.click("[data-menu=find] summary")
-            await page.fill("[data-menu=find] input", "Pump 79")
+            await page.fill("[data-menu=find] [data-editor] input", "Pump 79")
             assert await page.locator(".grid-current").inner_text() == "Pump 79"
             await page.click("[data-menu=find] summary")
-            await page.locator(".grid-current").locator("..").get_by_text("Xem").click()
+            await (
+                page.locator(".grid-current").locator("..").get_by_role("link", name="Xem").click()
+            )
             await page.wait_for_selector("dialog[open]")
             await page.keyboard.press("Escape")
             await page.locator(".grid-scroll").evaluate("el => el.scrollTop = 0")

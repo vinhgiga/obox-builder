@@ -1,19 +1,18 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon with context %}
-{% macro anchor(title,url) %}{% if url %}<a class="btn btn-sm" href="{{ url }}" {% if modal %}hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon({"Thêm":"ti-plus","Xem":"ti-eye","Sửa":"ti-edit","Xóa":"ti-trash"}.get(title,"ti-circle-check")) }}{{ title }}</a>{% endif %}{% endmacro %}
-{% block content %}
-<obox-grid data-config='{{ config|tojson }}' data-page="{{ page }}" data-total="{{ total.total_rows }}" data-size="{{ size }}">
-<div class="grid-tools">
-  <h2 class="m-0">{{ view.label or spec.name }} · {{ total.total_rows }}</h2>
-  {{ anchor("Thêm",create) }}
-  <span class="flex-grow-1"></span>
+{% macro anchor(title,url) %}{% if url %}<a class="grid-action" aria-label="{{ title }}" title="{{ title }}" href="{{ url }}" {% if modal %}hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon({"Thêm":"ti-plus","Xem":"ti-eye","Sửa":"ti-edit","Xóa":"ti-trash"}.get(title,"ti-circle-check")) }}{% if title=="Thêm" %}{{ title }}{% endif %}</a>{% endif %}{% endmacro %}
+{% block view_attrs %}data-config='{{ config|tojson }}' data-page="{{ page }}" data-total="{{ total.total_rows }}" data-size="{{ size }}"{% endblock %}
+{% block toolbar %}
   {% for key,title,glyph in [('fields','Ẩn cột','ti-eye-off'),('filter','Lọc','ti-filter'),('group','Nhóm','ti-layout-list'),('sort','Sắp xếp','ti-arrows-sort'),('find','Tìm trong bảng','ti-search')] %}
   {% if key!='filter' or view.filters %}
   <details data-menu="{{ key }}" name="grid-menu">
-    <summary class="btn btn-sm">{{ icon(glyph) }}{{ title }} <span></span></summary>
+    <summary title="{{ title }}" aria-label="{{ title }}">{{ icon(glyph) }}{% if key!='find' %}<span class="tool-label">{{ title }}</span>{% endif %}<span class="tool-count">{{ '1' if key=='find' and ctx.params.get('q') }}</span></summary>
     <div class="grid-panel card shadow">
       <strong>{{ title }}</strong>
       <div data-editor></div>
+      {% if key=='find' and view.search %}
+      <form class="d-flex gap-1"><input class="form-control form-control-sm" type="search" name="q" placeholder="Tìm kiếm bản ghi" value="{{ ctx.params.get('q','') }}"><button class="btn btn-sm">Tìm</button></form>
+      {% endif %}
       {% if key in ['filter','group','sort'] %}
       <div class="d-flex gap-2"><button data-clear class="btn btn-sm">{{ icon("ti-trash") }}Xóa hết</button><button data-apply class="btn btn-sm btn-primary ms-auto">{{ icon("ti-check") }}Áp dụng</button></div>
       {% endif %}
@@ -21,13 +20,16 @@
   </details>
   {% endif %}
   {% endfor %}
-  {% if view.search %}<form><input class="form-control form-control-sm" type="search" name="q" placeholder="Tìm kiếm" value="{{ ctx.params.get('q','') }}"></form>{% endif %}
-</div>
-<div class="card">
+{% endblock %}
+{% block content %}
+<div class="grid-table">
 <div class="grid-scroll">
 <table class="table table-vcenter mb-0">
-<thead><tr><th>Thao tác</th>
-{% for n in names %}<th data-field="{{ n }}"><a href="{{ change(sort='-'+n if ctx.params.get('sort')==n else n,page=1) }}">{{ view.labels.get(n,n) }}</a></th>{% endfor %}
+<thead><tr><th class="grid-actions">{{ anchor("Thêm",create) if create else "#" }}</th>
+{% set types={"date":"ti-calendar","datetime":"ti-clock","bool":"ti-checkbox","int":"ti-hash","float":"ti-hash","Decimal":"ti-hash"} %}
+{% for n in names %}
+<th data-field="{{ n }}"><a href="{{ change(sort='-'+n if ctx.params.get('sort')==n else n,page=1) }}">{{ icon(types.get(kinds[n],"ti-letter-case")) }}{{ view.labels.get(n,n) }}</a></th>
+{% endfor %}
 </tr></thead>
 <tbody>
 {% for headers,links,cells in rows %}
@@ -35,15 +37,15 @@
 {% set level=groups|length-loop.revindex %}
 <tr data-level="{{ level }}"><td colspan="{{ names|length+1 }}"><button style="padding-left:{{ 12+level*22 }}px" aria-expanded="true">{{ view.labels.get(groups[level],groups[level]) }} · {{ key if key is not none else '(Trống)' }} ({{ n }})</button></td></tr>
 {% endfor %}
-<tr><td>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}<td data-field="{{ names[loop.index0] }}" title="{{ cell }}">{{ cell }}</td>{% endfor %}</tr>
+<tr><td class="grid-actions"><span>{{ (page-1)*size+loop.index }}</span>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}<td data-field="{{ names[loop.index0] }}" title="{{ cell }}">{{ cell }}</td>{% endfor %}</tr>
 {% else %}<tr><td colspan="{{ names|length+1 }}">Không có dữ liệu</td></tr>{% endfor %}
 </tbody></table>
 </div>
-<footer class="card-footer py-2 d-flex gap-3">
-{% for k in view.summary %}{{ k }} {{ total[k] }} {% endfor %}
+<footer class="grid-footer">
+<strong>{{ total.total_rows }} bản ghi</strong>
+{% for k in view.summary %}<span>{{ k }} {{ total[k] }}</span>{% endfor %}
 {% if page>1 %}<a href="{{ change(page=page-1) }}">← Trang trước</a>{% endif %}
 <span data-status aria-live="polite"></span>
 {% if page*size<total.total_rows %}<a data-next href="{{ change(page=page+1) }}">Trang tiếp →</a>{% endif %}
 </footer></div>
-</obox-grid>
 {% endblock %}

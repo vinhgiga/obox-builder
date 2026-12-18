@@ -1,6 +1,8 @@
 {% extends "base.html" %}{% from "icons.html" import icon with context %}
+{% block toolbar %}
+<strong><a href="{{ prev }}" aria-label="Tháng trước">{{ icon("ti-chevron-left") }}</a> {{ first.strftime('%m / %Y') }} <a href="{{ next }}" aria-label="Tháng sau">{{ icon("ti-chevron-right") }}</a></strong>
+{% endblock %}
 {% block content %}
-<h2><a href="{{ prev }}" aria-label="Tháng trước">{{ icon("ti-chevron-left") }}</a> {{ first.strftime('%m / %Y') }} <a href="{{ next }}" aria-label="Tháng sau">{{ icon("ti-chevron-right") }}</a></h2>
 <div class="month">{% for label in ['T2','T3','T4','T5','T6','T7','CN'] %}<b>{{ label }}</b>{% endfor %}
 {% for week in weeks %}{% for d in week %}<div class="{{ 'muted' if d.month!=first.month }}">
 <details><summary class="{{ 'text-primary' if d==ctx.today() }}">{{ d.day }}</summary>

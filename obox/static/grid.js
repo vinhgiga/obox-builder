@@ -1,18 +1,44 @@
-customElements.define("obox-grid", class extends HTMLElement {
+customElements.define("obox-view", class extends HTMLElement {
   connectedCallback() {
     if (!this.ready) {
       this.ready = true
-      queueMicrotask(() => setupGrid(this))
+      queueMicrotask(() => setupView(this))
     }
   }
 })
+
+function setupView(grid) {
+  const views = grid.querySelector("#grid-views")
+  if (views) {
+    const toggle = grid.querySelector(".grid-toggle")
+    const setOpen = open => {
+      views.hidden = !open
+      toggle.setAttribute("aria-expanded", open)
+    }
+    const wide = window.innerWidth > 820
+    let open = wide
+    try { open = wide && sessionStorage.getItem("obox.views") !== "closed" } catch {}
+    setOpen(open)
+    toggle.onclick = () => {
+      setOpen(views.hidden)
+      if (wide) {
+        try { sessionStorage.setItem("obox.views", views.hidden ? "closed" : "open") } catch {}
+      }
+    }
+    views.querySelector("input").oninput = e => {
+      const term = e.target.value.trim().toLowerCase()
+      for (const link of views.querySelectorAll("a")) link.hidden = !link.textContent.toLowerCase().includes(term)
+    }
+  }
+  if (grid.dataset.config) setupGrid(grid)
+}
 
 function setupGrid(grid) {
   const config = JSON.parse(grid.dataset.config)
   const {fields, labels, filters} = config
   const menu = key => grid.querySelector('[data-menu="' + key + '"]')
   const editor = key => menu(key).querySelector("[data-editor]")
-  const count = (key, n) => menu(key).querySelector("summary span").textContent = n || ""
+  const count = (key, n) => menu(key).querySelector(".tool-count").textContent = n || ""
   const el = (tag, className = "") => Object.assign(document.createElement(tag), {className})
   function icon(name) {
     const glyph = el("i", "icon ti " + name)
@@ -287,7 +313,7 @@ function setupGrid(grid) {
   const body = grid.querySelector("tbody")
   const status = grid.querySelector("[data-status]")
   const next = grid.querySelector("[data-next]")
-  const height = 44
+  const height = 34
   const rows = [], parents = [], mounted = new Map()
   const termOf = text => text.trim().normalize().toLowerCase()
   let term = "", matches = [], index = -1, timer
@@ -335,7 +361,7 @@ function setupGrid(grid) {
     loading = (async () => {
       try {
         const response = await fetch(next.href, {headers:{"HX-Request":"true"}})
-        const page = new DOMParser().parseFromString(await response.text(),"text/html").querySelector("obox-grid")
+        const page = new DOMParser().parseFromString(await response.text(),"text/html").querySelector("obox-view")
         if (!response.ok || !page) throw Error()
         if (!grid.isConnected) return
         append(page)
@@ -362,7 +388,9 @@ function setupGrid(grid) {
     if (!row.values) return row
     if (mounted.has(row)) return mounted.get(row)
     const node = el("tr")
-    node.insertCell().innerHTML = row.actions
+    const actions = node.insertCell()
+    actions.className = "grid-actions"
+    actions.innerHTML = row.actions
     order.forEach(key => {
       const value = row.values[key]
       const cell = node.insertCell()

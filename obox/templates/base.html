@@ -8,9 +8,34 @@
 </head><body hx-headers:inherited='{{ {"X-CSRF-Token":csrf}|tojson }}'>
 <header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}">obox</a>
 {% if ctx.user.id %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><a href="{{ url_for('password') }}">{{ icon("ti-user") }} {{ ctx.user.display_name }}</a> <button type="submit" class="btn btn-sm ms-3">{{ icon("ti-logout") }}Đăng xuất</button></form>{% endif %}</header>
-<nav class="nav nav-tabs px-4 bg-white" hx-boost:inherited="true">{% for title,links in tabs|default([]) %}<a class="nav-link {{ 'active' if sidebar==links }}" href="{{ url_for(links[0].name) }}">{{ title }}</a>{% endfor %}</nav>
-<div class="layout">{% if sidebar|default([]) %}<aside class="nav flex-column p-3" hx-boost:inherited="true">{% for s in sidebar %}<a class="nav-link {{ 'fw-bold' if s==spec }}" href="{{ url_for(s.name) }}">{{ s.view.label or s.name }}</a>{% endfor %}</aside>{% endif %}
-<main id="main" class="p-4">{% endif %}
+{% if tabs|default([]) %}
+<nav class="app-tabs" hx-boost:inherited="true">
+  {% for title,links in tabs %}<a {% if sidebar==links %}aria-current="page"{% endif %} href="{{ url_for(links[0].name) }}">{{ title }}</a>{% endfor %}
+</nav>
+{% endif %}
+<main id="main">{% endif %}
+{% set workspace = spec is defined and (not fragment or spec.action in ["list","calendar","view"]) %}
+{% if workspace %}
+{% set glyphs={"calendar":"ti-calendar","list":"ti-table"} %}
+<obox-view {% block view_attrs %}{% endblock %}>
+<div class="grid-tools">
+  {% if sidebar %}<button class="grid-toggle" aria-label="Danh sách chế độ xem" aria-controls="grid-views" aria-expanded="true">{{ icon("ti-menu-2") }}</button>{% endif %}
+  <h2>{{ icon(glyphs.get(spec.action,"ti-layout-list")) }}{{ view.label or spec.name }}</h2>
+  <span class="flex-grow-1"></span>
+  {% block toolbar %}{% endblock %}
+</div>
+<div class="grid-workspace">
+{% if sidebar %}
+<aside id="grid-views" hx-boost:inherited="true">
+  <label>{{ icon("ti-search") }}<input type="search" placeholder="Tìm chế độ xem" aria-label="Tìm chế độ xem"></label>
+  {% for s in sidebar %}
+  <a href="{{ url_for(s.name) }}" {% if s==spec %}aria-current="page"{% endif %}>{{ icon(glyphs.get(s.action,"ti-layout-list")) }}{{ s.view.label or s.name }}</a>
+  {% endfor %}
+</aside>
+{% endif %}
+<div class="view-body">
+{% endif %}
 {% block content %}{% endblock %}
-{% if not fragment|default(false) %}</main></div>
+{% if workspace %}</div></div></obox-view>{% endif %}
+{% if not fragment|default(false) %}</main>
 <dialog id="modal"></dialog><div id="notice" role="alert"></div></body></html>{% endif %}

@@ -168,6 +168,7 @@ async def grid(ctx: Context):
         ctx,
         "grid.html",
         groups=[k.removeprefix("-") for k in grouping],
+        kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
         config={
             "fields": names,
             "labels": {k: v.labels.get(k, k) for k in group_fields},
