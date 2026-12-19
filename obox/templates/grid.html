@@ -28,7 +28,7 @@
 <thead><tr><th class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if bulk_actions %}<input type="checkbox" data-select-all aria-label="{{ _('Select loaded records') }}" {% if not total.total_rows %}disabled{% endif %}>{% endif %}</th>
 {% set types={"date":"ti-calendar","datetime":"ti-clock","bool":"ti-checkbox","int":"ti-hash","float":"ti-hash","Decimal":"ti-hash"} %}
 {% for n in names %}
-<th data-field="{{ n }}"><a href="{{ change(sort='-'+n if ctx.params.get('sort')==n else n,page=1) }}">{{ icon(types.get(kinds[n],"ti-letter-case")) }}{{ _(view.labels.get(n,n)) }}</a></th>
+<th data-field="{{ n }}"><a href="{{ sort_url(n) }}">{{ icon(types.get(kinds[n],"ti-letter-case")) }}{{ _(view.labels.get(n,n)) }}</a></th>
 {% endfor %}
 </tr></thead>
 <tbody>

@@ -250,10 +250,21 @@ async def grid(ctx: Context):
         rows.append((obj.id, headers, links, record_url, [value(obj, k) for k in names]))
 
     def change(**kw: Any):
-        params = {**p, **kw}
+        params = {key: value for key, value in {**p, **kw}.items() if value is not None}
         if "where" in params:
             params["where"] = conditions[0]
         return ctx.url(ctx.spec.name, **params)
+
+    def sort_url(field: str):
+        parts = p["sort"].split(",") if p.get("sort") else []
+        index = next((i for i, part in enumerate(parts) if part.removeprefix("-") == field), None)
+        if index is None:
+            parts.insert(0, field)
+        elif parts[index] == field:
+            parts[index] = "-" + field
+        else:
+            parts.pop(index)
+        return change(sort=",".join(parts) or None, page=1)
 
     return render(
         ctx,
@@ -272,6 +283,7 @@ async def grid(ctx: Context):
         },
         rows=rows,
         names=names,
+        sort_url=sort_url,
         create=link(ctx, m, "create"),
         total=total,
         page=page,
