@@ -9,9 +9,9 @@ customElements.define("obox-attachments", class extends HTMLElement {
       input.files = transfer.files
     }
     if (input) {
-      this.querySelector("[data-attach]").onclick = () => input.click()
-      input.onchange = () => {
-        for (const file of input.files) {
+      const attach = this.querySelector("[data-attach]")
+      const addFiles = files => {
+        for (const file of files) {
           const card = this.querySelector("template").content.firstElementChild.cloneNode(true)
           card.file = file
           const url = URL.createObjectURL(file)
@@ -22,8 +22,26 @@ customElements.define("obox-attachments", class extends HTMLElement {
           list.append(card)
         }
         sync()
+        attach.classList.toggle("file-dropzone", !cards().length)
       }
+      attach.onclick = () => input.click()
+      input.onchange = () => addFiles(input.files)
       input.oncancel = sync
+      attach.ondragover = e => {
+        if (!e.dataTransfer.types.includes("Files")) return
+        e.preventDefault()
+        attach.classList.add("is-drop-target")
+      }
+      attach.ondragleave = e => {
+        if (!attach.contains(e.relatedTarget)) attach.classList.remove("is-drop-target")
+      }
+      attach.ondrop = e => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        attach.classList.remove("is-drop-target")
+        addFiles(e.dataTransfer.files)
+      }
+      attach.classList.toggle("file-dropzone", !cards().length)
     }
     list.onclick = e => {
       const button = e.target.closest("button")
@@ -48,6 +66,7 @@ customElements.define("obox-attachments", class extends HTMLElement {
         }
         card.remove()
         sync()
+        this.querySelector("[data-attach]").classList.toggle("file-dropzone", !cards().length)
       } else if (button.matches("[data-rename]")) {
         const link = card.querySelector("a")
         const name = link.download
@@ -88,22 +107,43 @@ customElements.define("obox-attachments", class extends HTMLElement {
       sync()
     }
     list.ondragstart = e => {
-      if (!e.target.matches("button[draggable]")) return
-      dragged = e.target.closest(".file-card")
+      const handle = e.target.closest("button[draggable]")
+      if (!handle) return
+      dragged = handle.closest(".file-card")
+      dragged.classList.add("is-dragging")
       e.dataTransfer.setData("text/plain", dragged.querySelector("a").download)
       e.dataTransfer.setDragImage(dragged, 20, 20)
     }
     list.ondragover = e => {
-      if (dragged) e.preventDefault()
-    }
-    list.ondragend = () => { dragged = null }
-    list.ondrop = e => {
       if (!dragged) return
       e.preventDefault()
       const target = e.target.closest(".file-card")
       if (!target || target === dragged) return
-      if (cards().indexOf(target) < cards().indexOf(dragged)) target.before(dragged)
-      else target.after(dragged)
+      const rect = target.getBoundingClientRect()
+      const draggedRect = dragged.getBoundingClientRect()
+      const sameRow = Math.abs(rect.top - draggedRect.top) < rect.height / 2
+      const after = sameRow
+        ? e.clientX > rect.left + rect.width / 2
+        : e.clientY > rect.top + rect.height / 2
+      list.querySelector(".is-drop-target")?.classList.remove("is-drop-target")
+      target.classList.add("is-drop-target")
+      if (after && target.nextElementSibling !== dragged) {
+        target.after(dragged)
+        sync()
+      } else if (!after && target.previousElementSibling !== dragged) {
+        target.before(dragged)
+        sync()
+      }
+    }
+    list.ondragend = () => {
+      dragged?.classList.remove("is-dragging")
+      list.querySelector(".is-drop-target")?.classList.remove("is-drop-target")
+      dragged = null
+      sync()
+    }
+    list.ondrop = e => {
+      if (!dragged) return
+      e.preventDefault()
       sync()
     }
   }

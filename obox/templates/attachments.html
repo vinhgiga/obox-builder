@@ -23,7 +23,7 @@
 {% macro attachments(f) %}
 <obox-attachments>
   {% if not f.readonly %}
-  <button type="button" class="btn btn-sm" data-attach>{{ icon('ti-paperclip') }}{{ _('Attach file') }}</button>
+  <button type="button" class="btn btn-sm file-attach{% if not f.files %} file-dropzone{% endif %}" data-attach>{{ icon('ti-paperclip') }}{{ _('Attach file') }}<span class="file-drop-label">{{ _('Drop files here or click to choose') }}</span></button>
   <input type="file" multiple hidden name="{{ f.name }}">
   <template>{{ card(f) }}</template>
   {% endif %}

@@ -1576,3 +1576,6 @@ msgstr "Kéo để sắp xếp"
 
 msgid "Discard"
 msgstr "Bỏ thay đổi"
+
+msgid "Drop files here or click to choose"
+msgstr "Thả tệp vào đây hoặc bấm để chọn"

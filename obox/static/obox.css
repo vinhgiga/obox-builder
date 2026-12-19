@@ -198,3 +198,9 @@ obox-attachments,.checkrow>div{display:block;min-width:0}
 .file-bar [data-remove]:hover{color:#d63939}
 .file-bar [draggable]{cursor:grab}
 .file-bar:has(.form-control)>:is(button,a){display:none}
+.file-card.is-dragging{opacity:.4}
+.file-card.is-drop-target{outline:2px solid #206bc4;outline-offset:2px}
+.file-attach.file-dropzone{display:flex;width:100%;min-height:8rem;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;border:1px dashed #aeb9c7;border-radius:.5rem;background:#f8fafc;color:#53657d;white-space:normal}
+.file-attach.file-dropzone:hover,.file-attach.file-dropzone.is-drop-target{border-color:#206bc4;background:#f0f6ff;color:#206bc4}
+.file-drop-label{display:none;font-size:.85rem}
+.file-attach.file-dropzone .file-drop-label{display:block}
