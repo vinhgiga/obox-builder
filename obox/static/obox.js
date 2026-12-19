@@ -178,15 +178,18 @@ document.addEventListener("htmx:after:request", e => {
   const fieldError = result.querySelector("[data-field-error]")
   const form = e.target.closest("form")
   if (fieldError && form) {
-    const fields = form.elements.namedItem(fieldError.dataset.fieldError)
-    const control = fields instanceof RadioNodeList ? fields[0] : fields
+    const controls = Array.from(form.elements).filter(
+      control => control.name === fieldError.dataset.fieldError
+    )
+    const control = controls[0]
     if (control) {
       const feedback = document.createElement("small")
       feedback.className = "text-danger d-block"
       feedback.dataset.fieldFeedback = ""
       feedback.textContent = fieldError.textContent
-      control.classList.add("is-invalid")
-      control.insertAdjacentElement("afterend", feedback)
+      controls.forEach(control => control.classList.add("is-invalid"))
+      const target = control.type === "radio" ? control.closest(".btn-group") : control
+      target.insertAdjacentElement("afterend", feedback)
       control.scrollIntoView({block: "nearest"})
       control.focus({preventScroll: true})
       return
