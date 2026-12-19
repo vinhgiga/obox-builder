@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from .views import View
 
 from .db import label
-from .query import Predicate, Query
+from .query import Aggregate, Predicate, Query
 
 
 class Component:
@@ -160,7 +160,7 @@ class Number(Component):
 
 class Bar(Number):
     x: Any
-    y: Any
+    y: Aggregate | Mapping[str, Aggregate]
     order = None
 
 

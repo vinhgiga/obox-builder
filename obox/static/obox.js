@@ -15,28 +15,38 @@ function charts() {
   for (const canvas of document.querySelectorAll("canvas[data-chart]")) {
     if (Chart.getChart(canvas)) continue
     const points = JSON.parse(canvas.dataset.chart)
+    const grouped = !Array.isArray(points)
+    const datasets = grouped ? points.datasets : [{
+      label: canvas.dataset.chartLabel || "Count", data: points.map(p => p[1]),
+      backgroundColor: "#176757", borderRadius: 4, maxBarThickness: 72
+    }]
+    const urls = grouped ? points.urls : points.map(p => p[2])
+    const urlFor = hit => grouped
+      ? urls?.[hit?.datasetIndex]?.[hit?.index]
+      : urls?.[hit?.index]
     new Chart(canvas, {
       type: "bar",
       data: {
-        labels: points.map(p => p[0]),
-        datasets: [{
-          label: canvas.dataset.chartLabel || "Count", data: points.map(p => p[1]),
-          backgroundColor: "#176757", borderRadius: 4, maxBarThickness: 72
-        }]
+        labels: grouped ? points.labels : points.map(p => p[0]),
+        datasets
       },
       options: {
         maintainAspectRatio: false,
         animation: false,
-        plugins: { legend: { display: false } },
+        interaction: { mode: "index", intersect: false, axis: "x" },
+        plugins: { legend: { display: grouped && datasets.length > 1, position: "bottom" } },
         scales: { y: { beginAtZero: true, ticks: {
           precision: 0,
           callback: value => new Intl.NumberFormat(document.documentElement.lang).format(value)
         } } },
         onHover(_, hits) {
-          canvas.style.cursor = points[hits[0]?.index]?.[2] ? "pointer" : ""
+          canvas.style.cursor = hits.some(hit => urlFor(hit)) ? "pointer" : ""
         },
-        onClick(_, hits) {
-          const url = points[hits[0]?.index]?.[2]
+        onClick(event, hits, chart) {
+          const hit = chart.getElementsAtEventForMode(
+            event, "nearest", { axis: "x", intersect: false }, true
+          )[0] ?? hits[0]
+          const url = urlFor(hit)
           if (url) location.assign(url)
         }
       }

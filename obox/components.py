@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -92,17 +93,57 @@ async def data(
         handler = getattr(c, "render", None)
         return {"custom": await call(handler, ctx, params)} if handler else {}
     if isinstance(c, ui.Bar):
+        aggregates = dict(c.y) if isinstance(c.y, Mapping) else {"y": c.y}
         stmt = Query(
             m,
             group_by=[c.x],
-            aggregates={"y": c.y},
+            aggregates=aggregates,
             where=condition,
             order_by=[c.order] if c.order else [getattr(c.x, "field", c.x)],
         ).compile(ctx)
         if c.query and c.query.aggs:
             stmt = c.query.compile(ctx).where(where(m, condition, ctx))
+        rows = list(await ctx.db.execute(stmt))
+        if isinstance(c.y, Mapping):
+            colors = ("#4385f5", "#176757", "#d97706", "#7c3aed")
+            urls = [
+                [
+                    link(
+                        ctx,
+                        m,
+                        "list",
+                        where={
+                            "AND": [
+                                condition or {},
+                                aggregate.where or {},
+                                bucket(c.x, row[0]),
+                            ]
+                        },
+                    )
+                    if c.drilldown
+                    else None
+                    for row in rows
+                ]
+                for aggregate in aggregates.values()
+            ]
+            return {
+                "points": {
+                    "labels": [str(row[0]) for row in rows],
+                    "datasets": [
+                        {
+                            "label": label,
+                            "data": [row[index + 1] for row in rows],
+                            "backgroundColor": colors[index % len(colors)],
+                            "borderRadius": 4,
+                            "maxBarThickness": 72,
+                        }
+                        for index, label in enumerate(aggregates)
+                    ],
+                    "urls": urls,
+                }
+            }
         points: list[list[Any]] = []
-        for x, y in await ctx.db.execute(stmt):
+        for x, y in rows:
             url = (
                 link(ctx, m, "list", where={"AND": [condition or {}, bucket(c.x, x)]})
                 if c.drilldown
