@@ -33,7 +33,7 @@
   <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary ms-auto" title="{{ _('Close') }}" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
 </div>
 {% endif %}
-<form class="card card-body" enctype="multipart/form-data" method="post" {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
+<form class="card card-body" enctype="multipart/form-data" method="post" {% if not readonly %}data-confirm-unsaved{% endif %} {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}

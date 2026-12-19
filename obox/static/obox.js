@@ -54,6 +54,32 @@ function charts() {
   }
 }
 charts()
+function formSnapshot(form) {
+  return JSON.stringify([...new FormData(form)].map(([key, value]) =>
+    [key, value instanceof File ? [value.name, value.size] : value]
+  ))
+}
+function trackUnsavedForms(root = document) {
+  const forms = root.matches?.("form[data-confirm-unsaved]")
+    ? [root]
+    : root.querySelectorAll?.("form[data-confirm-unsaved]") ?? []
+  for (const form of forms) form.initialSnapshot = formSnapshot(form)
+}
+trackUnsavedForms()
+document.addEventListener("click", e => {
+  const link = e.target.closest(".app-tabs a, #grid-views a")
+  const form = document.querySelector("#main form[data-confirm-unsaved]")
+  if (!link || !form || link.href === location.href || form.initialSnapshot === formSnapshot(form)) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  const dialog = document.getElementById("discard")
+  dialog.returnValue = ""
+  dialog.onclose = () => {
+    dialog.onclose = null
+    if (dialog.returnValue === "discard") location.assign(link.href)
+  }
+  dialog.showModal()
+}, true)
 document.addEventListener("htmx:before:cleanup", e => {
   e.target.querySelectorAll("canvas[data-chart]").forEach(canvas => Chart.getChart(canvas)?.destroy())
 })
@@ -96,12 +122,9 @@ async function recordNavigation(modal) {
   modal.oncancel = null
   if (!nav) return
   const form = nav.nextElementSibling
-  const snapshot = () => JSON.stringify([...new FormData(form)].map(([key, value]) =>
-    [key, value instanceof File ? [value.name, value.size] : value]
-  ))
-  const initial = snapshot()
+  const initial = formSnapshot(form)
   const leave = action => {
-    if (snapshot() === initial) return action()
+    if (formSnapshot(form) === initial) return action()
     const dialog = document.getElementById("discard")
     dialog.returnValue = ""
     dialog.onclose = () => {
@@ -144,6 +167,7 @@ document.addEventListener("htmx:after:swap", e => {
     else target.querySelector(".form-control")?.focus({preventScroll:true})
     target.scrollTop = 0
   }
+  trackUnsavedForms(target)
   charts()
 })
 document.addEventListener("htmx:after:request", e => {
