@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon with context %}
-{% macro anchor(title,url) %}{% if url %}<a class="grid-action" aria-label="{{ _(title) }}" title="{{ _(title) }}" href="{{ url }}" {% if modal %}hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon({"Add":"ti-plus"}.get(title,"ti-circle-check")) }}{% if title=="Add" %}{{ _(title) }}{% endif %}</a>{% endif %}{% endmacro %}
+{% macro anchor(title,url) %}{% if url %}<a class="grid-action" aria-label="{{ _(title) }}" title="{{ _(title) }}" href="{{ url }}" {% if modal %}hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon({"Add":"ti-plus"}.get(title,"ti-circle-check")) }}{{ _(title) }}</a>{% endif %}{% endmacro %}
 {% block view_attrs %}data-config='{{ config|tojson }}' data-page="{{ page }}" data-total="{{ total.total_rows }}" data-size="{{ size }}"{% endblock %}
 {% block toolbar %}
   {% for key,title,glyph in [('fields','Hide columns','ti-eye-off'),('filter','Filter','ti-filter'),('group','Group','ti-layout-list'),('sort','Sort','ti-arrows-sort'),('find','Search table','ti-search')] %}
