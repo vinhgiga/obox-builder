@@ -39,6 +39,16 @@ async def test_browser(client):
             await page.fill("[name=password]", PASSWORD)
             await page.click("button")
             await page.wait_for_selector(".month")
+            calendar = page.url
+            await page.goto(url + "/checksheet/template/1/edit")
+            await page.fill("[name=items-1-order]", "1")
+            await page.click("main button.btn-primary")
+            await page.wait_for_selector("main form [role=alert]")
+            assert await page.input_value("[name=items-1-order]") == "1"
+            await page.fill("[name=items-1-order]", "2")
+            await page.click("main button.btn-primary")
+            await page.wait_for_url(url + "/checksheet/template")
+            await page.goto(calendar)
             await page.click(".event")
             await page.wait_for_selector("dialog[open]")
             picker = page.locator("#modal[open] obox-attachments input[type=file]").first

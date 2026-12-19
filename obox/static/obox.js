@@ -150,6 +150,14 @@ document.addEventListener("htmx:after:request", e => {
   const { response, text } = e.detail.ctx
   if (response.status < 400 || (response.status === 422 && text.includes("hx-swap-oob"))) return
   e.preventDefault()
+  const message = new DOMParser().parseFromString(text, "text/html").body.textContent
+  const error = e.target.closest("form")?.querySelector(":scope > [role=alert]")
+  if (error) {
+    error.textContent = message
+    error.hidden = false
+    error.scrollIntoView({block: "nearest"})
+    return
+  }
   const modal = document.querySelector("dialog[open]")
   let notice = document.querySelector("#notice")
   if (modal) {
@@ -157,7 +165,7 @@ document.addEventListener("htmx:after:request", e => {
     notice.setAttribute("role", "alert")
     notice.className = "alert alert-danger m-2"
   }
-  notice.textContent = new DOMParser().parseFromString(text, "text/html").body.textContent
+  notice.textContent = message
   setTimeout(() => modal ? notice.remove() : notice.textContent = "", 5000)
 })
 document.addEventListener("obox:event", e => {

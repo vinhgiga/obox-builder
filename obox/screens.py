@@ -115,7 +115,7 @@ def render(ctx: Context, template: str, **data: Any):
             view=v,
             tabs=tabs,
             sidebar=sidebar,
-            fragment=ctx.hx and not ctx.request.headers.get("HX-Boosted"),
+            fragment=ctx.fragment,
             value=value,
             **data,
         )

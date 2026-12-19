@@ -298,7 +298,7 @@ async def record(ctx: Context):
         if destination in destinations:
             params = {"id": obj.id} if destination == "update" else {}
             next_url = ctx.url(destinations[destination], **params)
-        if ctx.hx:
+        if ctx.fragment:
             ctx.emit("obox:saved", id=obj.id, next_url=next_url)
             return HTMLResponse("", 204)
         if next_url:

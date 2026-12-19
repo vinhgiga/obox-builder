@@ -33,7 +33,7 @@
   <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary ms-auto" title="{{ _('Close') }}" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
 </div>
 {% endif %}
-<form class="card card-body" enctype="multipart/form-data" method="post" {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% endif %}>
+<form class="card card-body" enctype="multipart/form-data" method="post" {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}
@@ -56,6 +56,7 @@
 {% else %}
 {% for row,prefix,controls in rows %}<div class="checkrow"><input type="hidden" name="{{ prefix }}id" value="{{ row.id }}"><span>{% for k in inline.readonly_fields %}{{ value(row,k) }}{% endfor %}</span>{% for f in controls %}<div>{{ control(f) }}</div>{% endfor %}</div>{% endfor %}
 {% endif %}{% endfor %}
+<div role="alert" class="alert alert-danger mt-3" hidden></div>
 <div class="d-flex flex-wrap gap-2 mt-3{% if navigation %} record-actions{% endif %}">{% if not readonly %}
 {% for a in actions %}{% if a.client %}<button type="button" class="btn" onclick="{{ a.client }}">{{ _(a.label) }}</button>
 {% elif a.mode is defined %}<button class="btn btn-outline-primary" type="{{ 'button' if a.mode=='patch' else 'submit' }}" name="intent" value="{{ a.name }}" {% if a.mode=='patch' %}hx-post="{{ url_for(spec.name,id=obj.id,action=a.name) }}" hx-swap="none"{% endif %}>{{ _(a.label) }}</button>{% else %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}{% endfor %}
