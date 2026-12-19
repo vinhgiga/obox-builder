@@ -29,10 +29,10 @@ async def test_browser(client):
         await asyncio.wait_for(ready.wait(), 10)
         async with async_playwright() as p:
             browser = await p.chromium.launch(executable_path=os.getenv("OBOX_CHROME"))
-            page = await browser.new_page()
+            page = await browser.new_page(locale="vi-VN")
             page.set_default_timeout(4500)
             errors = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("pageerror", lambda e: errors.append(e.stack))
             url = f"http://{host}:{port}"
             await page.goto(url + "/auth/login")
             await page.fill("[name=username]", "admin")
@@ -87,7 +87,9 @@ async def test_browser(client):
             await page.click("#c-submit button")
             await page.wait_for_selector("#error-category.text-danger")
             await page.select_option("[name=category]", "A")
-            await page.select_option("[name=devices]", "AX")
+            await page.click("details:has([name=devices]) summary")
+            await page.click('[name=devices][value=AX]')
+            await page.keyboard.press("Escape")
             for key in ("start", "end"):
                 await page.fill(f"[name=period-{key}]", str(client.today))
             await page.click("#c-submit button")
@@ -117,11 +119,16 @@ async def test_browser(client):
             await page.fill("[data-menu=find] [data-editor] input", "Pump 79")
             assert await page.locator(".grid-current").inner_text() == "Pump 79"
             await page.click("[data-menu=find] summary")
-            await (
-                page.locator(".grid-current").locator("..").get_by_role("link", name="Xem").click()
-            )
+            await page.locator(".grid-current").locator("..").locator(".grid-record-link").click()
             await page.wait_for_selector("dialog[open]")
-            await page.keyboard.press("Escape")
+            previous = page.locator('[data-step="-1"]')
+            following = page.locator('[data-step="1"]')
+            assert await following.is_disabled()
+            await previous.click()
+            await page.wait_for_selector('dialog [name=code][value=B078]')
+            await following.click()
+            await page.wait_for_selector('dialog [name=code][value=B079]')
+            await page.click(".record-nav button:last-child")
             await page.locator(".grid-scroll").evaluate("el => el.scrollTop = 0")
             await page.get_by_text("category · B (80)").click()
             assert await page.locator("tbody tr:not(.grid-space)").count() == 3
@@ -133,6 +140,10 @@ async def test_browser(client):
             await page.wait_for_url("**/*where=*")
             assert "Motor" in await page.locator("tbody").inner_text()
             assert "Pump" not in await page.locator("tbody").inner_text()
+            await page.click(".grid-record-link")
+            await page.wait_for_selector("dialog[open]")
+            assert await previous.is_disabled() and await following.is_disabled()
+            await page.keyboard.press("Escape")
             assert (
                 await page.locator("thead [data-field]").first.get_attribute("data-field") == "code"
             )

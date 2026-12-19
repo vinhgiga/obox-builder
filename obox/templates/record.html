@@ -24,6 +24,15 @@
 </tr>
 {% endmacro %}
 {% block content %}
+{% set navigation = fragment and mode in ['read', 'update'] %}
+{% if navigation %}
+<div class="record-nav d-flex align-items-center px-3 py-2 border-bottom" data-record="{{ ctx.request.url.path }}" data-discard="{{ _('Discard unsaved changes?') }}">
+  {% for step, title, glyph in [(-1, _('Previous record'), 'ti-chevron-left'), (1, _('Next record'), 'ti-chevron-right')] %}
+  <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary" data-step="{{ step }}" title="{{ title }}" aria-label="{{ title }}" disabled>{{ icon(glyph) }}</button>
+  {% endfor %}
+  <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary ms-auto" title="{{ _('Close') }}" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
+</div>
+{% endif %}
 <form class="card card-body" enctype="multipart/form-data" method="post" {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
@@ -54,5 +63,5 @@
 {% if 'create' in destinations %}<button class="btn" name="_save" value="create">{{ _('Save and add another') }}</button>{% endif %}
 {% if 'update' in destinations %}<button class="btn" name="_save" value="update">{{ _('Save and continue editing') }}</button>{% endif %}
 {% elif mode=='delete' and not locked %}<button type="submit" class="btn btn-danger">{{ icon("ti-trash") }}{{ _('Confirm delete') }}</button>{% endif %}
-{% if fragment %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}</div></form>
+{% if fragment and not navigation %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}</div></form>
 {% endblock %}

@@ -13,6 +13,10 @@ body>header form{font-size:13px}
 .view-body{flex:1;min-width:0;overflow:auto;background:#f5f7fa}
 .view-body:has(>.grid-table){padding:0;overflow:hidden}
 dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backdrop{background:#12253975}
+.record-nav{position:sticky;top:0;z-index:5;background:var(--tblr-bg-surface,#fff)}
+.record-nav + form.card{border:0;box-shadow:none}
+.record-nav .btn-icon{width:32px;height:32px}
+.record-nav [data-step] .icon{transform:rotate(90deg)}
 .month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dfe6ed;border:1px solid #dfe6ed;border-radius:10px;overflow:hidden}
 .month>*{background:white;padding:.6rem}.month div{min-height:100px}.month .muted{background:#f1f4f7}.month a{display:block;overflow-wrap:anywhere}.event{background:#dbf4ed;color:#116454;padding:4px;border-radius:6px;margin-top:5px}
 .component{padding:16px;background:white;border:1px solid #e2e7ec;border-radius:10px;margin-bottom:12px}

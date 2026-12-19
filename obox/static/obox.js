@@ -81,11 +81,40 @@ document.addEventListener("obox:patch", e => {
   for (const [name, value] of Object.entries(e.detail))
     if (name !== "elt") obox.fill('[name="' + CSS.escape(name) + '"]', value)
 })
+async function recordNavigation(modal) {
+  const nav = modal.querySelector(".record-nav")
+  modal.oncancel = null
+  if (!nav) return
+  const form = nav.nextElementSibling
+  let dirty = false
+  form.oninput = form.onchange = () => { dirty = true }
+  const canLeave = () => !dirty || confirm(nav.dataset.discard)
+  modal.oncancel = e => { if (!canLeave()) e.preventDefault() }
+  nav.lastElementChild.onclick = () => { if (canLeave()) modal.close() }
+  const view = document.querySelector("#main obox-view")
+  const url = nav.dataset.record
+  let neighbors
+  if (view?.recordNeighbors) neighbors = await view.recordNeighbors(url)
+  else {
+    const events = Array.from(document.querySelectorAll("#main .month a.event"), a => a.pathname)
+    const index = events.indexOf(url)
+    neighbors = index < 0 ? [] : [events[index - 1], events[index + 1]]
+  }
+  nav.querySelectorAll("[data-step]").forEach((button, i) => {
+    if (!neighbors[i]) return
+    button.disabled = false
+    button.onclick = () => {
+      if (canLeave()) htmx.ajax("GET", neighbors[i], {target: modal, swap: "innerHTML"})
+    }
+  })
+}
 document.addEventListener("htmx:after:swap", e => {
   const target = e.detail.ctx.target
   if (target?.id === "modal") {
+    recordNavigation(target)
     if (!target.open) target.showModal()
-    else target.querySelector(".form-control")?.focus()
+    else target.querySelector(".form-control")?.focus({preventScroll:true})
+    target.scrollTop = 0
   }
   charts()
 })

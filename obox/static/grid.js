@@ -128,6 +128,7 @@ function setupGrid(grid) {
     else sibling.before(row)
     if (row.parentElement === fieldList) {
       order = [...fieldList.children].map(item => item.dataset.key)
+      try { localStorage.setItem(orderPref, JSON.stringify(order)) } catch {}
       arrange()
       find.oninput()
     }
@@ -180,12 +181,15 @@ function setupGrid(grid) {
   }
 
   const pref = "obox.fields:" + location.pathname
+  const orderPref = "obox.order:" + location.pathname
   const choices = editor("fields")
   const fieldList = el("div")
   const heads = new Map([...grid.querySelectorAll("thead [data-field]")].map(th => [th.dataset.field,th]))
   const hidden = new Set()
   let order = fields
   try {
+    const saved = JSON.parse(localStorage.getItem(orderPref) || "[]")
+    order = [...new Set([...saved, ...fields])].filter(key => fields.includes(key))
     for (const key of JSON.parse(localStorage.getItem(pref) || "[]")) if (fields.includes(key)) hidden.add(key)
   } catch {}
   function arrange() {
@@ -301,7 +305,9 @@ function setupGrid(grid) {
             row.read = () => clause
           } else {
             op.value = initial
-            input.value = val ?? ""
+            // The datepicker connects only after the filter group is mounted.
+            const control = input.querySelector("input") || input
+            control.value = val ?? ""
             field.onchange = update
             op.onchange = () => input.hidden = ["null","present","empty","filled"].includes(op.value)
             op.onchange()
@@ -417,6 +423,18 @@ function setupGrid(grid) {
     visible = rows.filter(row => !row.parents.some(p => p.collapsed))
     start = -1
     draw()
+  }
+  grid.recordNeighbors = async url => {
+    const index = visible.findIndex(row => row.url === url)
+    if (index < 0) return []
+    const previous = visible.slice(0, index).findLast(row => row.url)
+    let following = visible.slice(index + 1).find(row => row.url)
+    while (!following && next && !next.hidden && !failed && grid.isConnected) {
+      const start = visible.length
+      await load()
+      following = visible.slice(start).find(row => row.url)
+    }
+    return [previous?.url, following?.url]
   }
   async function load() {
     if (loading) return loading

@@ -1423,6 +1423,15 @@ msgstr "Chưa có hạng mục"
 msgid "Confirm delete"
 msgstr "Xác nhận xóa"
 
+msgid "Previous record"
+msgstr "Bản ghi trước"
+
+msgid "Next record"
+msgstr "Bản ghi tiếp theo"
+
+msgid "Discard unsaved changes?"
+msgstr "Bỏ các thay đổi chưa lưu?"
+
 msgid "Close"
 msgstr "Đóng"
 
