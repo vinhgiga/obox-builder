@@ -277,7 +277,7 @@ obox-picker{display:block}
 
 #discard{width:min(23rem,94vw);padding:1.5rem}
 #image-preview{width:fit-content;max-width:94vw}
-#image-preview img{display:block;max-width:94vw;max-height:80vh;margin:auto}
+#image-preview img{display:block;width:auto;height:auto;max-width:94vw;max-height:80vh;margin:auto}
 #image-preview button{position:absolute;right:.5rem;top:.5rem}
 obox-attachments,.checkrow>div{display:block;min-width:0}
 .file-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr));gap:.65rem}

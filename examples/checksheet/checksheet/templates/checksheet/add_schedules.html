@@ -8,7 +8,8 @@
   </label>
   <label>Chu kỳ
     <textarea class="form-control" name="interval_pattern" rows="3" maxlength="512" required
-              placeholder="DTSTART:{{ ctx.today().strftime('%Y%m%d') }}&#10;RRULE:FREQ=MONTHLY;COUNT=12"></textarea>
+              placeholder="DTSTART:{{ ctx.today().strftime('%Y%m%d') }}
+RRULE:FREQ=MONTHLY;COUNT=12"></textarea>
   </label>
 {% endblock %}
 {% block submit %}Lưu lịch{% endblock %}

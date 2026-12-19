@@ -6,7 +6,7 @@
   {% block selection %}<div class="mb-3">{{ multi_select(picker, options) }}</div>{% endblock %}
   {% block fields %}{% endblock %}
   <div class="d-flex gap-2 mt-3">
-    <button class="btn btn-primary">{% block submit %}{{ _(action.label) }}{% endblock %}</button>
+    <button type="submit" class="btn btn-primary">{% block submit %}{{ _(action.label) }}{% endblock %}</button>
     <button type="button" class="btn" onclick="this.closest('dialog').close()">{{ _('Close') }}</button>
   </div>
 </form>

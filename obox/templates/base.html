@@ -19,7 +19,7 @@
 {% set glyphs={"calendar":"ti-calendar","list":"ti-table"} %}
 <obox-view {% block view_attrs %}{% endblock %}>
 <div class="grid-tools">
-  {% if sidebar %}<button class="grid-toggle" aria-label="{{ _('List views') }}" aria-controls="grid-views" aria-expanded="true">{{ icon("ti-menu-2") }}</button>{% endif %}
+  {% if sidebar %}<button type="button" class="grid-toggle" aria-label="{{ _('List views') }}" aria-controls="grid-views" aria-expanded="true">{{ icon("ti-menu-2") }}</button>{% endif %}
   <h2>{{ icon(glyphs.get(spec.action,"ti-layout-list")) }}{{ _(view.label or spec.name) }}</h2>
   <span class="flex-grow-1"></span>
   {% block toolbar %}{% endblock %}
@@ -43,13 +43,13 @@
   <form method="dialog" class="card-body">
     <h3 id="discard-title">{{ _('Discard unsaved changes?') }}</h3>
     <div class="d-flex gap-2 justify-content-end mt-4">
-      <button class="btn" value="cancel" autofocus>{{ _('Cancel') }}</button>
-      <button class="btn btn-danger" value="discard">{{ _('Discard') }}</button>
+      <button type="submit" class="btn" value="cancel" autofocus>{{ _('Cancel') }}</button>
+      <button type="submit" class="btn btn-danger" value="discard">{{ _('Discard') }}</button>
     </div>
   </form>
 </dialog>
 <dialog id="image-preview">
-  <button class="btn btn-icon" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
-  <img alt=""><div class="p-2 text-center text-break"></div>
+  <button type="button" class="btn btn-icon" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
+  <img width="600" height="500" alt=""><div class="p-2 text-center text-break"></div>
 </dialog>
 <div id="notice" role="alert"></div></body></html>{% endif %}

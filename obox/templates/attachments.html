@@ -3,7 +3,7 @@
 {% set url = url_for('obox.files.read',id=file.id) if file else '' %}
 <div class="file-card">
   {% if not file or file.image_type %}
-  <button type="button" class="file-image" aria-label="{{ _('Preview image') }}"><img {% if file %}src="{{ url }}?preview" alt="{{ file.filename }}"{% else %}alt=""{% endif %} draggable="false"></button>
+  <button type="button" class="file-image" aria-label="{{ _('Preview image') }}"><img width="180" height="150" {% if file %}src="{{ url }}?preview" alt="{{ file.filename }}"{% else %}alt=""{% endif %} draggable="false"></button>
   {% endif %}
   <div class="file-bar">
     <a class="file-name text-truncate" href="{{ url }}" download="{{ file.filename if file else '' }}">{{ file.filename if file else '' }}</a>
