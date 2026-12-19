@@ -155,7 +155,7 @@ def paths(component: Table):
 
 class Number(Component):
     lazy = True
-    drilldown = False
+    drilldown = True
 
 
 class Bar(Number):
