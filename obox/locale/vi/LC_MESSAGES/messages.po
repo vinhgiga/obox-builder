@@ -1548,3 +1548,7 @@ msgstr "đã chọn"
 
 msgid "Select all {count} records"
 msgstr "Chọn tất cả {count} bản ghi"
+
+#, python-brace-format
+msgid "Password must be at least {min_length} characters."
+msgstr "Mật khẩu phải có ít nhất {min_length} ký tự."

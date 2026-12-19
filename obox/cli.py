@@ -12,7 +12,7 @@ from alembic import command
 from sqlalchemy import select
 
 from . import auth
-from .core import Registry
+from .core import Context, Registry
 from .files import Attachment
 from .migrate import config
 from .migrate import migrate as upgrade
@@ -175,25 +175,35 @@ def createuser(role: str | None = None):
 
 
 def create_account(noinput: bool, admin: bool, role: str | None):
+    reg = registry()
     username = os.getenv("OBOX_SUPERUSER_USERNAME") if noinput else typer.prompt("Username")
-    password = (
-        os.getenv("OBOX_SUPERUSER_PASSWORD")
-        if noinput
-        else typer.prompt("Password", hide_input=True, confirmation_prompt=True)
-    )
-    if not username or not password or len(password) < 8:
-        raise typer.BadParameter("username / password (min 8)")
+    password = None
+    if reg.auth_backend.can_change_password:
+        password = (
+            os.getenv("OBOX_SUPERUSER_PASSWORD")
+            if noinput
+            else typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+        )
+    if not username or (reg.auth_backend.can_change_password and not password):
+        raise typer.BadParameter("username / password")
 
     async def create():
-        reg = registry()
         async with reg.database.session() as session:
+            ctx = Context(reg, session)
             user = reg.user_model(
                 username=username,
                 display_name=username,
-                password_hash=auth.passwords.hash(password),
+                password_hash=auth.UNUSABLE,
                 is_superuser=admin,
             )
+            if password:
+                errors = await ctx.check_password(password, user)
+                if errors:
+                    raise typer.BadParameter(" ".join(errors))
             session.add(user)
+            await session.flush()
+            if password:
+                await reg.auth_backend.set_password(ctx, user, password)
             if role:
                 group = await session.scalar(select(auth.Role).filter_by(name=role))
                 if not group:

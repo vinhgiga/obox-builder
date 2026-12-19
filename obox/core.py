@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     ROLES: dict[str, list[str]] = {}
     PERMISSIONS: list[str] = []
     AUTH_USER_MODEL: str = "obox.auth.User"
+    AUTH_BACKEND: str | dict[str, Any] = "obox.auth.PasswordBackend"
+    PASSWORD_VALIDATORS: list[str | dict[str, Any]] = [
+        {"NAME": "obox.auth.MinLength", "OPTIONS": {"min_length": 8}}
+    ]
     MEDIA_ROOT: Path = Path("media")
     MAX_FILE_SIZE: int = 10485760
     MAX_FILES_PER_FIELD: int = 10
@@ -135,6 +139,15 @@ class Registry:
             )
         ]
         self.user_model = auth.get_user_model(self.settings.AUTH_USER_MODEL)
+        self.auth_backend = auth.build(self.settings.AUTH_BACKEND)
+        if not isinstance(self.auth_backend, auth.AuthBackend):
+            raise ValueError("AUTH_BACKEND must extend obox.auth.AuthBackend")
+        self.password_validators = [auth.build(spec) for spec in self.settings.PASSWORD_VALIDATORS]
+        if any(
+            not callable(getattr(validator, "validate", None))
+            for validator in self.password_validators
+        ):
+            raise ValueError("PASSWORD_VALIDATORS entries must implement validate")
         self.database = Database(self.settings, models)
         self.guarded = {
             r.mapper.class_
@@ -311,6 +324,15 @@ class Context:
         if not isinstance(value, str):
             raise HTTPException(422, name)
         return value
+
+    async def check_password(self, password: str, user: auth.User | None = None) -> list[str]:
+        errors: list[str] = []
+        for validator in self.reg.password_validators:
+            try:
+                await call(validator.validate, password, user)
+            except auth.PasswordError as error:
+                errors.append(self.locale.gettext(error.message, **error.values))
+        return errors
 
     def now(self):
         return datetime.now(self.locale.timezone)

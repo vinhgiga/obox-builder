@@ -8,7 +8,6 @@ if TYPE_CHECKING:
 
     from .core import Context, Registry, Settings
     from .views import RouteSpec
-import asyncio
 import json
 import secrets
 import time
@@ -25,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .auth import LOGIN, Permission, RolePermission, User, UserRole, passwords
+from .auth import LOGIN, Permission, RolePermission, User, UserRole
 from .core import Context, Registry, current
 from .db import utcnow
 from .files import Attachment
@@ -61,14 +60,8 @@ async def account(ctx: Context, name: str):
         if ctx.form:
             username = ctx.text("username")
             throttle(ctx, username, 8)
-            user = await ctx.db.scalar(select(ctx.reg.user_model).where(User.username == username))
-            if (
-                not user
-                or not user.is_active
-                or not await asyncio.to_thread(
-                    passwords.verify, ctx.text("password"), user.password_hash
-                )
-            ):
+            user = await ctx.reg.auth_backend.authenticate(ctx, username, ctx.text("password"))
+            if not user or not user.is_active:
                 raise HTTPException(422, gettext_noop("Invalid username or password"))
             user.last_login_at = utcnow()
             s.clear()
@@ -90,16 +83,25 @@ async def account(ctx: Context, name: str):
     elif name == "logout":
         s.clear()
         return redirect(ctx, ctx.url("login"))
-    elif ctx.form:
-        password = ctx.text("password")
-        if len(password) < 8 or not await asyncio.to_thread(
-            passwords.verify, ctx.text("old"), ctx.user.password_hash
-        ):
-            raise HTTPException(422, gettext_noop("Invalid current or new password"))
-        ctx.user.password_hash = await asyncio.to_thread(passwords.hash, password)
-        ctx.user.session_version += 1
-        s.clear()
-        return redirect(ctx, ctx.url("login"))
+    elif name == "password":
+        backend = ctx.reg.auth_backend
+        if not backend.can_change_password:
+            raise HTTPException(404)
+        if ctx.form:
+            throttle(ctx, "password", 8)
+            if not isinstance(ctx.user, User):
+                raise HTTPException(404)
+            user = ctx.user
+            if not await backend.authenticate(ctx, user.username, ctx.text("old")):
+                raise HTTPException(422, gettext_noop("Current password is incorrect"))
+            password = ctx.text("password")
+            errors = await ctx.check_password(password, user)
+            if errors:
+                raise HTTPException(422, " ".join(errors))
+            await backend.set_password(ctx, user, password)
+            user.session_version += 1
+            s.clear()
+            return redirect(ctx, ctx.url("login"))
     return HTMLResponse(ctx.render("account.html", login=name == "login"))
 
 

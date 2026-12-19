@@ -1,6 +1,6 @@
 from types import ModuleType
 
-from .auth import LOGIN, AllOf, AnyOf, policy
+from .auth import LOGIN, AllOf, AnyOf, AuthBackend, PasswordError, PasswordValidator, policy
 from .core import Settings, on, url_for
 from .views import (
     AppConfig,
@@ -21,6 +21,7 @@ __all__ = [
     "AllOf",
     "AnyOf",
     "AppConfig",
+    "AuthBackend",
     "CalendarView",
     "CreateView",
     "CrudView",
@@ -28,6 +29,8 @@ __all__ = [
     "DetailView",
     "GridView",
     "Page",
+    "PasswordError",
+    "PasswordValidator",
     "Settings",
     "Tab",
     "UpdateView",

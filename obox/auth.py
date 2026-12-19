@@ -1,20 +1,126 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 if TYPE_CHECKING:
-    from .core import Registry
+    from .core import Context, Registry
     from .db import Model
+import asyncio
 from datetime import datetime
 from importlib import import_module
 
 from pwdlib import PasswordHash
+from pwdlib.exceptions import UnknownHashError
 from sqlalchemy import select
 
 from .db import Mapped, Model, col, fk, utcnow
 from .views import CrudView, route
 
 passwords = PasswordHash.recommended()
+UNUSABLE = "!"
+_DUMMY_HASH = passwords.hash("obox-dummy-password")
+
+
+def import_string(path: str) -> Any:
+    module, separator, name = path.rpartition(".")
+    if not separator or not module or not name:
+        raise ValueError(f"Invalid dotted path {path!r}")
+    return getattr(import_module(module), name)
+
+
+def build(spec: str | dict[str, Any]) -> Any:
+    raw_spec: Any = spec
+    if isinstance(raw_spec, str):
+        name, options = raw_spec, {}
+    elif isinstance(raw_spec, dict):
+        spec_dict = cast("dict[str, Any]", raw_spec)
+        name = spec_dict.get("NAME")
+        options = spec_dict.get("OPTIONS", {})
+        if not isinstance(name, str) or not isinstance(options, dict):
+            raise ValueError(f"Invalid auth component specification {spec!r}")
+    else:
+        raise ValueError(f"Invalid auth component specification {spec!r}")
+    try:
+        component = import_string(name)
+        return component(**options)
+    except (ImportError, AttributeError, TypeError) as error:
+        raise ValueError(f"Invalid auth component {name!r}") from error
+
+
+class PasswordError(ValueError):
+    def __init__(self, message: str, **values: object):
+        super().__init__(message)
+        self.message, self.values = message, values
+
+
+class PasswordValidator(Protocol):
+    def validate(self, password: str, user: User | None) -> Any: ...
+
+
+class MinLength:
+    def __init__(self, min_length: int = 8):
+        self.min_length = min_length
+
+    def validate(self, password: str, user: User | None) -> None:
+        if len(password) < self.min_length:
+            raise PasswordError(
+                "Password must be at least {min_length} characters.", min_length=self.min_length
+            )
+
+
+def check_hash(password: str, encoded: str) -> bool:
+    if encoded == UNUSABLE:
+        return False
+    try:
+        return passwords.verify(password, encoded)
+    except UnknownHashError:
+        return False
+
+
+class AuthBackend:
+    """Username/password backend. Authentication returns a persisted user or None.
+
+    The framework enforces active status, throttling, CSRF, and session handling.
+    Backends that do not support local password changes should leave
+    ``can_change_password`` false.
+    """
+
+    can_change_password = False
+
+    async def authenticate(self, ctx: Context, username: str, password: str) -> User | None:
+        raise NotImplementedError
+
+    async def set_password(self, ctx: Context, user: User, password: str) -> None:
+        raise NotImplementedError
+
+    async def get_or_create(self, ctx: Context, username: str, **fields: Any) -> User:
+        user = await ctx.db.scalar(
+            select(ctx.reg.user_model).where(ctx.reg.user_model.username == username)
+        )
+        if user is None:
+            user = ctx.reg.user_model(
+                username=username, password_hash=UNUSABLE, **fields
+            )
+            ctx.db.add(user)
+            await ctx.db.flush()
+        return user
+
+
+class PasswordBackend(AuthBackend):
+    """Authenticate users against their local password hash."""
+
+    can_change_password = True
+
+    async def authenticate(self, ctx: Context, username: str, password: str) -> User | None:
+        user = await ctx.db.scalar(
+            select(ctx.reg.user_model).where(ctx.reg.user_model.username == username)
+        )
+        encoded = user.password_hash if user else _DUMMY_HASH
+        valid = await asyncio.to_thread(check_hash, password, encoded)
+        return user if user and valid else None
+
+    async def set_password(self, ctx: Context, user: User, password: str) -> None:
+        user.password_hash = await asyncio.to_thread(passwords.hash, password)
 
 
 class User(Model):
@@ -35,8 +141,7 @@ class User(Model):
 
 
 def get_user_model(path: str = "obox.auth.User") -> type[User]:
-    module, name = path.rsplit(".", 1)
-    model = getattr(import_module(module), name)
+    model = import_string(path)
     if not isinstance(model, type) or not issubclass(model, User):
         raise ValueError("AUTH_USER_MODEL must extend obox.auth.User")
     return model
