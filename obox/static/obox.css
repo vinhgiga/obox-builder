@@ -69,7 +69,9 @@ obox-view .icon{font-size:16px}
 .grid-scroll thead th a .icon{font-size:15px;width:15px;height:15px;color:#566679}
 .grid-scroll td{background:white}
 .grid-scroll tr:hover td{background:#f6faff}
-.grid-scroll .table .grid-actions{width:135px;padding:0 5px;position:sticky;left:0;color:#687890}
+.grid-scroll .table .grid-actions{width:52px;padding:0 5px;position:sticky;left:0;color:#687890}
+.grid-scroll .table .grid-actions.has-row-actions{width:135px}
+.grid-add{flex:none;min-height:34px;display:flex;align-items:center;padding:2px 8px;background:white;border-top:1px solid var(--grid-line)}
 [data-bulk]:not([hidden]){display:flex;align-items:center;gap:10px}
 [data-bulk]:not([hidden]) + strong{display:none}
 .grid-actions input{width:16px;height:16px;margin:0 8px;vertical-align:middle;cursor:pointer;accent-color:#1264b5}
@@ -83,6 +85,8 @@ obox-view .icon{font-size:16px}
 .grid-actions span{display:inline-block;width:32px;text-align:center;font-size:12px}
 .grid-action{display:inline-flex;padding:3px;color:#687890}
 .grid-action:hover,.grid-scroll th .grid-action{color:#1264b5}
+.grid-record-link{display:block;overflow:hidden;color:#1264b5;text-decoration:underline;text-overflow:ellipsis}
+.grid-record-link:hover{color:#0b4f93}
 .grid-scroll [data-field]{width:185px;max-width:185px;overflow:hidden;text-overflow:ellipsis}
 .grid-scroll [data-level] td{padding:0;background:#edf4f7}
 .grid-scroll [data-level] button{background:none;border:none;font-weight:600;color:#284556}

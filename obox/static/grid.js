@@ -128,7 +128,6 @@ function setupGrid(grid) {
     else sibling.before(row)
     if (row.parentElement === fieldList) {
       order = [...fieldList.children].map(item => item.dataset.key)
-      try { localStorage.setItem(pref + ":order", JSON.stringify(order)) } catch {}
       arrange()
       find.oninput()
     }
@@ -188,8 +187,6 @@ function setupGrid(grid) {
   let order = fields
   try {
     for (const key of JSON.parse(localStorage.getItem(pref) || "[]")) if (fields.includes(key)) hidden.add(key)
-    const saved = JSON.parse(localStorage.getItem(pref + ":order") || "[]")
-    order = [...new Set([...saved.filter(k => heads.has(k)), ...fields])]
   } catch {}
   function arrange() {
     grid.querySelector("thead tr").append(...order.map(k => heads.get(k)))
@@ -402,7 +399,9 @@ function setupGrid(grid) {
         const cells = [...row.querySelectorAll("[data-field]")]
         if (cells.length) {
           loaded++
+          const record = cells[0].querySelector(".grid-record-link")
           row = {id:row.querySelector("[data-select-row]")?.value, actions:row.cells[0].innerHTML,
+            url:record?.getAttribute("href"), modal:record?.hasAttribute("hx-get"),
             values:Object.fromEntries(cells.map(cell => [cell.dataset.field, cell.textContent]))}
         }
         row.parents = parents.slice()
@@ -461,11 +460,23 @@ function setupGrid(grid) {
       const value = row.values[key]
       const cell = node.insertCell()
       cell.dataset.field = key
-      cell.title = cell.textContent = value
+      cell.title = value
+      if (key === fields[0] && row.url) cell.append(recordLink(row, key))
+      else cell.textContent = value
       if (term && termOf(value).includes(term)) cell.classList.add("grid-match")
     })
     mounted.set(row,node)
     return node
+  }
+  function recordLink(row, key) {
+    const record = Object.assign(el("a", "grid-record-link"), {
+      href:row.url, textContent:row.values[key],
+    })
+    if (row.modal) {
+      record.setAttribute("hx-get", row.url)
+      record.setAttribute("hx-target", "#modal")
+    }
+    return record
   }
   function draw() {
     const top = Math.floor(viewport.scrollTop / height)

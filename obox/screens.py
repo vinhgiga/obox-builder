@@ -235,22 +235,19 @@ async def grid(ctx: Context):
         keys = flags[: len(grouping) * 2 : 2]
         counts = flags[1 : len(grouping) * 2 : 2]
         del flags[: len(grouping) * 2]
-        locked = lock and flags.pop(0)
+        locked = bool(lock and flags.pop(0))
+        record_url = None if locked else link(ctx, m, "update", obj.id)
+        record_url = record_url or link(ctx, m, "read", obj.id)
         links = [
-            (label, link(ctx, m, action, obj.id))
-            for label, action in [("View", "read"), ("Edit", "update"), ("Delete", "delete")]
-            if not locked or action == "read"
-        ]
-        links.extend(
             (a.label, ctx.url(a.target, id=obj.id))
             for a, flag in zip(actions, flags, strict=True)
             if flag and not locked
-        )
+        ]
         headers = [
             (keys[i], counts[i]) for i in range(len(keys)) if previous[: i + 1] != keys[: i + 1]
         ]
         previous = keys
-        rows.append((obj.id, headers, links, [value(obj, k) for k in names]))
+        rows.append((obj.id, headers, links, record_url, [value(obj, k) for k in names]))
 
     def change(**kw: Any):
         params = {**p, **kw}

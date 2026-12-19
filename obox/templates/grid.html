@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon with context %}
-{% macro anchor(title,url) %}{% if url %}<a class="grid-action" aria-label="{{ _(title) }}" title="{{ _(title) }}" href="{{ url }}" {% if modal %}hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon({"Add":"ti-plus","View":"ti-eye","Edit":"ti-edit","Delete":"ti-trash"}.get(title,"ti-circle-check")) }}{% if title=="Add" %}{{ _(title) }}{% endif %}</a>{% endif %}{% endmacro %}
+{% macro anchor(title,url) %}{% if url %}<a class="grid-action" aria-label="{{ _(title) }}" title="{{ _(title) }}" href="{{ url }}" {% if modal %}hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon({"Add":"ti-plus"}.get(title,"ti-circle-check")) }}{% if title=="Add" %}{{ _(title) }}{% endif %}</a>{% endif %}{% endmacro %}
 {% block view_attrs %}data-config='{{ config|tojson }}' data-page="{{ page }}" data-total="{{ total.total_rows }}" data-size="{{ size }}"{% endblock %}
 {% block toolbar %}
   {% for key,title,glyph in [('fields','Hide columns','ti-eye-off'),('filter','Filter','ti-filter'),('group','Group','ti-layout-list'),('sort','Sort','ti-arrows-sort'),('find','Search table','ti-search')] %}
@@ -25,22 +25,23 @@
 <div class="grid-table">
 <div class="grid-scroll">
 <table class="table table-vcenter mb-0">
-<thead><tr><th class="grid-actions">{% if bulk_actions %}<input type="checkbox" data-select-all aria-label="{{ _('Select loaded records') }}" {% if not total.total_rows %}disabled{% endif %}>{% endif %}{{ anchor("Add",create) if create else "" if bulk_actions else "#" }}</th>
+<thead><tr><th class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if bulk_actions %}<input type="checkbox" data-select-all aria-label="{{ _('Select loaded records') }}" {% if not total.total_rows %}disabled{% endif %}>{% endif %}</th>
 {% set types={"date":"ti-calendar","datetime":"ti-clock","bool":"ti-checkbox","int":"ti-hash","float":"ti-hash","Decimal":"ti-hash"} %}
 {% for n in names %}
 <th data-field="{{ n }}"><a href="{{ change(sort='-'+n if ctx.params.get('sort')==n else n,page=1) }}">{{ icon(types.get(kinds[n],"ti-letter-case")) }}{{ _(view.labels.get(n,n)) }}</a></th>
 {% endfor %}
 </tr></thead>
 <tbody>
-{% for pk,headers,links,cells in rows %}
+{% for pk,headers,links,record_url,cells in rows %}
 {% for key,n in headers %}
 {% set level=groups|length-loop.revindex %}
 <tr data-level="{{ level }}"><td colspan="{{ names|length+1 }}"><button style="padding-left:{{ 12+level*22 }}px" aria-expanded="true">{{ _(view.labels.get(groups[level],groups[level])) }} · {{ localize(key,kinds.get(groups[level])) if key is not none else _('(Empty)') }} ({{ localize(n) }})</button></td></tr>
 {% endfor %}
-<tr><td class="grid-actions">{% if bulk_actions %}<input type="checkbox" data-select-row value="{{ pk }}" aria-label="{{ _('Select record {id}', id=pk) }}">{% endif %}<span>{{ localize((page-1)*size+loop.index) }}</span>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}<td data-field="{{ names[loop.index0] }}" title="{{ localize(cell) }}">{{ localize(cell) }}</td>{% endfor %}</tr>
+<tr><td class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if bulk_actions %}<input type="checkbox" data-select-row value="{{ pk }}" aria-label="{{ _('Select record {id}', id=pk) }}">{% endif %}<span>{{ localize((page-1)*size+loop.index) }}</span>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}<td data-field="{{ names[loop.index0] }}" title="{{ localize(cell) }}">{% if loop.first and record_url %}<a class="grid-record-link" href="{{ record_url }}" {% if modal %}hx-get="{{ record_url }}" hx-target="#modal"{% endif %}>{{ localize(cell) }}</a>{% else %}{{ localize(cell) }}{% endif %}</td>{% endfor %}</tr>
 {% else %}<tr><td colspan="{{ names|length+1 }}">{{ _('No data.') }}</td></tr>{% endfor %}
 </tbody></table>
 </div>
+{% if create %}<div class="grid-add">{{ anchor("Add",create) }}</div>{% endif %}
 <footer class="grid-footer">
 {% if bulk_actions %}
 <form data-bulk hidden>
