@@ -94,34 +94,50 @@ async def inputs(
             raw = ctx.text(name)
             if not raw and c.default and inspect(obj).transient and typ is not bool:
                 continue
+            default = c.default.arg if c.default is not None else None
+            if not raw and default is not None and not inspect(obj).transient and typ is not bool:
+                if callable(default):
+                    continue
+                raw = str(default)
             label = c.info.get("label") or key
-            if not raw and not c.nullable and typ is not bool:
+            if not raw and not c.nullable and default is None and typ is not bool:
                 raise HTTPException(
                     422,
-                    ctx.locale.gettext(
-                        gettext_noop("{field} is required"), field=ctx.locale.gettext(str(label))
-                    ),
+                    {
+                        "field": name,
+                        "message": ctx.locale.gettext(
+                            gettext_noop("{field} is required"),
+                            field=ctx.locale.gettext(str(label)),
+                        ),
+                    },
                 )
             if raw and kind in ("select", "radio") and raw not in dict(options):
                 raise HTTPException(
                     422,
-                    ctx.locale.gettext(
-                        gettext_noop("Invalid value for {field}"),
-                        field=ctx.locale.gettext(key),
-                    ),
+                    {
+                        "field": name,
+                        "message": ctx.locale.gettext(
+                            gettext_noop("Invalid value for {field}"),
+                            field=ctx.locale.gettext(key),
+                        ),
+                    },
                 )
             if typ is bool:
                 raw = raw or "0"
             if raw and (length := getattr(c.type, "length", None)) and len(raw) > length:
-                raise HTTPException(422, key)
+                raise HTTPException(422, {"field": name, "message": key})
             try:
-                setattr(obj, key, coerce(attr, raw, ctx) if raw else None)
+                setattr(obj, key, coerce(attr, raw, ctx) if raw else default)
             except ValueError as exc:
                 raise HTTPException(
                     422,
-                    ctx.locale.gettext(
-                        gettext_noop("{field} is invalid"), field=ctx.locale.gettext(str(label))
-                    ),
+                    {
+                        "field": name,
+                        "message": ctx.locale.gettext(
+                            gettext_noop("{field} is invalid"),
+                            field=ctx.locale.gettext(str(label)),
+                        ),
+                    },
                 ) from exc
         result.append(
             {

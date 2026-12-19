@@ -174,10 +174,27 @@ document.addEventListener("htmx:after:request", e => {
   const { response, text } = e.detail.ctx
   if (response.status < 400 || (response.status === 422 && text.includes("hx-swap-oob"))) return
   e.preventDefault()
-  const message = new DOMParser().parseFromString(text, "text/html").body.textContent
-  const error = e.target.closest("form")?.querySelector(":scope > [role=alert]")
+  const result = new DOMParser().parseFromString(text, "text/html")
+  const fieldError = result.querySelector("[data-field-error]")
+  const form = e.target.closest("form")
+  if (fieldError && form) {
+    const fields = form.elements.namedItem(fieldError.dataset.fieldError)
+    const control = fields instanceof RadioNodeList ? fields[0] : fields
+    if (control) {
+      const feedback = document.createElement("small")
+      feedback.className = "text-danger d-block"
+      feedback.dataset.fieldFeedback = ""
+      feedback.textContent = fieldError.textContent
+      control.classList.add("is-invalid")
+      control.insertAdjacentElement("afterend", feedback)
+      control.scrollIntoView({block: "nearest"})
+      control.focus({preventScroll: true})
+      return
+    }
+  }
+  const error = form?.querySelector(":scope > [role=alert]")
   if (error) {
-    error.textContent = message
+    error.textContent = result.body.textContent
     error.hidden = false
     error.scrollIntoView({block: "nearest"})
     return
@@ -189,9 +206,19 @@ document.addEventListener("htmx:after:request", e => {
     notice.setAttribute("role", "alert")
     notice.className = "alert alert-danger m-2"
   }
-  notice.textContent = message
+  notice.textContent = result.body.textContent
   setTimeout(() => modal ? notice.remove() : notice.textContent = "", 5000)
 })
+document.addEventListener("input", clearFieldFeedback)
+document.addEventListener("change", clearFieldFeedback)
+function clearFieldFeedback(e) {
+  const fields = e.target.form?.elements.namedItem(e.target.name)
+  const control = fields instanceof RadioNodeList ? fields[0] : fields
+  const feedback = control?.nextElementSibling
+  if (!feedback?.hasAttribute("data-field-feedback")) return
+  feedback.remove()
+  control.classList.remove("is-invalid")
+}
 document.addEventListener("obox:event", e => {
   const names = e.detail.names
   document.querySelectorAll("[data-refresh]").forEach(el => {

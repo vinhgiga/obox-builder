@@ -305,6 +305,13 @@ def create_app(settings: Settings | ModuleType):
         from html import escape
 
         locale = getattr(request.state, "obox_locale", reg.localization.default)
+        if isinstance(exc.detail, dict) and {"field", "message"} <= exc.detail.keys():
+            field = escape(str(exc.detail["field"]))
+            message = escape(str(exc.detail["message"]))
+            return HTMLResponse(
+                f'<span data-field-error="{field}">{message}</span>',
+                status_code=exc.status_code,
+            )
         return HTMLResponse(
             f'<div class="alert alert-danger">{escape(locale.gettext(str(exc.detail)))}</div>',
             status_code=exc.status_code,
