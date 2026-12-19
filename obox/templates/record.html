@@ -7,7 +7,7 @@
 {% if not f.readonly %}<input class="form-control" type="file" multiple name="{{ f.name }}">{% endif %}
 {% elif f.readonly %}<strong>{{ localize(f.val) }}</strong>
 {% elif f.kind=='select' %}<select class="form-select" name="{{ f.name }}" {{ 'required' if f.required }}><option></option>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if f.val|string==k }}>{{ _(l) }}</option>{% endfor %}</select>
-{% elif f.kind=='radio' %}<div class="btn-group">{% for k,l in f.options %}<input class="btn-check" type="radio" id="{{ f.name }}-{{ k }}" name="{{ f.name }}" value="{{ k }}" {{ 'checked' if f.val==k }}><label class="btn btn-outline-primary" for="{{ f.name }}-{{ k }}">{{ l }}</label>{% endfor %}</div>
+{% elif f.kind=='radio' %}<div class="btn-group">{% for k,l in f.options %}<input class="btn-check" type="radio" id="{{ f.name }}-{{ k }}" name="{{ f.name }}" value="{{ k }}" {{ 'checked' if f.val==k }}><label class="btn btn-outline-{{ f.option_colors.get(k, 'primary') }}" for="{{ f.name }}-{{ k }}">{{ l }}</label>{% endfor %}</div>
 {% elif f.kind in ['date','datetime-local'] %}{{ datepicker(f.kind, f.key, value=f.val, name=f.name, required=f.required, readonly=f.readonly) }}
 {% elif f.kind=='textarea' %}<textarea class="form-control" name="{{ f.name }}">{{ f.val }}</textarea>
 {% elif f.kind=='checkbox' %}<input type="checkbox" name="{{ f.name }}" {{ 'checked' if f.val }}>
@@ -60,8 +60,8 @@
 {% for a in actions %}{% if a.client %}<button type="button" class="btn" onclick="{{ a.client }}">{{ _(a.label) }}</button>
 {% elif a.mode is defined %}<button class="btn btn-outline-primary" type="{{ 'button' if a.mode=='patch' else 'submit' }}" name="intent" value="{{ a.name }}" {% if a.mode=='patch' %}hx-post="{{ url_for(spec.name,id=obj.id,action=a.name) }}" hx-swap="none"{% endif %}>{{ _(a.label) }}</button>{% else %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}{% endfor %}
 {% if not actions %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}
-{% if 'create' in destinations %}<button class="btn" name="_save" value="create">{{ _('Save and add another') }}</button>{% endif %}
-{% if 'update' in destinations %}<button class="btn" name="_save" value="update">{{ _('Save and continue editing') }}</button>{% endif %}
+{% if 'create' in destinations %}<button type="submit" class="btn" name="_save" value="create">{{ _('Save and add another') }}</button>{% endif %}
+{% if 'update' in destinations %}<button type="submit" class="btn" name="_save" value="update">{{ _('Save and continue editing') }}</button>{% endif %}
 {% elif mode=='delete' and not locked %}<button type="submit" class="btn btn-danger">{{ icon("ti-trash") }}{{ _('Confirm delete') }}</button>{% endif %}
 {% if fragment and not navigation %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}</div></form>
 {% endblock %}

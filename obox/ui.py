@@ -1,14 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .db import Model
     from .forms import BulkForm
     from .views import View
-from collections.abc import Sequence
-from dataclasses import dataclass
-from graphlib import CycleError, TopologicalSorter
 
 from .db import label
 from .query import Predicate, Query
@@ -180,7 +180,7 @@ class Inline(Component):
 
 
 class SegmentedControl(Select):
-    pass
+    option_colors: Mapping[str, str] = {}
 
 
 class Textarea(TextInput):

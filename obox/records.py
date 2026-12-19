@@ -82,8 +82,9 @@ async def inputs(
             options = [(e.value, e.value) for e in typ]
         elif c.info.get("choices"):
             options = [(str(x), str(x)) for x in c.info["choices"]]
+        widget_type = widget if isinstance(widget, type) else type(widget)
         if options or c.foreign_keys:
-            kind = "radio" if widget == ui.SegmentedControl else "select"
+            kind = "radio" if issubclass(widget_type, ui.SegmentedControl) else "select"
         if isinstance(widget, ui.Textarea) or isinstance(c.type, Text):
             kind = "textarea"
         initial = value(obj, key)
@@ -128,6 +129,7 @@ async def inputs(
                 "name": name,
                 "kind": kind,
                 "options": options,
+                "option_colors": getattr(widget, "option_colors", {}),
                 "val": initial,
                 "readonly": locked,
                 "required": not c.nullable and c.default is None and typ is not bool,

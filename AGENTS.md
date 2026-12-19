@@ -3,6 +3,7 @@
 - Prefer generic solutions by default. If they are insufficient, provide a full-control fallback for developers.
 - After those priorities, prefer the solution with less code.
 - Do not modify docs or README files unless explicitly requested by the user.
+- Before handoff, run the applicable CI checks and confirm they pass.
 
 ## Coding standards
 

@@ -142,7 +142,8 @@ async def test_browser(client):
             assert "Pump" not in await page.locator("tbody").inner_text()
             await page.click(".grid-record-link")
             await page.wait_for_selector("dialog[open]")
-            assert await previous.is_disabled() and await following.is_disabled()
+            assert await previous.is_disabled()
+            assert await following.is_disabled()
             await page.keyboard.press("Escape")
             assert (
                 await page.locator("thead [data-field]").first.get_attribute("data-field") == "code"

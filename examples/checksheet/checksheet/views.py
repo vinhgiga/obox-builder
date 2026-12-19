@@ -112,7 +112,9 @@ class Sheet:
             title="Danh sách hạng mục kiểm tra",
             fields=["status", "attachments"],
             readonly_fields=["template_item.name"],
-            widgets={"status": SegmentedControl},
+            widgets={
+                "status": SegmentedControl(option_colors={"OK": "success", "NG": "danger"})
+            },
         )
     ]
 
