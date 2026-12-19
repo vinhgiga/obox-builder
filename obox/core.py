@@ -56,8 +56,8 @@ class Settings(BaseSettings):
     MAX_FILE_SIZE: int = 10485760
     MAX_FILES_PER_FIELD: int = 10
     ALLOWED_TYPES: list[str] = ["png", "jpg", "jpeg", "pdf", "txt"]
-    SESSION_IDLE: int = 3600
-    SESSION_MAX: int = 86400
+    SESSION_IDLE: int = 1209600
+    SESSION_MAX: int = 1209600
     HORIZON: int = 90
 
 
