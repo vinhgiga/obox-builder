@@ -3,8 +3,7 @@
 {% from "datepicker.html" import datepicker with context %}
 {% macro control(f) %}
 {% if f.kind=='files' %}
-{% for file in f.files %}<a href="{{ url_for('obox.files.read',id=file.id) }}">{{ file.filename }}</a>{% if not f.readonly %}<label><input type="checkbox" name="{{ f.name }}-remove" value="{{ file.id }}"> {{ _('Remove') }}</label>{% endif %}{% endfor %}
-{% if not f.readonly %}<input class="form-control" type="file" multiple name="{{ f.name }}">{% endif %}
+{% from "attachments.html" import attachments with context %}{{ attachments(f) }}
 {% elif f.readonly %}<strong>{{ localize(f.val) }}</strong>
 {% elif f.kind=='select' %}<select class="form-select" name="{{ f.name }}" {{ 'required' if f.required }}><option></option>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if f.val|string==k }}>{{ _(l) }}</option>{% endfor %}</select>
 {% elif f.kind=='radio' %}<div class="btn-group">{% for k,l in f.options %}<input class="btn-check" type="radio" id="{{ f.name }}-{{ k }}" name="{{ f.name }}" value="{{ k }}" {{ 'checked' if f.val==k }}><label class="btn btn-outline-{{ f.option_colors.get(k, 'primary') }}" for="{{ f.name }}-{{ k }}">{{ l }}</label>{% endfor %}</div>
@@ -26,7 +25,7 @@
 {% block content %}
 {% set navigation = fragment and mode in ['read', 'update'] %}
 {% if navigation %}
-<div class="record-nav d-flex align-items-center px-3 py-2 border-bottom" data-record="{{ ctx.request.url.path }}" data-discard="{{ _('Discard unsaved changes?') }}">
+<div class="record-nav d-flex align-items-center px-3 py-2 border-bottom" data-record="{{ ctx.request.url.path }}">
   {% for step, title, glyph in [(-1, _('Previous record'), 'ti-chevron-left'), (1, _('Next record'), 'ti-chevron-right')] %}
   <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary" data-step="{{ step }}" title="{{ title }}" aria-label="{{ title }}" disabled>{{ icon(glyph) }}</button>
   {% endfor %}
@@ -38,7 +37,7 @@
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}
 {% for key in view.readonly_fields %}<p>{{ _(view.labels.get(key,key)) }} Â· {{ localize(value(obj,key)) }}</p>{% endfor %}
-{% for f in form %}<label class="mb-3">{{ _(f.key) }}{% if f.required and not f.readonly %} <span class="text-danger" aria-hidden="true">*</span>{% endif %} {{ control(f) }}</label>{% endfor %}
+{% for f in form %}{% set tag = "div" if f.kind=="files" else "label" %}<{{ tag }} class="mb-3">{{ _(f.key) }}{% if f.required and not f.readonly %} <span class="text-danger" aria-hidden="true">*</span>{% endif %} {{ control(f) }}</{{ tag }}>{% endfor %}
 {% for inline,rows in groups %}<h3>{{ _(inline.title) }}</h3>
 {% if inline.dynamic %}
 {% if rows %}

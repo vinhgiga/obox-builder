@@ -86,11 +86,29 @@ async function recordNavigation(modal) {
   modal.oncancel = null
   if (!nav) return
   const form = nav.nextElementSibling
-  let dirty = false
-  form.oninput = form.onchange = () => { dirty = true }
-  const canLeave = () => !dirty || confirm(nav.dataset.discard)
-  modal.oncancel = e => { if (!canLeave()) e.preventDefault() }
-  nav.lastElementChild.onclick = () => { if (canLeave()) modal.close() }
+  const snapshot = () => JSON.stringify([...new FormData(form)].map(([key, value]) =>
+    [key, value instanceof File ? [value.name, value.size] : value]
+  ))
+  const initial = snapshot()
+  const leave = action => {
+    if (snapshot() === initial) return action()
+    const dialog = document.getElementById("discard")
+    dialog.returnValue = ""
+    dialog.onclose = () => {
+      dialog.onclose = null
+      if (dialog.returnValue === "discard") action()
+    }
+    dialog.showModal()
+  }
+  modal.oncancel = e => {
+    if (e.target !== modal) return
+    e.preventDefault()
+    leave(() => modal.close())
+  }
+  modal.onclose = () => {
+    if (!modal.open) modal.replaceChildren()
+  }
+  nav.lastElementChild.onclick = () => leave(() => modal.close())
   const view = document.querySelector("#main obox-view")
   const url = nav.dataset.record
   let neighbors
@@ -104,7 +122,7 @@ async function recordNavigation(modal) {
     if (!neighbors[i]) return
     button.disabled = false
     button.onclick = () => {
-      if (canLeave()) htmx.ajax("GET", neighbors[i], {target: modal, swap: "innerHTML"})
+      leave(() => htmx.ajax("GET", neighbors[i], {target: modal, swap: "innerHTML"}))
     }
   })
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ view.label or spec.name if spec is defined else "obox" }}</title>
 {% for file in ['vendor/tabler.min.css','vendor/tabler-icons/tabler-icons.min.css','obox.css'] %}<link rel="stylesheet" href="{{ url_for('static',path=file) }}">{% endfor %}
-{% for file in ['vendor/htmx.min.js','vendor/vanilla-calendar-pro/index.js','vendor/tabler.min.js','obox-datepicker.js','selects.js','vendor/chart.umd.min.js','obox.js','grid.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
+{% for file in ['vendor/htmx.min.js','vendor/vanilla-calendar-pro/index.js','vendor/tabler.min.js','obox-datepicker.js','selects.js','vendor/chart.umd.min.js','obox.js','attachments.js','grid.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
 </head><body hx-headers:inherited='{{ {"X-CSRF-Token":csrf}|tojson }}'>
 <header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}">obox</a>
 {% if ctx.user.id %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ctx.reg.auth_backend.can_change_password %}<a href="{{ url_for('password') }}">{{ icon("ti-user") }} {{ ctx.user.display_name }}</a>{% else %}{{ icon("ti-user") }} {{ ctx.user.display_name }}{% endif %} <button type="submit" class="btn btn-sm ms-3">{{ icon("ti-logout") }}{{ _('Sign out') }}</button></form>{% endif %}</header>
@@ -38,4 +38,18 @@
 {% block content %}{% endblock %}
 {% if workspace %}</div></div></obox-view>{% endif %}
 {% if not fragment|default(false) %}</main>
-<dialog id="modal"></dialog><div id="notice" role="alert"></div></body></html>{% endif %}
+<dialog id="modal"></dialog>
+<dialog id="discard" aria-labelledby="discard-title">
+  <form method="dialog" class="card-body">
+    <h3 id="discard-title">{{ _('Discard unsaved changes?') }}</h3>
+    <div class="d-flex gap-2 justify-content-end mt-4">
+      <button class="btn" value="cancel" autofocus>{{ _('Cancel') }}</button>
+      <button class="btn btn-danger" value="discard">{{ _('Discard') }}</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="image-preview">
+  <button class="btn btn-icon" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
+  <img alt=""><div class="p-2 text-center text-break"></div>
+</dialog>
+<div id="notice" role="alert"></div></body></html>{% endif %}

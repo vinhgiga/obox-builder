@@ -178,3 +178,23 @@ obox-picker{display:block}
 .obox-picker-branch>button{border:0;padding:.2rem;background:transparent;color:inherit}
 .obox-picker-branch>button[aria-expanded="false"]>i{display:inline-block;transform:rotate(-90deg)}
 .inline-items tr:has(.form-check-input:checked){background:#fff0f0}
+
+#discard{width:min(23rem,94vw);padding:1.5rem}
+#image-preview{width:fit-content;max-width:94vw}
+#image-preview img{display:block;max-width:94vw;max-height:80vh;margin:auto}
+#image-preview button{position:absolute;right:.5rem;top:.5rem}
+obox-attachments,.checkrow>div{display:block;min-width:0}
+.file-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr));gap:.65rem}
+.file-list:not(:empty){margin-top:.45rem}
+.file-card{min-width:0;border:1px solid #dce1e7;border-radius:.45rem;overflow:hidden;box-shadow:0 1px 3px #1225390d;align-self:start}
+.file-image,.file-bar button{border:none;padding:0;background:transparent}
+.file-image{display:block;width:100%;aspect-ratio:1.2;background:#f5f7fa;cursor:zoom-in}
+.file-image img{width:100%;height:100%;object-fit:contain}
+.file-bar{display:flex;align-items:center;padding:.25rem;font-size:.78rem}
+.file-bar .file-name,.file-bar input.form-control{min-width:0;flex:1;margin:0 .2rem}
+.file-bar :is(button,a:not(.file-name)){display:grid;place-items:center;color:#53657d;width:1.4rem;height:1.6rem;border-radius:.25rem}
+.file-bar .icon{font-size:1rem}
+.file-bar :is(button,a):hover{background:#edf3fb;color:#066fd1}
+.file-bar [data-remove]:hover{color:#d63939}
+.file-bar [draggable]{cursor:grab}
+.file-bar:has(.form-control)>:is(button,a){display:none}

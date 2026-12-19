@@ -127,10 +127,12 @@ async def download(ctx: Context):
     ctx.require(spec.perm)
     if not await ctx.db.scalar(ctx.q(model).where(model.id == file.root_id)):
         raise HTTPException(404)
+    preview = file.image_type if 'preview' in ctx.request.query_params else None
     return FileResponse(
         ctx.settings.MEDIA_ROOT / file.storage_key,
         filename=file.filename,
-        media_type="application/octet-stream",
+        media_type=preview or "application/octet-stream",
+        content_disposition_type="inline" if preview else "attachment",
         headers={"X-Content-Type-Options": "nosniff"},
     )
 

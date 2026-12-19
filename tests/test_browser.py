@@ -41,6 +41,26 @@ async def test_browser(client):
             await page.wait_for_selector(".month")
             await page.click(".event")
             await page.wait_for_selector("dialog[open]")
+            picker = page.locator("#modal[open] obox-attachments input[type=file]").first
+            await picker.set_input_files([])
+            await page.keyboard.press("Escape")
+            await page.wait_for_selector("#modal", state="hidden")
+            await page.click(".event")
+            await picker.set_input_files(
+                {"name": "one.txt", "mimeType": "text/plain", "buffer": b"one"}
+            )
+            await page.click(".record-nav button:last-child")
+            await page.click('#discard [value="cancel"]')
+            await picker.set_input_files(
+                {"name": "two.txt", "mimeType": "text/plain", "buffer": b"two"}
+            )
+            cards = page.locator(".file-card")
+            await cards.first.locator("[draggable=true]").drag_to(cards.last)
+            names = page.locator(".file-name")
+            assert await names.all_text_contents() == ["two.txt", "one.txt"]
+            await cards.first.locator("[data-rename]").click()
+            await page.fill(".file-bar .form-control", "renamed")
+            await page.keyboard.press("Enter")
             await page.get_by_text("Điền gợi ý").click()
             await page.wait_for_selector("input[type=radio]:checked", state="attached")
             assert await page.input_value("[name=check_date]") == str(client.today)
@@ -50,6 +70,13 @@ async def test_browser(client):
             await page.get_by_text("Lưu", exact=True).click()
             await page.wait_for_selector("dialog[open]", state="hidden")
             await page.wait_for_selector(".event")
+            await page.click(".event")
+            await page.wait_for_selector(".file-card")
+            assert await names.all_text_contents() == ["renamed.txt", "one.txt"]
+            await cards.first.locator("[data-remove]").click()
+            await page.keyboard.press("Escape")
+            await page.click('#discard [value="discard"]')
+            await page.wait_for_selector("#modal", state="hidden")
             views = await page.locator("#grid-views a").all_text_contents()
             await page.click('#grid-views a[href="/app/execution"]')
             await page.wait_for_selector(".grid-footer")

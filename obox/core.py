@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     MEDIA_ROOT: Path = Path("media")
     MAX_FILE_SIZE: int = 10485760
     MAX_FILES_PER_FIELD: int = 10
-    ALLOWED_TYPES: list[str] = ["png", "jpg", "jpeg", "pdf", "txt"]
+    ALLOWED_TYPES: list[str] = ["png", "jpg", "jpeg", "webp", "pdf", "txt"]
     SESSION_IDLE: int = 1209600
     SESSION_MAX: int = 1209600
     HORIZON: int = 90

@@ -1,3 +1,6 @@
+import re
+from base64 import b64decode
+
 from checksheet.models import Execution, ExecutionItem, Item
 from obox import ui
 from obox.query import Count, Predicate, Query
@@ -101,6 +104,34 @@ async def test_files_delete(client):
     assert list(c.reg.settings.MEDIA_ROOT.glob("*/*/*"))
     assert (await c.post(BASE + "/1/delete")).status_code == 303
     assert not list(c.reg.settings.MEDIA_ROOT.glob("*/*/*"))
+
+
+async def test_attachment_edit(client):
+    c = client
+    await create(c)
+    field = "items-0-attachments"
+    webp = b64decode(
+        "UklGRkAAAABXRUJQVlA4WAoAAAAQAAAAAAAAAAAAQUxQSAIAAAAAAFZQOCAYAAAAMAEAnQEqAQABAAFAJiWkAANwAP79NmgA"
+    )
+    files = [(field, ("photo.webp", webp)), (field, ("notes.txt", b"ok"))]
+    assert (await c.post(EDIT, data=form(c), files=files)).status_code == 303
+    html = (await c.get(EDIT)).text
+    photo, notes = re.findall(r'href="/_files/(\d+)"[^>]*>[^<]+</a>', html)
+    url = f"/_files/{photo}"
+    preview = await c.get(url + "?preview")
+    assert preview.headers["content-type"] == "image/webp"
+    assert preview.headers["content-disposition"].startswith("inline")
+    data = {**form(c), field + "-files": [notes, photo], f"{field}-filename-{photo}": "new.webp"}
+    assert (await c.post(EDIT, data=data)).status_code == 303
+    html = (await c.get(EDIT)).text
+    assert html.index("notes.txt") < html.index("new.webp")
+    assert 'attachment; filename="new.webp"' in (await c.get(url)).headers["content-disposition"]
+    assert (
+        await c.post(EDIT, data={**form(c), f"{field}-filename-{photo}": "bad.html"})
+    ).status_code == 422
+    assert (await c.post(EDIT, data={**form(c), field + "-remove": photo})).status_code == 303
+    assert (await c.get(url)).status_code == 404
+    assert (await c.get(f"/_files/{notes}")).content == b"ok"
 
 
 async def test_roles(client):

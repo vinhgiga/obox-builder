@@ -1,0 +1,32 @@
+{% from "icons.html" import icon with context %}
+{% macro card(f, file=none) %}
+{% set url = url_for('obox.files.read',id=file.id) if file else '' %}
+<div class="file-card">
+  {% if not file or file.image_type %}
+  <button type="button" class="file-image" aria-label="{{ _('Preview image') }}"><img {% if file %}src="{{ url }}?preview" alt="{{ file.filename }}"{% else %}alt=""{% endif %} draggable="false"></button>
+  {% endif %}
+  <div class="file-bar">
+    <a class="file-name text-truncate" href="{{ url }}" download="{{ file.filename if file else '' }}">{{ file.filename if file else '' }}</a>
+    {% if not f.readonly %}
+    <input type="hidden" name="{{ f.name }}-files" value="{{ file.id if file else 'new' }}">
+    {% if file %}<input type="hidden" data-filename name="{{ f.name }}-filename-{{ file.id }}" value="{{ file.filename }}">{% endif %}
+    <button type="button" data-rename title="{{ _('Rename') }}" aria-label="{{ _('Rename') }}">{{ icon('ti-pencil') }}</button>
+    {% endif %}
+    <a href="{{ url }}" download="{{ file.filename if file else '' }}" title="{{ _('Download') }}" aria-label="{{ _('Download') }}">{{ icon('ti-download') }}</a>
+    {% if not f.readonly %}
+    <button type="button" data-remove title="{{ _('Remove') }}" aria-label="{{ _('Remove') }}">{{ icon('ti-trash') }}</button>
+    <button type="button" draggable="true" title="{{ _('Drag to reorder') }}" aria-label="{{ _('Drag to reorder') }}">{{ icon('ti-grip-vertical') }}</button>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+{% macro attachments(f) %}
+<obox-attachments>
+  {% if not f.readonly %}
+  <button type="button" class="btn btn-sm" data-attach>{{ icon('ti-paperclip') }}{{ _('Attach file') }}</button>
+  <input type="file" multiple hidden name="{{ f.name }}">
+  <template>{{ card(f) }}</template>
+  {% endif %}
+  <div class="file-list">{% for file in f.files %}{{ card(f, file) }}{% endfor %}</div>
+</obox-attachments>
+{% endmacro %}

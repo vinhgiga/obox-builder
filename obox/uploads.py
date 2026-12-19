@@ -60,18 +60,34 @@ async def files(ctx: Context, root: Model, row: Model, key: str, name: str, save
     existing: list[Attachment] = [
         f for f in getattr(row, key) if f.root_table == root.__tablename__ and f.root_id == root.id
     ]
+    existing.sort(key=lambda f: (f.position, f.id))
     if not save:
         return existing
-    count = len(existing)
+    kept: dict[str, Attachment] = {}
     for f in existing:
         if str(f.id) in ctx.form.getlist(name + "-remove"):
             await remove(ctx, f)
-            count -= 1
-    for upload in ctx.form.getlist(name):
-        if isinstance(upload, str) or not upload.filename:
+        else:
+            kept[str(f.id)] = f
+    uploads = [u for u in ctx.form.getlist(name) if not isinstance(u, str) and u.filename]
+    order = [str(i) for i in ctx.form.getlist(name + "-files")]
+    expected = list(kept) + ["new"] * len(uploads)
+    if order and sorted(order) != sorted(expected):
+        raise HTTPException(422, gettext_noop("Invalid file"))
+    pending = iter(uploads)
+    for position, file_id in enumerate(order or expected):
+        if file_id != "new":
+            f = kept[file_id]
+            filename = ctx.text(f"{name}-filename-{file_id}").strip() or f.filename
+            if Path(filename).suffix.lower() != Path(f.filename).suffix.lower() or any(
+                c in filename for c in "/\\\r\n\0"
+            ):
+                raise HTTPException(422, gettext_noop("Invalid file"))
+            f.filename = filename
+            f.position = position
             continue
-        count += 1
-        filename = Path(upload.filename).name
+        upload = next(pending)
+        filename = Path(upload.filename or "").name
         ext = Path(filename).suffix[1:].lower()
         data = await upload.read(ctx.settings.MAX_FILE_SIZE + 1)
         magic = {
@@ -81,11 +97,16 @@ async def files(ctx: Context, root: Model, row: Model, key: str, name: str, save
             "pdf": b"%PDF-",
         }
         if (
-            count > ctx.settings.MAX_FILES_PER_FIELD
+            len(expected) > ctx.settings.MAX_FILES_PER_FIELD
             or len(data) > ctx.settings.MAX_FILE_SIZE
             or ext not in ctx.settings.ALLOWED_TYPES
             or not (
-                (ext == "txt" and b"\0" not in data)
+                (
+                    ext == "webp"
+                    and data.startswith(b"RIFF")
+                    and data[8:16] in (b"WEBPVP8 ", b"WEBPVP8L", b"WEBPVP8X")
+                )
+                or (ext == "txt" and b"\0" not in data)
                 or (ext in magic and data.startswith(magic[ext]))
             )
         ):
@@ -104,6 +125,7 @@ async def files(ctx: Context, root: Model, row: Model, key: str, name: str, save
                 owner_table=row.__tablename__,
                 owner_id=row.id,
                 field=key,
+                position=position,
                 filename=filename,
                 size=len(data),
                 storage_key=storage_key,

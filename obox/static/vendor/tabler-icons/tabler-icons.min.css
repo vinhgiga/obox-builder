@@ -17,13 +17,13 @@
 .ti-calendar::before { content: "\ea53"; }
 .ti-check::before { content: "\ea5e"; }
 .ti-checkbox::before { content: "\eba6"; }
+.ti-chevron-down::before { content: "\ea5f"; }
 .ti-chevron-left::before { content: "\ea60"; }
 .ti-chevron-right::before { content: "\ea61"; }
 .ti-circle-check::before { content: "\ea67"; }
 .ti-clock::before { content: "\ea70"; }
 .ti-device-floppy::before { content: "\eb62"; }
-.ti-edit::before { content: "\ea98"; }
-.ti-eye::before { content: "\ea9a"; }
+.ti-download::before { content: "\ea96"; }
 .ti-eye-off::before { content: "\ecf0"; }
 .ti-filter::before { content: "\eaa5"; }
 .ti-grip-vertical::before { content: "\ec01"; }
@@ -32,6 +32,8 @@
 .ti-letter-case::before { content: "\eea5"; }
 .ti-logout::before { content: "\eba8"; }
 .ti-menu-2::before { content: "\ec42"; }
+.ti-paperclip::before { content: "\eb02"; }
+.ti-pencil::before { content: "\eb04"; }
 .ti-plus::before { content: "\eb0b"; }
 .ti-search::before { content: "\eb1c"; }
 .ti-table::before { content: "\eba1"; }
