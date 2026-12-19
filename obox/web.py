@@ -32,7 +32,7 @@ from .i18n import gettext_noop
 
 
 def redirect(ctx: Context, url: str):
-    if ctx.hx:
+    if ctx.hx and not ctx.request.headers.get("HX-Boosted"):
         return HTMLResponse("", headers={"HX-Redirect": url})
     return RedirectResponse(url, 303)
 
