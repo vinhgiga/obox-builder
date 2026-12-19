@@ -65,7 +65,9 @@ async def test_browser(client):
                 {"name": "two.txt", "mimeType": "text/plain", "buffer": b"two"}
             )
             cards = page.locator(".file-card")
-            await cards.first.locator("[draggable=true]").drag_to(cards.last)
+            await cards.last.locator("[draggable=true]").drag_to(
+                cards.first, target_position={"x": 10, "y": 10}
+            )
             names = page.locator(".file-name")
             assert await names.all_text_contents() == ["two.txt", "one.txt"]
             await cards.first.locator("[data-rename]").click()
@@ -120,6 +122,25 @@ async def test_browser(client):
             await canvas.click(position=pos)
             await page.wait_for_url("**/app/execution?where=*")
             assert "Motor" in await page.locator("tbody").inner_text()
+            await page.goto(url + "/app/execution")
+            filters = page.locator("[data-menu=filter]")
+            await filters.locator("summary").click()
+            await filters.locator(".filter-lookup input").fill("Ngày kế hoạch")
+            await filters.locator(".grid-options button:visible").click()
+            await filters.locator("[data-editor] > button").last.click()
+            await filters.locator(".filter-heading .ti-layout-list").click()
+            await filters.locator(".filter-heading .ti-plus").last.click()
+            for line in await filters.locator(".filter-line").all():
+                await line.locator("select").first.select_option("planned_date")
+                await line.locator("input").fill(str(client.today))
+                assert await line.evaluate("el => el.offsetHeight") == 28
+            await filters.locator("[data-apply]").click()
+            await page.wait_for_url("**/app/execution?where=*")
+            await filters.locator("summary").click()
+            assert await filters.locator(".filter-line").count() == 4
+            assert await filters.locator(".grid-rule > select:visible").evaluate_all(
+                "els => els.map(el => el.value)"
+            ) == ["AND", "OR", "AND"]
             await page.goto(url + "/checksheet/query")
             await page.click("#c-submit button")
             await page.wait_for_selector("#error-category.text-danger")
@@ -136,7 +157,15 @@ async def test_browser(client):
                     [Item(category="B", code=f"B{i:03}", name=f"Pump {i}") for i in range(80)]
                 )
                 await db.commit()
-            await page.goto(url + "/checksheet/item?group=category&sort=code")
+            await page.goto(url + "/checksheet/item?group=&sort=")
+            for key, field in [("group", "category"), ("sort", "code")]:
+                menu = page.locator(f"[data-menu={key}]")
+                await menu.locator("summary").click()
+                await menu.locator("input").fill(field)
+                await menu.locator(".grid-options button:visible").click()
+                assert await menu.locator(".grid-rule select").first.input_value() == field
+                await menu.locator("[data-apply]").click()
+                await page.wait_for_url(f"**/*{key}={field}*")
             await page.click(".grid-toggle")
             assert not await page.locator("#grid-views").is_visible()
             await page.click(".grid-toggle")
@@ -153,6 +182,9 @@ async def test_browser(client):
             await page.wait_for_selector('[data-status]:has-text("50 / 81")')
             assert await page.locator("tbody tr").count() < 40
             await page.click("[data-menu=find] summary")
+            await page.click("[data-menu=find] [aria-expanded=false]")
+            assert await page.locator("[data-menu=find] [name=q]").is_visible()
+            await page.click("[data-menu=find] [aria-expanded=true]")
             await page.fill("[data-menu=find] [data-editor] input", "Pump 79")
             assert await page.locator(".grid-current").inner_text() == "Pump 79"
             await page.click("[data-menu=find] summary")
@@ -171,8 +203,8 @@ async def test_browser(client):
             assert await page.locator("tbody tr:not(.grid-space)").count() == 3
             await page.get_by_text("category · B (80)").click()
             await page.click("[data-menu=filter] summary")
-            await page.get_by_text("Điều kiện", exact=True).click()
-            await page.fill("[data-menu=filter] input", "A")
+            await page.get_by_text("Thêm điều kiện", exact=True).click()
+            await page.fill("[data-menu=filter] .filter-line input", "A")
             await page.click("[data-menu=filter] [data-apply]")
             await page.wait_for_url("**/*where=*")
             assert "Motor" in await page.locator("tbody").inner_text()

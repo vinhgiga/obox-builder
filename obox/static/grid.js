@@ -68,6 +68,7 @@ function setupGrid(grid) {
     const picker = el("obox-datepicker", "input-group input-group-sm")
     picker.dataset.dateKind = kind === "datetime" ? "datetime-local" : "date"
     picker.dataset.weekStart = "0"
+    if (kind === "date") picker.dataset.placeholder = t("Enter a date")
     picker.dataset.invalidDate = t("Invalid date.")
     picker.dataset.invalidDatetime = t("Invalid date and time.")
     const input = Object.assign(el("input", "form-control form-control-sm"), {type:"text", placeholder:t("Value…")})
@@ -100,7 +101,7 @@ function setupGrid(grid) {
     else params.set(key, value)
     location.assign(url)
   }
-  const form = grid.querySelector("form")
+  const form = menu("find").querySelector("form")
   if (form) form.onsubmit = e => {
     e.preventDefault()
     apply("q", form.elements.q.value.trim() || null)
@@ -108,14 +109,14 @@ function setupGrid(grid) {
   grid.addEventListener("keydown", e => {
     if (e.key === "Escape") e.target.closest("details")?.removeAttribute("open")
   })
-  for (const item of grid.querySelectorAll("details")) item.ontoggle = () => {
+  for (const item of grid.querySelectorAll("[data-menu]")) item.ontoggle = () => {
     if (!item.open) return
     const close = e => {
       if (!item.contains(e.target)) item.open = false
     }
     document.addEventListener("pointerdown", close)
     item.addEventListener("toggle", () => document.removeEventListener("pointerdown", close), {once:true})
-    item.querySelector("input")?.focus()
+    item.querySelector("input[type=search]")?.focus()
   }
 
   let dragged, target
@@ -205,35 +206,71 @@ function setupGrid(grid) {
     columns(grid)
     try { localStorage.setItem(pref, JSON.stringify([...hidden])) } catch {}
   }
-  const lookup = Object.assign(el("input", "form-control form-control-sm"), {placeholder:t("Search columns")})
-  lookup.oninput = () => {
-    for (const item of fieldList.children) item.hidden = !item.textContent.toLowerCase().includes(lookup.value.toLowerCase())
+  function fieldSearch(root, list, placeholder = t("Find a field")) {
+    const lookup = Object.assign(el("input"), {type:"search",placeholder})
+    lookup.setAttribute("aria-label", lookup.placeholder)
+    const empty = el("div","grid-empty")
+    empty.textContent = t("No fields found")
+    lookup.oninput = () => {
+      const term = lookup.value.trim().toLowerCase()
+      for (const item of list.children) item.hidden = !item.textContent.toLowerCase().includes(term)
+      empty.hidden = !!list.querySelector(":scope > :not([hidden])")
+    }
+    list.className = "grid-options"
+    root.append(lookup,list,empty)
+    lookup.oninput()
+    return lookup
   }
-  choices.append(lookup,fieldList)
+  function fieldIcon(key) {
+    return heads.get(key)?.querySelector("i")?.cloneNode() || icon("ti-letter-case")
+  }
+  function fieldPicker(root, keys, choose, placeholder) {
+    const choices = el("div")
+    for (const key of keys) {
+      const option = button(labels[key], () => {
+        lookup.value = ""
+        lookup.oninput()
+        choose(key)
+      })
+      option.prepend(fieldIcon(key))
+      option.value = key
+      choices.append(option)
+    }
+    root.append(icon("ti-search"))
+    const lookup = fieldSearch(root, choices, placeholder)
+    lookup.onkeydown = e => {
+      if (e.key === "Enter") choices.querySelector("button:not([hidden]):enabled")?.click()
+    }
+    return {lookup, choices}
+  }
   for (const key of order) {
     const row = el("div","grid-rule")
     row.dataset.key = key
     const label = el("label")
-    const box = Object.assign(el("input", "form-check-input me-2"), {type:"checkbox", value:key})
+    const box = Object.assign(el("input"), {type:"checkbox", value:key})
     box.onchange = () => {
       if (box.checked) hidden.delete(key)
       else hidden.add(key)
       sync()
     }
-    label.append(box, labels[key])
+    label.append(box, fieldIcon(key), labels[key])
     row.append(label,grip(row))
     fieldList.append(row)
   }
-  choices.append(button(t("Show all"), () => {hidden.clear(); sync(); find.oninput()}),
-    button(t("Hide all"), () => {fields.forEach(k => hidden.add(k)); sync(); find.oninput()}))
+  fieldSearch(choices,fieldList)
+  const actions = el("div","grid-field-actions")
+  actions.append(button(t("Hide all"), () => {fields.forEach(k => hidden.add(k)); sync(); find.oninput()}),
+    button(t("Show all"), () => {hidden.clear(); sync(); find.oninput()}))
+  choices.append(actions)
   sync()
 
   function controls(key, read, clear) {
+    menu(key).classList.toggle("has-rules", !!editor(key).querySelector(".grid-rule"))
     menu(key).querySelector("[data-clear]").onclick = clear
     menu(key).querySelector("[data-apply]").onclick = () => apply(key === "filter" ? "where" : key, read())
   }
-  function removable(list, row) {
-    row.append(button(t("Remove"), () => row.remove(), "ti-trash", true), grip(row))
+  function removable(list, row, actions = row) {
+    actions.append(button(t("Remove"), () => row.remove(), "ti-trash", true), grip(row))
     list.append(row)
   }
   for (const key of ["sort","group"]) {
@@ -242,20 +279,38 @@ function setupGrid(grid) {
     const options = Object.fromEntries(keys.map(k => [k, labels[k]]))
     const selected = () => [...list.children].map(row => row.firstChild.value)
     function add(order) {
-      const name = order?.replace(/^-/, "") ?? keys.find(k => !selected().includes(k))
-      if (!name) return
+      const name = order.replace(/^-/, "")
       const row = el("div","grid-rule")
       const field = select(options, name, t("Field"))
       field.onfocus = () => {
         for (const opt of field.options) opt.disabled = opt.value !== field.value && selected().includes(opt.value)
       }
-      row.append(field, select({"asc":t("Ascending"),desc:t("Descending")}, order?.startsWith("-") ? "desc" : "asc", t("Order")))
+      row.append(field, select({"asc":t("Ascending"),desc:t("Descending")}, order.startsWith("-") ? "desc" : "asc", t("Order")))
       removable(list,row)
     }
     const orders = config[key].filter(k => keys.includes(k.replace(/^-/, "")))
     orders.forEach(add)
     count(key, orders.length)
-    editor(key).append(list,button(t("Add field"), () => add(), "ti-plus"))
+    list.className = "grid-orders"
+    const picker = el("div","grid-picker")
+    const {lookup, choices} = fieldPicker(picker,keys,name => {
+      add(name)
+      picker.classList.remove("show")
+      list.lastChild.firstChild.focus()
+    })
+    function refresh() {
+      const used = selected()
+      for (const option of choices.children) option.disabled = used.includes(option.value)
+      more.hidden = used.length === keys.length
+    }
+    const more = button(t(key === "sort" ? "Add sort field" : "Add group field"), () => {
+      picker.classList.toggle("show")
+      lookup.focus()
+    }, "ti-plus")
+    new MutationObserver(refresh).observe(list,{childList:true})
+    list.onchange = refresh
+    refresh()
+    editor(key).append(list,more,picker)
     controls(key, () => [...list.children].map(row =>
       (row.children[1].value === "desc" ? "-" : "") + row.firstChild.value).join(","), () => list.replaceChildren())
     if (key === "sort") for (const head of grid.querySelectorAll("thead [data-field]")) {
@@ -268,16 +323,48 @@ function setupGrid(grid) {
     const options = Object.fromEntries(Object.keys(filters).map(k => [k,labels[k]]))
     let active = 0
     function group(root, data, depth = 0) {
-      const join = select({AND:t("All conditions"), OR:t("Any condition")}, data.OR ? "OR" : "AND", t("Combine"))
-      const list = el("div")
+      const list = el("div","grid-conditions")
+      let logic = data.OR ? "OR" : "AND"
+      const heading = el("div","filter-heading")
+      const title = el("span")
+      function combine(value) {
+        logic = value
+        title.textContent = !depth ? t("In this view, show records") :
+          logic === "AND" ? t("All of the following are true…") : t("Any of the following are true…")
+        for (const join of list.querySelectorAll(":scope > .grid-rule > select")) join.value = logic
+      }
+      combine(logic)
+      const condition = button(t("Add condition"), () => add(), "ti-plus", !!depth)
+      const actions = depth ? heading : root
+      heading.append(title)
+      if (!depth) {
+        list.dataset.empty = t("No filter conditions are applied")
+        const picker = el("div","filter-lookup")
+        fieldPicker(picker, Object.keys(options), key => {
+          add({[key]:{equals:""}})
+          list.lastChild.querySelector(".filter-line select").focus()
+        }, t("Find a field to filter by"))
+        root.append(picker)
+      }
+      root.append(heading,list)
+      actions.append(condition)
+      if (depth < 3) actions.append(button(t("Add condition group"),
+        () => add({[logic === "AND" ? "OR" : "AND"]:[{}]}), depth ? "ti-layout-list" : "ti-plus", !!depth))
       function add(clause = {}) {
         const row = el("div","grid-rule")
+        row.dataset.where = t("Where")
+        const join = select({AND:t("and"), OR:t("or")}, logic, t("Combine"))
+        join.onchange = () => combine(join.value)
+        row.append(join)
         const [name, raw] = Object.entries(clause || {})[0] || []
         if ((name === "AND" || name === "OR") && Object.keys(clause).length === 1) {
           const nested = el("div","grid-nested")
           row.read = group(nested, clause, depth+1)
           row.append(nested)
+          removable(list,row,nested.firstChild)
         } else {
+          const line = el("div","filter-line")
+          row.append(line)
           const ops = raw && typeof raw === "object" ? raw : {equals:raw}
           const [key, val] = Object.entries(ops)[0]
           const field = select(options,name,t("Field"))
@@ -285,7 +372,7 @@ function setupGrid(grid) {
           let input
           function update() {
             const kind = filters[field.value]
-            const tests = {equals:t("Equals"),not:t("Not equal")}
+            const tests = {equals:t("is"),not:t("is not")}
             if (kind === "str") Object.assign(tests,{contains:t("Contains"), startsWith:t("Starts with"), endsWith:t("Ends with"),empty:t("Empty"),filled:t("Has value")})
             if (kind !== "bool") Object.assign(tests,{lt:"<",lte:"≤",gt:">",gte:"≥"})
             Object.assign(tests,{null:t("Is null"),present:t("Is not null")})
@@ -295,13 +382,26 @@ function setupGrid(grid) {
               ["date","datetime"].includes(kind) ? datepicker(kind) :
               Object.assign(el("input","form-control form-control-sm"),{type:({int:"number",float:"number",Decimal:"number"})[kind] || "text",step:kind === "int" ? "1" : "any",placeholder:t("Value")})
             op.after(input)
+            line.querySelector(".date-preset")?.remove()
+            if (kind === "date") {
+              const preset = select({exact:t("exact date"),today:t("Today"),yesterday:t("Yesterday"),tomorrow:t("Tomorrow")}, "exact", t("Pick date"))
+              preset.classList.add("date-preset")
+              preset.onchange = () => {
+                if (preset.value === "exact") return input.querySelector("input").focus()
+                const date = new Date()
+                date.setDate(date.getDate() + {today:0,yesterday:-1,tomorrow:1}[preset.value])
+                input.value = new Date(date - date.getTimezoneOffset()*60000).toISOString().slice(0,10)
+                preset.value = "exact"
+              }
+              op.after(preset)
+            }
           }
-          row.append(field,op)
+          line.append(field,op)
           update()
           const initial = val === null ? (key === "not" ? "present" : "null") : key
           if (name && (!Object.hasOwn(options,name) || Object.keys(clause).length > 1 || Object.keys(ops).length > 1 ||
               (val !== null && typeof val === "object") || ![...op.options].some(x => x.value === initial))) {
-            row.textContent = JSON.stringify(clause)
+            line.textContent = JSON.stringify(clause)
             row.read = () => clause
           } else {
             op.value = initial
@@ -320,23 +420,22 @@ function setupGrid(grid) {
             }
           }
           if (name) active++
+          removable(list,row,line)
         }
-        removable(list,row)
       }
-      root.append(join,list,button(t("Condition"), () => add(), "ti-plus"))
-      if (depth < 3) root.append(button(t("Condition group"), () => add({OR:[{}]}), "ti-plus"))
       for (const clause of data.AND || data.OR || []) add(clause)
       return () => {
         const items = [...list.children].map(row => row.read()).filter(Boolean)
-        return items.length ? {[join.value]:items} : undefined
+        return items.length ? {[logic]:items} : undefined
       }
     }
     const clauses = config.where.filter(c => c && Object.keys(c).length)
     const initial = clauses.length === 1 && Object.keys(clauses[0]).length === 1 && (clauses[0].AND || clauses[0].OR) ? clauses[0] : {AND:clauses}
     const root = editor("filter")
     const read = group(root,initial)
+    root.append(menu("filter").querySelector(".grid-apply"))
     count("filter",active)
-    controls("filter", () => JSON.stringify(read()), () => root.querySelector("div").replaceChildren())
+    controls("filter", () => JSON.stringify(read()), () => root.querySelector(".grid-conditions").replaceChildren())
   }
 
 
@@ -396,9 +495,11 @@ function setupGrid(grid) {
         parents.length = level
         row.parents = parents.slice()
         parents.push(row)
-        row.firstElementChild.firstElementChild.onclick = () => {
+        const toggle = row.querySelector("button")
+        toggle.style.paddingLeft = 12 + level * 22 + "px"
+        toggle.onclick = () => {
           row.collapsed = !row.collapsed
-          row.querySelector("button").setAttribute("aria-expanded", !row.collapsed)
+          toggle.setAttribute("aria-expanded", !row.collapsed)
           rebuild()
         }
       } else {
@@ -523,8 +624,10 @@ function setupGrid(grid) {
   new ResizeObserver(draw).observe(viewport)
   draw()
 
-  const find = Object.assign(el("input","form-control form-control-sm"),{type:"search",placeholder:t("Search visible columns")})
+  const find = Object.assign(el("input","form-control form-control-sm"),{type:"search",placeholder:t("Find in grid…")})
+  find.setAttribute("aria-label", find.placeholder)
   const result = el("span")
+  result.setAttribute("aria-live", "polite")
   function step(delta) {
     body.querySelector(".grid-current")?.classList.remove("grid-current")
     if (!matches.length) {
@@ -566,6 +669,22 @@ function setupGrid(grid) {
   }
   find.onkeydown = e => {if (e.key === "Enter") step(e.shiftKey ? -1 : 1)}
   editor("find").append(find,result,button(t("Previous result"), () => step(-1), "ti-arrow-up", true),
-    button(t("Next result"), () => step(1), "ti-arrow-down", true))
+    button(t("Next result"), () => step(1), "ti-arrow-down", true),
+    button(t("Close"), () => {
+      find.value = ""
+      find.oninput()
+      menu("find").open = false
+      menu("find").querySelector("summary").focus()
+    }, "ti-x", true))
+  if (form) {
+    form.hidden = !form.elements.q.value
+    const toggle = button(form.elements.q.placeholder, () => {
+      form.hidden = !form.hidden
+      toggle.setAttribute("aria-expanded", !form.hidden)
+      if (!form.hidden) form.elements.q.focus()
+    })
+    toggle.setAttribute("aria-expanded", !form.hidden)
+    result.after(toggle)
+  }
   choices.addEventListener("change", find.oninput)
 }

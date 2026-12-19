@@ -63,7 +63,7 @@ class OboxDatepicker extends HTMLElement {
       this.dataset.dateKind = kind;
       if (kind && !this.value) this.input.value = "";
     }
-    this.input.placeholder = kind ? this.withTime ? "YYYY-MM-DD HH:MM" : "YYYY-MM-DD" : this.placeholder;
+    this.input.placeholder = kind ? this.withTime ? "YYYY-MM-DD HH:MM" : this.dataset.placeholder || "YYYY-MM-DD" : this.placeholder;
     this.validate();
     if (!this.trigger) return;
     this.trigger.hidden = !kind || !window.VanillaCalendarPro?.Calendar;

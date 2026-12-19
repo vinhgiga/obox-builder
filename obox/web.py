@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from fastapi import FastAPI, Request
@@ -305,15 +305,16 @@ def create_app(settings: Settings | ModuleType):
         from html import escape
 
         locale = getattr(request.state, "obox_locale", reg.localization.default)
-        if isinstance(exc.detail, dict) and {"field", "message"} <= exc.detail.keys():
-            field = escape(str(exc.detail["field"]))
-            message = escape(str(exc.detail["message"]))
+        detail = cast("str | dict[str, object]", exc.detail)
+        if isinstance(detail, dict) and {"field", "message"} <= detail.keys():
+            field = escape(str(detail["field"]))
+            message = escape(str(detail["message"]))
             return HTMLResponse(
                 f'<span data-field-error="{field}">{message}</span>',
                 status_code=exc.status_code,
             )
         return HTMLResponse(
-            f'<div class="alert alert-danger">{escape(locale.gettext(str(exc.detail)))}</div>',
+            f'<div class="alert alert-danger">{escape(locale.gettext(str(detail)))}</div>',
             status_code=exc.status_code,
         )
 

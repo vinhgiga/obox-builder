@@ -94,7 +94,7 @@ async def inputs(
             raw = ctx.text(name)
             if not raw and c.default and inspect(obj).transient and typ is not bool:
                 continue
-            default = c.default.arg if c.default is not None else None
+            default = getattr(c.default, "arg", None)
             if not raw and default is not None and not inspect(obj).transient and typ is not bool:
                 if callable(default):
                     continue

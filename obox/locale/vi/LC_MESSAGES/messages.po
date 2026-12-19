@@ -1579,3 +1579,30 @@ msgstr "Bỏ thay đổi"
 
 msgid "Drop files here or click to choose"
 msgstr "Thả tệp vào đây hoặc bấm để chọn"
+
+msgid "No filter conditions are applied"
+msgstr "Chưa có điều kiện lọc"
+
+msgid "In this view, show records"
+msgstr "Trong chế độ xem này, hiện bản ghi"
+
+msgid "All of the following are true…"
+msgstr "Thỏa tất cả điều kiện sau…"
+
+msgid "Any of the following are true…"
+msgstr "Thỏa một trong các điều kiện sau…"
+
+msgid "is"
+msgstr "là"
+
+msgid "is not"
+msgstr "không phải"
+
+msgid "Find a field to filter by"
+msgstr "Tìm trường để lọc"
+
+msgid "exact date"
+msgstr "ngày cụ thể"
+
+msgid "Enter a date"
+msgstr "Nhập ngày"
