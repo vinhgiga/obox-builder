@@ -112,9 +112,9 @@ obox-view .icon{font-size:16px}
 }
 textarea:user-invalid + .invalid-feedback{display:block}
 .inline-items{overflow:auto;max-height:45vh}
-.inline-items th:first-child{width:7rem}
-.inline-items th.text-center{width:4rem}
-.inline-items :is(th,td){padding:.5rem}
+.inline-items table{width:100%;table-layout:fixed}
+.inline-items .inline-action-column{width:4rem}
+.inline-items :is(th,td){padding:.5rem;vertical-align:top}
 obox-datepicker{position:relative;min-inline-size:0}
 .date-picker-popover{position:absolute;inset-block-start:calc(100% + .25rem);inset-inline-start:0;z-index:1050;inline-size:max-content;max-inline-size:calc(100vw - 1rem);max-block-size:calc(100dvh - 1rem);padding:.75rem;overflow:auto;color:var(--tblr-body-color);background:var(--tblr-bg-surface);border:1px solid var(--tblr-border-color);border-radius:.5rem;box-shadow:var(--tblr-box-shadow)}
 .date-picker-popover .obox-calendar{--tblr-calendar-day-size:2rem;--tblr-calendar-day-font-size:.875rem;--tblr-calendar-border-radius:.5rem;display:flex;flex-direction:column;width:17.5rem;color:var(--tblr-body-color);font-size:.875rem}

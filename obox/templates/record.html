@@ -44,6 +44,7 @@
 {% if rows %}
 <div class="inline-items border rounded">
   <table class="table table-vcenter mb-0">
+    <colgroup>{% for f in rows[0][2] %}<col>{% endfor %}{% if not readonly %}<col class="inline-action-column">{% endif %}</colgroup>
     <thead><tr>{% for f in rows[0][2] %}<th>{{ _(f.key) }}{% if f.required and not f.readonly %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</th>{% endfor %}{% if not readonly %}<th class="text-center">{{ _('Delete') }}</th>{% endif %}</tr></thead>
     <tbody>{% for row,prefix,controls in rows if row.id %}{{ inline_row(row,prefix,controls) }}{% endfor %}</tbody>
   </table>
