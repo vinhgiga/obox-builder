@@ -127,6 +127,8 @@ async def test_dashboard(client):
 async def test_schedule(client):
     c = client
     base = "/checksheet/schedule"
+    page = await c.get(base + "/new")
+    assert re.search(r'<textarea[^>]*name="interval_pattern" required>', page.text)
     data = {
         "template_id": 1,
         "item_id": 1,
