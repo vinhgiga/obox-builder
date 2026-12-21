@@ -298,5 +298,5 @@ async def page(ctx: Context):
                 else ""
             )
         )
-    extra = await call(getattr(ctx.spec.view, "context", None), ctx) or {}
+    extra: dict[str, Any] = await call(getattr(ctx.spec.view, "context", None), ctx) or {}
     return render(ctx, "page.html", c=parts, **extra)

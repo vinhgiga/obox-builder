@@ -46,11 +46,15 @@ class Component:
 
 
 class TextInput(Component):
-    pass
+    kind = "text"
+    template_name: str | None = None
+
+    def value_from_data(self, data: Mapping[str, Any], name: str) -> Any:
+        return data.get(name)
 
 
 class NumberInput(TextInput):
-    pass
+    kind = "number"
 
 
 class FileInput(TextInput):
@@ -58,21 +62,28 @@ class FileInput(TextInput):
 
 
 class DatePickerInput(TextInput):
+    kind = "date"
     mode = "single"
     presets: Sequence[str] = ()
 
 
 class Switch(TextInput):
-    pass
+    kind = "checkbox"
 
 
 class Select(TextInput):
+    kind = "select"
     value = "id"
     options: Sequence[Any] = ()
 
 
 class MultiSelect(Select):
-    pass
+    kind = "multiple"
+
+    def value_from_data(self, data: Mapping[str, Any], name: str) -> Any:
+        if getlist := getattr(data, "getlist", None):
+            return getlist(name)
+        return data.get(name, [])
 
 
 class Autocomplete(Select):
@@ -180,11 +191,12 @@ class Inline(Component):
 
 
 class SegmentedControl(Select):
+    kind = "radio"
     option_colors: Mapping[str, str] = {}
 
 
 class Textarea(TextInput):
-    pass
+    kind = "textarea"
 
 
 def graph(view: type[View]) -> dict[str, Component]:

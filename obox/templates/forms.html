@@ -1,0 +1,25 @@
+{% from "datepicker.html" import datepicker with context %}
+{% macro control(f) %}
+{% if f.kind=='files' %}
+{% from "attachments.html" import attachments with context %}{{ attachments(f) }}
+{% elif f.readonly %}<strong>{{ localize(f.val) }}</strong>
+{% elif f.widget is defined and f.widget.template_name %}{% include f.widget.template_name %}
+{% elif f.kind=='multiple' %}<select class="form-select" name="{{ f.name }}" multiple {{ 'required' if f.required }}>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if k in f.val|map('string') }}>{{ _(l) }}</option>{% endfor %}</select>
+{% elif f.kind=='select' %}<select class="form-select" name="{{ f.name }}" {{ 'required' if f.required }}><option></option>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if f.val|string==k }}>{{ _(l) }}</option>{% endfor %}</select>
+{% elif f.kind=='radio' %}<div class="btn-group">{% for k,l in f.options %}<input class="btn-check" type="radio" id="{{ f.name }}-{{ k }}" name="{{ f.name }}" value="{{ k }}" {{ 'checked' if f.val|string==k }}><label class="btn btn-outline-{{ f.option_colors.get(k, 'primary') }}" for="{{ f.name }}-{{ k }}">{{ l }}</label>{% endfor %}</div>
+{% elif f.kind in ['date','datetime-local'] %}{{ datepicker(f.kind, f.key, value=f.val, name=f.name, required=f.required, readonly=f.readonly) }}
+{% elif f.kind=='textarea' %}<textarea class="form-control" name="{{ f.name }}" {{ 'required' if f.required }}>{{ f.val }}</textarea>
+{% if f.required and f.errors is undefined %}<span class="invalid-feedback">{{ _('{field} is required', field=_(f.key)) }}</span>{% endif %}
+{% elif f.kind=='checkbox' %}<input type="checkbox" name="{{ f.name }}" {{ 'checked' if f.val }} {{ 'required' if f.required }}>
+{% else %}<input class="form-control" name="{{ f.name }}" aria-label="{{ f.key }}" type="{{ f.kind }}" {% if f.kind=='number' %}step="any"{% endif %} value="{{ f.val }}" {{ 'required' if f.required }}>{% endif %}
+{% endmacro %}
+{% macro render_form(form) %}
+{% for error in form.non_field_errors() %}<div class="alert alert-danger">{{ _(error) }}</div>{% endfor %}
+{% for f in form %}<label class="mb-3">{{ _(f.key) }} {{ control(f) }}
+{% for error in f.errors %}<span class="invalid-feedback d-block">{{ _(error) }}</span>{% endfor %}</label>{% endfor %}
+{% endmacro %}
+{% macro render_formset(formset) %}
+{% for name, value in formset.management_form.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{% for error in formset.non_form_errors() %}<div class="alert alert-danger">{{ _(error) }}</div>{% endfor %}
+{% for form in formset %}{{ render_form(form) }}{% endfor %}
+{% endmacro %}
