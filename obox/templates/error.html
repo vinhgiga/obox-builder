@@ -1,0 +1,29 @@
+{% from "icons.html" import icon with context %}
+{% if fragment -%}
+  {% if field is not none %}<span data-field-error="{{ field }}">{{ message }}</span>
+  {%- else %}<div class="alert alert-danger">{{ message }}</div>{% endif %}
+{%- else -%}
+<!doctype html>
+<html lang="{{ locale.language }}" dir="{{ locale.direction }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ _('Error') }} {{ status }} · obox</title>
+  <link rel="stylesheet" href="{{ root }}{{ url_for('static', path='vendor/tabler.min.css') }}">
+  <link rel="stylesheet" href="{{ root }}{{ url_for('static', path='vendor/tabler-icons/tabler-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ root }}{{ url_for('static', path='obox.css') }}">
+</head>
+<body class="bg-white d-flex align-items-center justify-content-center min-vh-100">
+  <main class="container-tight text-center p-4">
+    <div class="error-page-icon">{{ icon("ti-alert-triangle") }}</div>
+    <div class="subheader mt-4 mb-2">{{ _('Error') }} {{ status }}</div>
+    <h1 class="h2 text-break mb-4" {% if field is not none %}data-field-error="{{ field }}"{% endif %}>{{ message }}</h1>
+    <div class="d-flex justify-content-center flex-wrap gap-2">
+      <button type="button" class="btn" hidden onclick="history.back()">{{ _('Go back') }}</button>
+      <a class="btn btn-primary" href="{{ root }}{{ url_for('home') }}">{{ _('Go home') }}</a>
+    </div>
+  </main>
+  <script>if (history.length > 1) document.querySelector("button").hidden = false</script>
+</body>
+</html>
+{% endif %}

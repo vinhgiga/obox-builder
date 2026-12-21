@@ -305,25 +305,29 @@ def create_app(settings: Settings | ModuleType):
 
     @app.exception_handler(HTTPException)
     async def error(request: Request, exc: HTTPException):
-        from html import escape
-
         locale = getattr(request.state, "obox_locale", reg.localization.default)
         detail = cast("str | dict[str, object]", exc.detail)
+        field = None
         if isinstance(detail, dict) and {"field", "message"} <= detail.keys():
-            field = escape(str(detail["field"]))
-            message = escape(str(detail["message"]))
-            return HTMLResponse(
-                f'<span data-field-error="{field}">{message}</span>',
-                status_code=exc.status_code,
-            )
-        return HTMLResponse(
-            f'<div class="alert alert-danger">{escape(locale.gettext(str(detail)))}</div>',
-            status_code=exc.status_code,
+            field, message = str(detail["field"]), str(detail["message"])
+        else:
+            message = locale.gettext(str(detail))
+        html = reg.env.get_template("error.html").render(
+            locale=locale,
+            _=locale.gettext,
+            status=exc.status_code,
+            message=message,
+            field=field,
+            fragment=request.headers.get("HX-Request"),
+            root=request.scope.get("root_path", ""),
+            url_for=app.url_path_for,
         )
+        return HTMLResponse(html, exc.status_code, headers=exc.headers)
 
     @app.exception_handler(IntegrityError)
     async def conflict(request: Request, exc: Exception):
-        locale = getattr(request.state, "obox_locale", reg.localization.default)
-        return HTMLResponse(locale.gettext(gettext_noop("Data already exists or is in use.")), 422)
+        return await error(
+            request, HTTPException(422, gettext_noop("Data already exists or is in use."))
+        )
 
     return app

@@ -176,6 +176,25 @@ async def test_grid_toolbar(client, monkeypatch, tmp_path):
     assert 'data-menu="sort"' in result.text
 
 
+async def test_error_page(client):
+    missing = await client.get("/missing")
+    assert missing.status_code == 404
+    assert "Không tìm thấy trang" in missing.text
+    assert 'href="/"' in missing.text
+    assert "Về trang chủ" in missing.text
+    assert "Quay lại" in missing.text
+
+    url = "/app/execution?f.result_status=1"
+    page = await client.get(url)
+    assert "Lỗi 422" in page.text
+    assert "result_status" in page.text
+    fragment = await client.get(url, headers={"HX-Request": "true"})
+    assert fragment.status_code == 422
+    assert "result_status" in fragment.text
+    assert "<html" not in fragment.text
+    assert "Về trang chủ" not in fragment.text
+
+
 async def test_invalid_grid_query(client):
     calendar = await client.get("/app/execution/calendar?month=2026-13")
     assert calendar.status_code == 422

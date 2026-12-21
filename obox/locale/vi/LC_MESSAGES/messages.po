@@ -1675,3 +1675,24 @@ msgstr "Tham số 'page' phải là số nguyên."
 
 msgid "'month' must use YYYY-MM format."
 msgstr "Tham số 'month' phải có định dạng YYYY-MM."
+
+msgid "Error"
+msgstr "Lỗi"
+
+msgid "Go back"
+msgstr "Quay lại"
+
+msgid "Go home"
+msgstr "Về trang chủ"
+
+msgid "Not Found"
+msgstr "Không tìm thấy trang bạn yêu cầu."
+
+msgid "Forbidden"
+msgstr "Bạn không có quyền truy cập trang này."
+
+msgid "Method Not Allowed"
+msgstr "Phương thức yêu cầu không được hỗ trợ."
+
+msgid "Too Many Requests"
+msgstr "Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau."

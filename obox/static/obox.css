@@ -1,4 +1,5 @@
 body{color:#203344;background:#f5f7fa}
+.error-page-icon .ti{font-size:4rem;color:#f5a910}
 .navbar-brand{letter-spacing:-.07em;font-size:1.6rem;color:#176757}
 body:has(>main){display:flex;flex-direction:column;height:100dvh}
 body>header.navbar{min-height:48px;flex:none;padding-block:4px;background:white;box-shadow:none}
