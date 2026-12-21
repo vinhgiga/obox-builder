@@ -15,6 +15,15 @@ from sqlalchemy import and_, false, func, inspect, or_, select, true
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import ColumnElement
 
+from .i18n import gettext_noop
+
+
+class FilterError(ValueError):
+    def __init__(self, message: str, **values: str):
+        super().__init__(message.format(**values))
+        self.message = message
+        self.values = values
+
 
 def token(key: str, *args: Any):
     return {"$": key, "args": list(args)}
@@ -59,10 +68,10 @@ def field(m: type[Model], name: str):
     return getattr(m, name)
 
 
-def check_reference(m: type[Model], key: str):
+def check_reference(m: type[Model], key: str, prefix: str = ""):
     allowed = getattr(m, "__public_fields__", None)
     if allowed is not None and key not in allowed:
-        raise ValueError(key)
+        raise FilterError(gettext_noop("Invalid field reference '{field}'."), field=prefix + key)
 
 
 def path(m: type[Model], name: str):
@@ -126,7 +135,7 @@ def coerce(c: Any, v: Any, ctx: Context | None = None):
     return typ(v)
 
 
-def compare(c: Any, value: Any, ctx: Context | None):
+def compare(c: Any, value: Any, ctx: Context | None, name: str = ""):
     ops: dict[str, Any] = (
         cast("dict[str, Any]", value)
         if isinstance(value, dict) and "$" not in value
@@ -144,12 +153,16 @@ def compare(c: Any, value: Any, ctx: Context | None):
             continue
         if k in ("in", "notIn"):
             if not isinstance(v, list):
-                raise ValueError(k)
+                raise FilterError(
+                    gettext_noop("'{operator}' for '{field}' requires an array."),
+                    operator=k,
+                    field=name,
+                )
             test = c.in_([coerce(c, x, ctx) for x in cast("list[Any]", v)])
             terms.append(test if k == "in" else ~test)
             continue
         if k == "not":
-            terms.append(~compare(c, v, ctx))
+            terms.append(~compare(c, v, ctx, name))
             continue
         if k in ("contains", "startsWith", "endsWith"):
             method = ("i" if ops.get("mode") == "insensitive" else "") + k.lower()
@@ -157,7 +170,9 @@ def compare(c: Any, value: Any, ctx: Context | None):
             continue
         op = {"equals": "eq", "lt": "lt", "gt": "gt", "lte": "le", "gte": "ge"}.get(k)
         if not op:
-            raise ValueError(k)
+            raise FilterError(
+                gettext_noop("Invalid operator '{operator}' for '{field}'."), operator=k, field=name
+            )
         val = coerce(c, v, ctx)
         if val is None and op != "eq":
             if ctx is not None:
@@ -176,24 +191,25 @@ def where(
     depth: int = 0,
 ) -> ColumnElement[bool]:
     if depth > 12:
-        raise ValueError("Filter too deep")
+        raise FilterError(gettext_noop("Filter nesting exceeds 12 levels."))
     if isinstance(data, Predicate):
         data = data.where
     if data is None:
         return true()
     if not isinstance(data, dict):
-        raise ValueError("Expected filter")
+        raise FilterError(gettext_noop("Expected a JSON object for the filter."))
     terms: list[Any] = []
     for key, v in cast("dict[str, Any]", data).items():
 
         def sub(obj: Any, model: type[Model] = m, pre: str = prefix):
             return where(model, obj, ctx, allowed, pre, depth + 1)
 
+        name = prefix + key
         if prefix and key not in ("AND", "OR", "NOT"):
-            check_reference(m, key)
+            check_reference(m, key, prefix)
         if key in ("AND", "OR"):
             if not isinstance(v, list):
-                raise ValueError(key)
+                raise FilterError(gettext_noop("'{operator}' requires an array."), operator=key)
             tests = [sub(x) for x in cast("list[Any]", v)]
             terms.append(and_(true(), *tests) if key == "AND" else or_(false(), *tests))
         elif key == "NOT":
@@ -204,11 +220,11 @@ def where(
         elif key in inspect(m).relationships:
             r = getattr(m, key)
             target = r.property.mapper.class_
-            pre = prefix + key + "."
+            pre = name + "."
             if allowed is not None and not any(x.startswith(pre) for x in allowed):
-                raise ValueError(key)
+                raise FilterError(gettext_noop("Field '{field}' is not in filters."), field=name)
             if not isinstance(v, dict):
-                raise ValueError(key)
+                raise FilterError(gettext_noop("Expected an object for '{field}'."), field=name)
             v = cast("dict[str, Any]", v)
             if r.property.uselist:
                 for op, test in v.items():
@@ -220,16 +236,30 @@ def where(
                     elif op == "every":
                         terms.append(~r.any(expr.is_not(true())))
                     else:
-                        raise ValueError(op)
+                        raise FilterError(
+                            gettext_noop("Invalid operator '{operator}' for '{field}'."),
+                            operator=op,
+                            field=name,
+                        )
             else:
                 test = sub(v.get("is", v), target, pre)
                 if ctx and r.property.info.get("guarded"):
                     test = and_(test, ctx.scope(target))
                 terms.append(r.has(test))
         else:
-            if allowed is not None and prefix + key not in allowed:
-                raise ValueError(key)
-            terms.append(compare(field(m, key), v, ctx))
+            if allowed is not None and name not in allowed:
+                raise FilterError(gettext_noop("Field '{field}' is not in filters."), field=name)
+            column = field(m, key)
+            try:
+                terms.append(compare(column, v, ctx, name))
+            except FilterError:
+                raise
+            except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+                if allowed is None:
+                    raise
+                raise FilterError(
+                    gettext_noop("Invalid filter value for '{field}'."), field=name
+                ) from exc
     return and_(true(), *terms)
 
 
@@ -379,7 +409,7 @@ class Query:
         if self.groups:
             stmt = stmt.group_by(*list(cols.values())[: len(self.groups)])
         for k, v in self.having.items():
-            stmt = stmt.having(compare(cols[k], v, ctx))
+            stmt = stmt.having(compare(cols[k], v, ctx, k))
         for order in self.order:
             key = order.removeprefix("-")
             c = cols[key] if key in cols else column(key)

@@ -176,6 +176,28 @@ async def test_grid_toolbar(client, monkeypatch, tmp_path):
     assert 'data-menu="sort"' in result.text
 
 
+async def test_invalid_grid_query(client):
+    calendar = await client.get("/app/execution/calendar?month=2026-13")
+    assert calendar.status_code == 422
+    assert "month" in calendar.text
+    assert "YYYY-MM" in calendar.text
+    for params, details in [
+        ({"where": '{"planned_date":null,"result_status":null}'}, ["result_status", "filters"]),
+        ({"where": '{"item.code":null}'}, ["item.code", "filters"]),
+        ({"where": "{"}, ["JSON", "where"]),
+        ({"where": '{"OR":{}}'}, ["OR", "mảng"]),
+        ({"where": '{"planned_date":{"bad":1}}'}, ["planned_date", "bad"]),
+        ({"where": '{"planned_date":{"in":1}}'}, ["planned_date", "in", "mảng"]),
+        ({"f.planned_date": "private-value"}, ["planned_date", "Giá trị"]),
+        ({"f.<script>": "1"}, ["&lt;script&gt;", "filters"]),
+        ({"page": "abc"}, ["page", "số nguyên"]),
+    ]:
+        response = await client.get("/app/execution", params=params)
+        assert response.status_code == 422
+        assert all(detail in response.text for detail in details), response.text
+        assert "private-value" not in response.text
+
+
 async def test_grid_controls(client):
     await create(client)
     url = "/app/execution"
@@ -185,7 +207,9 @@ async def test_grid_controls(client):
         {"group": "item.name,created_by_id"},
         {"sort": "planned_date,created_by_id"},
     ]:
-        assert (await client.get(url, params=params)).status_code == 422
+        response = await client.get(url, params=params)
+        assert response.status_code == 422
+        assert next(iter(params)) in response.text
     params = {
         "sort": "-planned_date,item.code",
         "group": "item.category,-check_date",

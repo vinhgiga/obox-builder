@@ -1636,3 +1636,42 @@ msgstr "ngày cụ thể"
 
 msgid "Enter a date"
 msgstr "Nhập ngày"
+
+msgid "Invalid JSON in 'where'."
+msgstr "JSON trong 'where' không hợp lệ."
+
+msgid "Field '{field}' is not in filters."
+msgstr "Trường '{field}' chưa được phép lọc. Hãy kiểm tra cấu hình filters của view."
+
+msgid "Invalid filter value for '{field}'."
+msgstr "Giá trị lọc của trường '{field}' không hợp lệ."
+
+msgid "Invalid operator '{operator}' for '{field}'."
+msgstr "Toán tử '{operator}' không hợp lệ cho trường '{field}'."
+
+msgid "'{operator}' for '{field}' requires an array."
+msgstr "Toán tử '{operator}' của trường '{field}' yêu cầu một mảng."
+
+msgid "'{operator}' requires an array."
+msgstr "Toán tử '{operator}' yêu cầu một mảng."
+
+msgid "Filter nesting exceeds 12 levels."
+msgstr "Bộ lọc lồng nhau quá 12 cấp."
+
+msgid "Expected a JSON object for the filter."
+msgstr "Điều kiện lọc phải là một đối tượng JSON."
+
+msgid "Invalid field reference '{field}'."
+msgstr "Tham chiếu đến trường '{field}' không hợp lệ."
+
+msgid "Expected an object for '{field}'."
+msgstr "Điều kiện lọc của '{field}' phải là một đối tượng JSON."
+
+msgid "Invalid or duplicate field '{field}' in '{param}'."
+msgstr "Trường '{field}' không hợp lệ hoặc bị lặp trong '{param}'."
+
+msgid "'page' must be an integer."
+msgstr "Tham số 'page' phải là số nguyên."
+
+msgid "'month' must use YYYY-MM format."
+msgstr "Tham số 'month' phải có định dạng YYYY-MM."

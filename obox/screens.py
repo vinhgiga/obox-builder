@@ -17,7 +17,7 @@ from sqlalchemy import func, inspect
 
 from .core import call
 from .i18n import gettext_noop
-from .query import Count, Query, Search, loaders, path, where
+from .query import Count, FilterError, Query, Search, loaders, path, where
 from .views import CrudView
 
 CLIENT_MESSAGES = [
@@ -184,7 +184,10 @@ async def grid(ctx: Context):
     p = ctx.params
     names = v.fields or fields(m)
     allowed = set(v.filters)
-    conditions = [json.loads(p.get("where", "{}"))]
+    try:
+        conditions = [json.loads(p.get("where", "{}"))]
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(422, gettext_noop("Invalid JSON in 'where'.")) from exc
     for k, x in p.items():
         if k.startswith("f.") and x:
             criterion = x
@@ -192,16 +195,29 @@ async def grid(ctx: Context):
                 lo, hi = x.split("..", 1)
                 criterion = {"gte": lo, "lte": hi}
             conditions.append({k[2:]: criterion})
-    filters = where(m, {"AND": conditions}, ctx, allowed)
+    try:
+        filters = where(m, {"AND": conditions}, ctx, allowed)
+    except FilterError as exc:
+        raise HTTPException(422, ctx.locale.gettext(exc.message, **exc.values)) from exc
     group_fields = list(
         dict.fromkeys([*names, *v.filters, *(k.removeprefix("-") for k in v.grouping)])
     )
 
     def ordering(key: str, choices: list[str]):
         parts = p[key].split(",") if p.get(key) else []
-        keys = {x.removeprefix("-") for x in parts}
-        if len(keys) != len(parts) or not keys.issubset(choices):
-            raise ValueError(key)
+        seen: set[str] = set()
+        for part in parts:
+            name = part.removeprefix("-")
+            if name in seen or name not in choices:
+                raise HTTPException(
+                    422,
+                    ctx.locale.gettext(
+                        gettext_noop("Invalid or duplicate field '{field}' in '{param}'."),
+                        field=name,
+                        param=key,
+                    ),
+                )
+            seen.add(name)
         return parts
 
     grouping = ordering("group", group_fields) if "group" in p else list(v.grouping)
@@ -242,7 +258,10 @@ async def grid(ctx: Context):
         stmt = stmt.add_columns(lock.sql(m, ctx))
     for a in actions:
         stmt = stmt.add_columns(a.when.sql(m, ctx) if a.when else m.id)
-    page = max(1, int(p.get("page", 1)))
+    try:
+        page = max(1, int(p.get("page", 1)))
+    except ValueError as exc:
+        raise HTTPException(422, gettext_noop("'page' must be an integer.")) from exc
     size = getattr(v, "page_size", 25)
     rows: list[Any] = []
     previous: list[Any] = []
@@ -314,7 +333,10 @@ async def grid(ctx: Context):
 async def month(ctx: Context):
     v = ctx.spec.view
     m = v.model
-    first = date.fromisoformat(ctx.params.get("month", ctx.today().strftime("%Y-%m")) + "-01")
+    try:
+        first = date.fromisoformat(ctx.params.get("month", ctx.today().strftime("%Y-%m")) + "-01")
+    except ValueError as exc:
+        raise HTTPException(422, gettext_noop("'month' must use YYYY-MM format.")) from exc
     weeks = calendar.Calendar().monthdatescalendar(first.year, first.month)
     day = getattr(m, v.date_field)
     stmt = (
