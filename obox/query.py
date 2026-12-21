@@ -358,7 +358,7 @@ class Query:
             self.having,
         ) = model, select, where, order_by, search, group_by, aggregates or {}, having or {}
 
-    def compile(self, ctx: Context | None = None):
+    def compile(self, ctx: Context | None = None, *, base: Any = None):
         m = self.model
         joins: dict[Any, None] = {}
 
@@ -391,7 +391,7 @@ class Query:
             fn = getattr(func, a.name)
             expr = fn(column(a.field)) if a.field else fn()
             cols[key] = expr.filter(where(m, a.where, ctx)) if a.where else expr
-        stmt = ctx.q(m) if ctx else select(m)
+        stmt = base if base is not None else ctx.q(m) if ctx else select(m)
         if cols:
             stmt = stmt.with_only_columns(
                 *(c.label(k) for k, c in cols.items()), maintain_column_froms=True

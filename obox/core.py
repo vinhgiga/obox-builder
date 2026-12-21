@@ -162,7 +162,6 @@ class Registry:
             undefined=StrictUndefined,
         )
         seen: set[str] = {"/", "/auth/login", "/auth/logout", "/auth/password"}
-        custom: set[str] = set()
         for pkg, mods in modules.items():
             app = pkg.split(".")[-1]
             if pkg not in ("obox.auth", "obox.files"):
@@ -182,10 +181,11 @@ class Registry:
                         self.apps[app] = obj
                     if not issubclass(obj, View) or "route_options" not in vars(obj):
                         continue
-                    node = obj if issubclass(obj, Page) else obj.toolbar or obj
-                    if node is not obj and node.template_name:
-                        self.env.get_template(node.template_name)
-                    nodes = self.nodes[obj] = ui.graph(node)
+                    if obj.toolbar and obj.toolbar.template_name:
+                        self.env.get_template(obj.toolbar.template_name)
+                    self.nodes[obj] = nodes = (
+                        ui.graph(obj, obj.toolbar) if obj.toolbar else ui.graph(obj)
+                    )
                     for c in nodes.values():
                         self.permissions.update(codes(c.permission()))
                         if c.template_name:
@@ -253,21 +253,6 @@ class Registry:
                         seen.add(spec.path)
                         self.routes[spec.name] = spec
                         self.permissions.update(codes(spec.perm))
-                        if spec.action == "list":
-                            if len({a.name for a in obj.bulk_actions}) != len(obj.bulk_actions):
-                                raise ValueError(f"Duplicate bulk action on {obj}")
-                            for bulk in obj.bulk_actions:
-                                self.permissions.update(codes(bulk.perm))
-                        for action in getattr(obj, "actions", ()):
-                            if isinstance(action, ui.Action):
-                                permission = getattr(action, "perm", spec.perm)
-                                if permission != spec.perm and isinstance(permission, str):
-                                    if permission in custom:
-                                        raise ValueError(
-                                            f"Duplicate action permission {permission}"
-                                        )
-                                    custom.add(permission)
-                                self.permissions.update(codes(permission))
         for config in self.apps.values():
             used: set[type[View]] = set()
             for tab in config.tabs:
@@ -296,6 +281,10 @@ def url_for(name: str, **kwargs: Any):
 
 class Context:
     spec: RouteSpec
+    base_queryset: Any = None
+    queryset: Any = None
+    obj: Any = None
+    locked = False
     tabs: dict[str, list[tuple[str, list[RouteSpec]]]]
     queries: int = 0
 
@@ -320,6 +309,7 @@ class Context:
         self.removed: list[Path] = []
         self.paths: dict[str, str] = {}
         self.memo: dict[Any, Any] = {}
+        self.values = SimpleNamespace()
         self.elevated = False
         self.params = request.query_params if request else QueryParams()
         self.hx = bool(request and request.headers.get("HX-Request"))
@@ -430,8 +420,10 @@ class Context:
             self.events = []
             for name, payload in batch:
                 topics[name] = {}
-                if name == "obox:saved" and payload.get("next_url"):
-                    topics[name]["next_url"] = payload["next_url"]
+                if name == "obox:saved":
+                    topics[name] = {
+                        k: payload[k] for k in ("next_url", "next_list") if payload.get(k)
+                    }
                 for handler in self.reg.handlers.get(name, []):
                     start = len(self.events)
                     try:
@@ -452,12 +444,16 @@ class Context:
     def emit(self, name: str, **payload: Any):
         self.events.append((name, payload))
 
+    def component_url(self, name: str, *, options: bool = False, page: int | None = None):
+        url = self.request.url
+        path = url.path.split("/_c/")[0] + "/_c/" + name
+        if options:
+            path += "/options"
+        if page is not None:
+            url = url.include_query_params(**{name + "_page": page})
+        return path + ("?" + url.query if url.query else "")
+
     def url(self, name: str, **kw: Any):
-        suffix = ""
-        if c := kw.pop("component", None):
-            suffix = "/_c/" + c + ("/options" if kw.pop("options", False) else "")
-        if a := kw.pop("action", None):
-            suffix = "/_a/" + a
         params = {k: kw.pop(k) for k in ["id", "path"] if k in kw}
         if params:
             route = str(self.request.app.url_path_for(name, **params))
@@ -470,7 +466,6 @@ class Context:
         return (
             self.request.scope.get("root_path", "")
             + str(route)
-            + suffix
             + ("?" + urlencode(kw, doseq=True) if kw else "")
         )
 

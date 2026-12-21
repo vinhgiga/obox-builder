@@ -7,7 +7,6 @@ if TYPE_CHECKING:
     from .core import Context
     from .db import Model
 import enum
-import json
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -158,32 +157,30 @@ async def inputs(
 
 
 async def record(ctx: Context):
+    from .components import partial, permitted
     from .views import CrudView
 
     v = ctx.spec.view
     m = v.model
     mode = ctx.spec.action
-    post = ctx.request.method == "POST"
+    post = ctx.request.method == "POST" and "component" not in ctx.request.path_params
     pk = ctx.request.path_params.get("id")
-    actions = (
-        []
-        if issubclass(v, CrudView)
-        else [
-            a for a in getattr(v, "actions", []) if ctx.has_perm(getattr(a, "perm", ctx.spec.perm))
-        ]
-    )
-    intent = ctx.request.path_params.get("action") or ctx.text("intent")
-    action = next((a for a in actions if isinstance(a, ui.Action) and a.name == intent), None)
-    if intent and not action:
+    nodes = ctx.reg.nodes[v]
+    intent = ctx.text("intent") if post else ""
+    button = nodes.get(intent)
+    if intent and (
+        mode not in ("create", "update")
+        or not isinstance(button, ui.Save)
+        or not permitted(ctx, button, nodes)
+    ):
         raise HTTPException(403)
     lock = getattr(getattr(m, "_policy", None), "lock_when", None)
     locked = False
-    obj = m()
+    obj: Model = m()
     if pk is not None:
-        stmt = (
-            ctx.q(m)
-            .where(m.id == pk)
-            .options(*loaders(m, [*v.readonly_fields, *getattr(v, "display_fields", ())]))
+        ctx.queryset = ctx.queryset.where(m.id == pk)
+        stmt = ctx.queryset.options(
+            *loaders(m, [*v.readonly_fields, *getattr(v, "display_fields", ())])
         )
         for key in v.fields or ():
             if is_attachment(m, key):
@@ -202,11 +199,12 @@ async def record(ctx: Context):
                     ),
                 )
             )
-        obj = await ctx.db.scalar(stmt)
-        if not obj:
+        found: Model | None = await ctx.db.scalar(stmt)
+        if found is None:
             raise HTTPException(404)
+        obj = found
         locked = bool(lock and await lock.check(ctx, m, pk))
-        if post and not (action and action.mode == "patch"):
+        if post:
             if locked:
                 raise HTTPException(409)
             guard = update(m).where(m.id == pk, ctx.scope(m)).values(id=pk)
@@ -217,15 +215,11 @@ async def record(ctx: Context):
             )
             if result is None:
                 raise HTTPException(409)
-    if action and action.mode == "patch":
-        if locked:
-            raise HTTPException(409)
-        patch = await call(action.handler, ctx, obj)
-        await ctx.db.rollback()
-        ctx.events.clear()
-        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"obox:patch": patch})})
+    ctx.obj, ctx.locked = obj, locked
+    if "component" in ctx.request.path_params:
+        return await partial(ctx)
     readonly = locked or mode in ("read", "delete")
-    save = post and not readonly and (not action or action.save_first)
+    save = post and not readonly
     destinations: dict[str, str] = {}
     if issubclass(v, CrudView) and v.save_options and ctx.spec.perm and not readonly:
         for destination in ("create", "update"):
@@ -300,37 +294,44 @@ async def record(ctx: Context):
                 if is_attachment(m, key):
                     await ctx.db.refresh(obj, [key])
                     await files(ctx, obj, obj, key, key, True)
-        if action:
-            if action.when and not await action.when.check(ctx, m, obj.id):
+        if isinstance(button, ui.Save):
+            if button.when and not await button.when.check(ctx, m, obj.id):
                 raise HTTPException(
                     422,
                     ctx.locale.gettext(
-                        getattr(action, "message", gettext_noop("Condition not met"))
+                        getattr(button, "message", gettext_noop("Condition not met"))
                     ),
                 )
-            await call(action.handler, ctx, obj)
+            if mode == "create":
+                ctx.queryset = ctx.queryset.where(m.id == obj.id)
+            await call(button.onclick, ctx, ctx.queryset)
         await call(getattr(v, "after_" + mode, None), ctx, obj)
         await ctx.db.flush()
 
-        destination = ctx.text("_save")
-        next_url = None
+        destination = button.destination if isinstance(button, ui.Save) else ctx.text("_save")
+        next_url = next_list = None
         if destination in destinations:
             params = {"id": obj.id} if destination == "update" else {}
             next_url = ctx.url(destinations[destination], **params)
-        if ctx.fragment:
-            ctx.emit("obox:saved", id=obj.id, next_url=next_url)
+        elif isinstance(button, ui.Save) and mode == "update":
+            if destination == "update":
+                next_url = ctx.url(ctx.spec.name, id=obj.id)
+            elif destination == "next":
+                next_list = link(ctx, m, "list")
+        if ctx.fragment or (ctx.hx and next_list):
+            ctx.emit("obox:saved", id=obj.id, next_url=next_url, next_list=next_list)
             return HTMLResponse("", 204)
         if next_url:
             return redirect(ctx, next_url)
         if ctx.spec.perm is None:
             return HTMLResponse(ctx.locale.gettext(gettext_noop("Thank you")))
         target = link(ctx, m, "list")
-        return redirect(ctx, target) if target else HTMLResponse(
-            ctx.locale.gettext(gettext_noop("Saved"))
+        return (
+            redirect(ctx, target)
+            if target
+            else HTMLResponse(ctx.locale.gettext(gettext_noop("Saved")))
         )
-    visible = [a for a in actions if not getattr(a, "when", None) or await a.when.check(ctx, m, pk)]
-    extra: dict[str, Any] = await call(getattr(v, "context", None), ctx, obj) or {}
-    return render(
+    return await render(
         ctx,
         "record.html",
         obj=obj,
@@ -338,9 +339,6 @@ async def record(ctx: Context):
         groups=groups,
         readonly=readonly,
         locked=locked,
-        actions=visible,
         destinations=destinations,
         mode=mode,
-        buttons=ui,
-        **extra,
     )

@@ -3,12 +3,12 @@ from checksheet.models import Execution, ExecutionItem, Item, Schedule
 from checksheet.views import ItemCrud
 from fastapi import HTTPException
 from obox.forms import BulkForm
-from obox.ui import BulkAction
+from obox.ui import Button
 from sqlalchemy import select
 from test_app import login
 
 GRID = "/checksheet/item"
-BULK = GRID + "/_a/add_schedules"
+BULK = GRID + "/_c/add_schedules"
 
 
 async def test_bulk_schedule(client, monkeypatch):
@@ -82,13 +82,15 @@ async def test_bulk_schedule(client, monkeypatch):
 
 
 async def test_custom_bulk_action(client, monkeypatch):
-    def rename(ctx, items):
-        for item in items:
+    async def rename(ctx, queryset):
+        for item in await ctx.db.scalars(queryset):
             item.name = "Renamed"
 
-    action = BulkAction("rename", label="Rename", perm="checksheet.item.update", handler=rename)
-    monkeypatch.setattr(ItemCrud, "bulk_actions", [action])
-    url = GRID + "/_a/rename"
+    action = Button(
+        "Rename", name="rename", perm="checksheet.item.update", selection=True, onclick=rename
+    )
+    monkeypatch.setitem(client.reg.nodes[ItemCrud], "rename", action)
+    url = GRID + "/_c/rename"
     assert (await client.post(url, data={"_ids": "[1]"})).status_code == 204
     assert "Renamed" in (await client.get(GRID)).text
 

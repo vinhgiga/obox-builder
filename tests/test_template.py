@@ -1,9 +1,34 @@
 import json
 
-from test_app import create
+from obox.ui import Save
+from test_app import EDIT as EXECUTION_EDIT
+from test_app import create, form
 
 BASE = "/checksheet/template"
 EDIT = BASE + "/1/edit"
+
+
+async def test_named_saves(client, monkeypatch):
+    await create(client)
+    view = client.reg.routes["checksheet.execution.update"].view
+    nodes = client.reg.nodes[view]
+    monkeypatch.setitem(nodes, "save", Save("Stay", name="save", destination="update"))
+    monkeypatch.setitem(
+        nodes, "save_and_next", Save("Next", name="save_and_next", destination="next")
+    )
+    page = (await client.get(EXECUTION_EDIT)).text
+    assert 'value="save_and_next"' in page
+    assert "Stay" in page
+    for destination, expected in [
+        ("save", {"next_url": EXECUTION_EDIT}),
+        ("save_and_next", {"next_list": "/app/execution"}),
+    ]:
+        response = await client.post(
+            EXECUTION_EDIT,
+            headers={"HX-Request": "true"},
+            data={**form(client), "intent": destination},
+        )
+        assert json.loads(response.headers["HX-Trigger"])["obox:saved"] == expected
 
 
 async def test_create_and_continue(client):

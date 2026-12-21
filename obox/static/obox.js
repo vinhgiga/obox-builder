@@ -1,6 +1,6 @@
 window.obox = {
-  fill(selector, value) {
-    document.querySelectorAll(selector).forEach(input => {
+  fill(selector, value, root = document) {
+    root.querySelectorAll(selector).forEach(input => {
       if (input.type === "radio") input.checked = input.value === value
       else input.value = value
       input.dispatchEvent(new Event("change", { bubbles: true }))
@@ -102,8 +102,27 @@ document.addEventListener("change", e => {
   const inputs = e.target.closest("tr").querySelectorAll(".form-control, .form-select")
   for (const input of inputs) input.disabled = e.target.checked
 })
+async function openNextRecord(list) {
+  const url = new URL(list, location.href)
+  const referrer = document.referrer && new URL(document.referrer)
+  if (referrer && referrer.origin === url.origin && referrer.pathname === url.pathname)
+    url.search = referrer.search
+  try {
+    const response = await fetch(url, {headers: {"HX-Request": "true"}})
+    const page = new DOMParser().parseFromString(await response.text(), "text/html")
+    const records = [...page.querySelectorAll(".grid-record-link")]
+    const id = document.querySelector("form[data-record-id]")?.dataset.recordId
+    const index = records.findIndex(link => link.dataset.id === id)
+    if (index >= 0 && records[index + 1]) return location.assign(records[index + 1].href)
+  } catch {}
+  location.assign(url)
+}
 document.addEventListener("obox:saved", e => {
   const modal = document.querySelector("#modal")
+  if (e.detail.next_list) {
+    if (!modal?.open) return openNextRecord(e.detail.next_list)
+    e.detail.next_url = modal.querySelector('[data-step="1"]')?.dataset.url
+  }
   if (!modal?.open && !document.querySelector('#main [data-bulk]')) return
   if (e.detail.next_url) htmx.ajax("GET", e.detail.next_url, {target: modal, swap: "innerHTML"})
   else if (modal?.open) {
@@ -154,6 +173,7 @@ async function recordNavigation(modal) {
   nav.querySelectorAll("[data-step]").forEach((button, i) => {
     if (!neighbors[i]) return
     button.disabled = false
+    button.dataset.url = neighbors[i]
     button.onclick = () => {
       leave(() => htmx.ajax("GET", neighbors[i], {target: modal, swap: "innerHTML"}))
     }

@@ -9,7 +9,7 @@
 {%- endmacro %}
 {% macro caption() %}{{ leading() }}{{ _(c.label) }}{{ slots.right_section|default('') }}{% endmacro %}
 {% if options_only %}{{ choices() }}{% else %}
-{% set url_c=url_for(ctx.spec.name,component=c.name) if not c.onclick|default(false) and (c.keys or c.lazy or c.refresh_every or c.refresh_on or kind in ["Table","PivotTable"]) else none %}
+{% set url_c=ctx.component_url(c.name) if not c.onclick|default(false) and (c.keys or c.lazy or c.refresh_every or c.refresh_on or kind in ["Table","PivotTable"]) else none %}
 {% set wrapper = 'span' if nested else 'div' %}
 <{{ wrapper }} id="c-{{ c.name }}" class="{{ 'component-slot' if nested else 'component' }}" {% if url_c %}hx-get="{{ url_c }}" hx-trigger="{{ triggers }}"{% endif %} {% if include %}hx-include="{{ include }}"{% endif %} hx-swap="outerHTML" data-refresh="{{ c.refresh_on|join(' ') }}">
 {% if c.title is defined %}<h3>{{ _(c.title) }}</h3>{% endif %}
@@ -23,22 +23,26 @@
 {% elif kind=='Number' %}<a class="display-5" {% if url %}href="{{ url }}"{% endif %}>{{ localize(number) }}</a>
 {% elif kind=='Bar' %}<div class="chart"><canvas role="img" aria-label="{{ _(c.title|default(c.name)) }}" data-chart-label="{{ _('Count') }}" data-chart='{{ points|tojson }}'></canvas></div>
 {% elif kind=='Card' %}{{ slots.content|default(c.content) }}
-{% elif kind=='Link' %}{% set dest=ctx.reg.routes[c.target] %}{% if ctx.has_perm(dest.perm) %}<a class="btn" href="{{ url_for(c.target) }}">{{ caption() }}</a>{% endif %}
+{% elif kind=='Link' %}{% set dest=ctx.reg.routes[c.target] %}{% if ctx.has_perm(dest.perm) %}<a class="btn {{ c.classes|default('') }}" href="{{ url_for(c.target,id=ctx.obj.id) if "{id}" in dest.path else url_for(c.target) }}">{{ caption() }}</a>{% endif %}
 {% elif kind=='FileInput' %}<input type="file" name="{{ name }}" multiple>
 {% elif kind=='NumberInput' %}<input type="number" class="form-control" name="{{ name }}">
 {% elif kind=='SegmentedControl' %}<div class="btn-group">{% for k,l in options %}<input class="btn-check" id="{{ c.name }}-{{ loop.index }}" name="{{ name }}" type="radio" value="{{ k }}"><label class="btn btn-outline-{{ c.option_colors.get(k, 'primary') }}" for="{{ c.name }}-{{ loop.index }}">{{ _(l) }}</label>{% endfor %}</div>
+{% elif kind=='Save' %}
+<button type="submit" name="intent" value="{{ c.name }}" class="btn {{ c.classes|default('btn-primary') }}">{{ icon('ti-device-floppy') }}{{ caption() if c.label else _('Save') }}</button>
 {% elif kind=='Button' %}
 <button type="{{ c.type }}" class="btn btn-{{ c.size }} radius-{{ c.radius }} {% if c.variant=='light' %}bg-{{ c.color }}-lt{% elif c.variant=='filled' %}btn-{{ c.color }}{% else %}btn-{{ c.variant }}-{{ c.color }}{% endif %}"
-        {% if c.onclick %}hx-post="{{ url_for(ctx.spec.name,component=c.name) }}" hx-swap="none"{% if include %} hx-include="{{ include }}"{% endif %}
+        {% if c.fill %}onclick='obox.fill({{ c.fill[0]|tojson }}, {{ c.fill[1]|tojson }}, this.form)'
+        {% elif c.selection %}hx-post="{{ ctx.component_url(c.name) }}" hx-target="#modal"
+        {% elif c.onclick %}hx-post="{{ ctx.component_url(c.name) }}" hx-swap="none"{% if include %} hx-include="{{ include }}"{% endif %}
         {% elif c.client %}onclick="{{ c.client }}"{% endif %}>{{ caption() }}</button>
 {% elif kind=='DatePickerInput' and c.mode=='single' %}{{ datepicker('date', c.label or c.name, name=name, required=c.required) }}
 {% elif kind=='DatePickerInput' %}<div class="d-flex flex-wrap gap-1" data-date-range>{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
-{% elif kind=='Autocomplete' %}<input class="form-control" name="{{ name }}" list="opts-{{ c.name }}" hx-get="{{ url_for(ctx.spec.name,component=c.name,options=true) }}" hx-trigger="input changed delay:300ms" hx-target="#opts-{{ c.name }}" hx-swap="innerHTML"><datalist id="opts-{{ c.name }}"></datalist>
+{% elif kind=='Autocomplete' %}<input class="form-control" name="{{ name }}" list="opts-{{ c.name }}" hx-get="{{ ctx.component_url(c.name,options=true) }}" hx-trigger="input changed delay:300ms" hx-target="#opts-{{ c.name }}" hx-swap="innerHTML"><datalist id="opts-{{ c.name }}"></datalist>
 {% elif kind=='MultiSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":ctx.params.getlist(name)} %}{{ multi_select(field, options, _('All')) }}
 {% elif kind=='Select' %}<select class="form-select" name="{{ name }}" {{ 'required' if c.required }}><option selected value="">{{ _('Select {field}', field=c.label or c.name) }}</option>{{ choices() }}</select>
 {% elif kind in ['Table','PivotTable'] %}<div class="table-responsive"><table class="table"><thead><tr><th></th>{% for h in headers %}<th>{{ _(h) }}</th>{% endfor %}</tr></thead><tbody>
 {% for url,cells in rows %}<tr><td>{% if url %}<a href="{{ url }}">{{ _('View') }}</a>{% endif %}</td>{% for cell in cells %}<td>{{ localize(cell) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-{% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button type="button" class="btn" hx-get="{{ url_c }}?{{ c.name }}_page={{ n }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}
+{% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button type="button" class="btn" hx-get="{{ ctx.component_url(c.name,page=n) }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}
 {% elif custom is defined %}{{ custom }}{% else %}
 {% if slots %}<div class="input-group">{{ leading() }}{% endif %}
 <input class="form-control form-control-{{ c.size }} radius-{{ c.radius }}" name="{{ name }}" type="{{ c.kind }}"

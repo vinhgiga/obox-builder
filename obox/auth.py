@@ -218,8 +218,8 @@ class UserCreate(CreateView):
     template_name = "user_admin.html"
 
     @staticmethod
-    async def context(ctx: Context, obj: User) -> dict[str, Any]:
-        return await user_context(ctx, obj)
+    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+        return await user_context(ctx, ctx.obj)
 
     @staticmethod
     async def clean(ctx: Context, obj: User):
@@ -240,8 +240,8 @@ class UserUpdate(UpdateView):
     labels = {"is_superuser": "Superuser"}
 
     @staticmethod
-    async def context(ctx: Context, obj: User) -> dict[str, Any]:
-        return await user_context(ctx, obj)
+    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+        return await user_context(ctx, ctx.obj)
 
     @staticmethod
     async def clean(ctx: Context, obj: User):
@@ -277,8 +277,8 @@ class RoleCreate(CreateView):
     template_name = "role_admin.html"
 
     @staticmethod
-    async def context(ctx: Context, obj: Role) -> dict[str, Any]:
-        return await role_context(ctx, obj)
+    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+        return await role_context(ctx, ctx.obj)
 
     @staticmethod
     async def clean(ctx: Context, obj: Role):
@@ -297,8 +297,8 @@ class RoleUpdate(UpdateView):
     template_name = "role_admin.html"
 
     @staticmethod
-    async def context(ctx: Context, obj: Role) -> dict[str, Any]:
-        return await role_context(ctx, obj)
+    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+        return await role_context(ctx, ctx.obj)
 
     @staticmethod
     async def clean(ctx: Context, obj: Role):

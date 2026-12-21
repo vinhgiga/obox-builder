@@ -15,9 +15,7 @@ from obox import (
 from obox import ui as c
 from obox.query import Count, Month
 from obox.ui import (
-    Action,
     Autocomplete,
-    BulkAction,
     Button,
     Col,
     DatePickerInput,
@@ -51,15 +49,13 @@ class ItemCrud(CrudView):
     label = "Thiết bị"
     model = Item
     filters = ["category"]
-    bulk_actions = [
-        BulkAction(
-            "add_schedules",
-            label="Thêm lịch",
-            perm="checksheet.schedule.create",
-            form=ScheduleForm,
-            handler=add_schedules,
-        )
-    ]
+    add_schedules = Button(
+        "Thêm lịch",
+        perm="checksheet.schedule.create",
+        selection=True,
+        form=ScheduleForm,
+        onclick=add_schedules,
+    )
     search = ["code", "name"]
 
 
@@ -126,20 +122,16 @@ class ExecutionRead(Sheet, DetailView):
 
 @route
 class ExecutionUpdate(Sheet, UpdateView):
-    actions = [
-        Button("Tất cả OK", client="obox.fill('[name$=-status]', 'OK')"),
-        Action("smart_fill", label="Điền gợi ý", mode="patch", handler=smart_fill),
-        Save(),
-        Action(
-            "approve",
-            label="Phê duyệt",
-            perm="checksheet.execution.approve",
-            when=APPROVABLE,
-            save_first=True,
-            handler=approve,
-            message="Cần ngày kiểm tra và trạng thái cho mọi hạng mục",
-        ),
-    ]
+    all_ok = Button("Tất cả OK", fill=("[name$=-status]", "OK"))
+    smart_fill = Button("Điền gợi ý", onclick=smart_fill, variant="outline")
+    save = Save()
+    approve = Save(
+        "Phê duyệt",
+        perm="checksheet.execution.approve",
+        when=APPROVABLE,
+        onclick=approve,
+        message="Cần ngày kiểm tra và trạng thái cho mọi hạng mục",
+    )
 
 
 class ExecutionToolbar(ViewNode):
@@ -247,7 +239,8 @@ class Dashboard(Page):
     )
 
 
-def search(ctx, v):
+def search(ctx, queryset):
+    v = ctx.values
     return {
         "planned_date": {"gte": v.period.start, "lte": v.period.end},
         "item": {"category": v.category, "code": {"in": v.devices}},
@@ -265,7 +258,7 @@ class QueryPage(Page):
         label="name",
         keys=[category],
         required=True,
-        where=lambda ctx, v: {"category": v.category},
+        where=lambda ctx, queryset: {"category": ctx.values.category},
     )
     submit = Button("Tìm kiếm", icon="search")
     results = PivotTable(

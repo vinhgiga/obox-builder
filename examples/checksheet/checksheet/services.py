@@ -42,13 +42,13 @@ async def create_items(ctx, execution):
         ctx.add(ExecutionItem(execution_id=execution.id, template_item_id=key))
 
 
-async def add_schedules(ctx, items, *, template_id, interval_pattern):
-    for item in items:
+async def add_schedules(ctx, queryset):
+    for item in await ctx.db.scalars(queryset):
         schedule = ctx.add(
             Schedule(
                 item_id=item.id,
-                template_id=template_id,
-                interval_pattern=interval_pattern,
+                template_id=ctx.values.template_id,
+                interval_pattern=ctx.values.interval_pattern,
                 created_by_id=ctx.user.id,
             )
         )
@@ -119,13 +119,15 @@ async def purge_future(ctx, schedule):
             await ctx.db.delete(row)
 
 
-def approve(ctx, obj):
+def approve(ctx, queryset):
+    obj = ctx.obj
     obj.approved_by_id = ctx.user.id
     obj.approved_at = ctx.now().astimezone(UTC)
     ctx.emit("checksheet.execution.approved", obj=obj)
 
 
-def smart_fill(ctx, obj):
+def smart_fill(ctx, queryset):
+    obj = ctx.obj
     return {
         "check_date": ctx.today().isoformat(),
         **{f"items-{i}-status": row.status or "OK" for i, row in enumerate(obj.items)},

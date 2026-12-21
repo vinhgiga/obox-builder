@@ -2,7 +2,6 @@ import asyncio
 import re
 
 from checksheet.views import ExecutionUpdate, QueryPage
-from obox.ui import Action
 from test_app import EDIT, create, form, login
 
 
@@ -11,17 +10,14 @@ async def test_edit_during_approval(client, monkeypatch):
     await create(c)
     entered = asyncio.Event()
     release = asyncio.Event()
-    action = next(
-        a for a in ExecutionUpdate.actions if isinstance(a, Action) and a.name == "approve"
-    )
-    approve = action.handler
+    approve = ExecutionUpdate.approve.onclick
 
-    async def hold(ctx, obj):
+    async def hold(ctx, queryset):
         entered.set()
         await asyncio.wait_for(release.wait(), 5)
-        approve(ctx, obj)
+        approve(ctx, queryset)
 
-    monkeypatch.setattr(action, "handler", hold)
+    monkeypatch.setattr(ExecutionUpdate.approve, "onclick", hold)
     approval = asyncio.create_task(c.post(EDIT, data={**form(c), "intent": "approve"}))
     await asyncio.wait_for(entered.wait(), 5)
     edit = asyncio.create_task(c.post(EDIT, data={**form(c), "items-0-status": "NG"}))

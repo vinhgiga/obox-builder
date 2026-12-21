@@ -292,16 +292,12 @@ def create_app(settings: Settings | ModuleType):
     for spec in sorted(reg.routes.values(), key=lambda s: "{" in s.path):
         path = spec.path.replace("{id}", "{id:int}")
         mount(path, spec.name, spec.methods, spec)
-        if spec.action in ("list", "view") and (nodes := reg.nodes[spec.view]):
+        if nodes := reg.nodes[spec.view]:
             methods = ["GET"]
             if any(getattr(c, "onclick", None) for c in nodes.values()):
                 methods.append("POST")
             mount(path + "/_c/{component}", spec.name + ".component", methods, spec)
             mount(path + "/_c/{component}/options", spec.name + ".options", ["GET"], spec)
-        if (spec.action == "list" and spec.view.bulk_actions) or any(
-            hasattr(a, "handler") for a in getattr(spec.view, "actions", ())
-        ):
-            mount(path + "/_a/{action}", spec.name + ".action", ["POST"], spec)
 
     @app.exception_handler(HTTPException)
     async def error(request: Request, exc: HTTPException):

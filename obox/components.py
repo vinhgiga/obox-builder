@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .core import Context
     from .ui import Component
-    from .views import ViewNode
+import json
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -18,7 +18,7 @@ from . import ui
 from .core import call
 from .i18n import gettext_noop
 from .query import Bucket, Count, Query, field, loaders, where
-from .screens import link, render, value
+from .screens import bulk, link, value
 
 
 def dependencies(c: Component):
@@ -66,11 +66,9 @@ def bucket(key: Any, x: Any):
     return {key.field: {"gte": start, "lt": end}}
 
 
-async def data(
-    ctx: Context, c: Component, params: SimpleNamespace, options: bool
-) -> dict[str, Any]:
+async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
     m = c.data
-    condition = await call(c.where, ctx, params) if callable(c.where) else c.where
+    condition = await call(c.where, ctx, ctx.queryset) if callable(c.where) else c.where
     if c.query and c.query.where:
         condition = {"AND": [c.query.where, condition]}
     if isinstance(c, ui.Select):
@@ -96,7 +94,7 @@ async def data(
         return {"options": [(r[0], r[-1]) for r in await ctx.db.execute(stmt)]}
     if m is None:
         handler = getattr(c, "render", None)
-        return {"custom": await call(handler, ctx, params)} if handler else {}
+        return {"custom": await call(handler, ctx, ctx.queryset)} if handler else {}
     if isinstance(c, ui.Bar):
         aggregates = dict(c.y) if isinstance(c.y, Mapping) else {"y": c.y}
         stmt = Query(
@@ -240,7 +238,7 @@ async def data(
         ]
         return {"rows": result, "headers": headers, "page": page, "more": more}
     if handler := getattr(c, "render", None):
-        return {"custom": await call(handler, ctx, params)}
+        return {"custom": await call(handler, ctx, ctx.queryset)}
     return {}
 
 
@@ -248,7 +246,7 @@ async def component(
     ctx: Context, c: Component, nodes: dict[str, Component], partial: bool, options: bool = False
 ):
     post = ctx.request.method == "POST"
-    if post and (not isinstance(c, ui.Button) or not c.onclick):
+    if post and (not isinstance(c, ui.Button) or isinstance(c, ui.Save) or not c.onclick):
         raise HTTPException(405)
     keys = dependencies(c)
     buttons = [k for k in keys if isinstance(nodes[k], ui.Button)]
@@ -264,8 +262,17 @@ async def component(
     if missing and (buttons or post) and partial:
         html = ctx.render("errors.html", missing=missing)
         return HTMLResponse(html, 422, headers={"HX-Reswap": "none"})
+    ctx.values = values
     if post and isinstance(c, ui.Button):
-        response = await call(c.onclick, ctx, values)
+        if ctx.locked:
+            raise HTTPException(409)
+        if c.selection:
+            return await bulk(ctx, c)
+        response = await call(c.onclick, ctx, ctx.queryset)
+        if isinstance(response, dict):
+            await ctx.db.rollback()
+            ctx.events.clear()
+            return HTMLResponse("", headers={"HX-Trigger": json.dumps({"obox:patch": response})})
         return response if isinstance(response, Response) else HTMLResponse("", 204)
     triggers = ["obox:refresh"]
     if c.lazy and not partial and not buttons:
@@ -276,7 +283,7 @@ async def component(
     if not buttons:
         triggers.extend("obox:change-" + k + " from:body" for k in inputs)
     lazy = c.lazy and not partial
-    params = {} if waiting or lazy else await data(ctx, c, values, options)
+    params = {} if waiting or lazy else await data(ctx, c, options)
     slots: dict[str, str] = {}
     if not (waiting or lazy or options):
         for key in c.slots:
@@ -285,10 +292,12 @@ async def component(
         ctx.render(
             "component.html",
             c=c,
+            queryset=ctx.queryset,
             kind=next(cls.__name__ for cls in type(c).__mro__ if cls.__module__ == ui.__name__),
             slots=SimpleNamespace(**slots) if slots else None,
             values=values,
-            nested=c.parent is not None,
+            nested=c.parent is not None
+            or (isinstance(c, ui.Button) and (ctx.obj is not None or c.selection)),
             waiting=waiting,
             lazy=lazy,
             triggers=", ".join(triggers),
@@ -299,8 +308,25 @@ async def component(
     )
 
 
-async def part(ctx: Context, c: Component, nodes: dict[str, Component]) -> str:
+async def visible(ctx: Context, c: Component, nodes: dict[str, Component]) -> bool:
     if not permitted(ctx, c, nodes):
+        return False
+    if isinstance(c, ui.Button):
+        if c.selection and ctx.spec.action != "list":
+            return False
+        if isinstance(c, ui.Save) and (ctx.locked or ctx.spec.action not in ("create", "update")):
+            return False
+        if c.when:
+            return (
+                ctx.obj is not None
+                and ctx.obj.id is not None
+                and await c.when.check(ctx, ctx.spec.view.model, ctx.obj.id)
+            )
+    return True
+
+
+async def part(ctx: Context, c: Component, nodes: dict[str, Component]) -> str:
+    if not await visible(ctx, c, nodes):
         if c.denied == "placeholder":
             return ctx.locale.gettext(gettext_noop("You do not have permission"))
         return ""
@@ -310,23 +336,34 @@ async def part(ctx: Context, c: Component, nodes: dict[str, Component]) -> str:
     return result
 
 
-async def node_context(ctx: Context, node: type[ViewNode]) -> dict[str, Any]:
-    nodes = ctx.reg.nodes[ctx.spec.view]
+async def node_context(ctx: Context) -> dict[str, Any]:
+    view = ctx.spec.view
+    nodes = ctx.reg.nodes[view]
+    extra: dict[str, Any] = {}
+    for node in (view, view.toolbar):
+        if hook := getattr(node, "context", None):
+            extra.update(await call(hook, ctx, ctx.queryset) or {})
     parts = {k: await part(ctx, c, nodes) for k, c in nodes.items() if c.parent is None}
-    extra: dict[str, Any] = await call(getattr(node, "context", None), ctx) or {}
-    return {"c": SimpleNamespace(**parts), "parts": parts.values(), **extra}
+    selection = [
+        k for k, c in nodes.items() if isinstance(c, ui.Button) and c.selection and parts.get(k)
+    ]
+    return {
+        "c": SimpleNamespace(**parts),
+        "parts": [html for k, html in parts.items() if html and k not in selection],
+        "selection": [parts[k] for k in selection],
+        "queryset": ctx.queryset,
+        **extra,
+    }
 
 
-async def page(ctx: Context):
+async def partial(ctx: Context):
     nodes = ctx.reg.nodes[ctx.spec.view]
-    name = ctx.request.path_params.get("component")
-    if name:
-        c = nodes.get(name)
-        options = ctx.request.url.path.endswith("/options")
-        if not c or (options and not isinstance(c, ui.Autocomplete)):
-            raise HTTPException(404)
-        if not permitted(ctx, c, nodes):
-            raise HTTPException(403)
-        result = await component(ctx, c, nodes, True, options)
-        return result if isinstance(result, Response) else HTMLResponse(result)
-    return render(ctx, "page.html", **await node_context(ctx, ctx.spec.view))
+    name = ctx.request.path_params["component"]
+    c = nodes.get(name)
+    options = ctx.request.url.path.endswith("/options")
+    if not c or (options and not isinstance(c, ui.Autocomplete)):
+        raise HTTPException(404)
+    if not await visible(ctx, c, nodes):
+        raise HTTPException(403)
+    result = await component(ctx, c, nodes, True, options)
+    return result if isinstance(result, Response) else HTMLResponse(result)

@@ -31,12 +31,14 @@ async def test_matrix(client):
                             "checksheet.execution.create",
                             "checksheet.item.list",
                         }
-                        or c.reg.nodes[s.view]
+                        or (s.action in ("list", "view") and c.reg.nodes[s.view])
                     )
                 )
             )
             paths = [path]
             for name, node in c.reg.nodes[s.view].items():
+                if isinstance(node, ui.Button) and node.selection and s.action != "list":
+                    continue
                 paths.append(path + "/_c/" + name)
                 if isinstance(node, ui.Autocomplete):
                     paths.append(paths[-1] + "/options")
@@ -45,7 +47,11 @@ async def test_matrix(client):
                 expected = 303 if not principal else 403
                 if allowed:
                     expected = 200
-                    if url.endswith("/_c/results"):
+                    if (url.endswith("/_c/approve") and principal == "admin") or (
+                        url.endswith("/_c/add_schedules") and principal == "inspector"
+                    ):
+                        expected = 403
+                    elif url.endswith("/_c/results"):
                         expected = 422
                     elif "{id}" in s.path and (
                         s.name.split(".")[1] in ["schedule", "survey"] or principal == "inspector"
@@ -162,7 +168,7 @@ async def test_grid_toolbar(client, monkeypatch, tmp_path):
     assert 'id="c-clear--icon"' in html
     assert "grid-custom" not in (await client.get("/checksheet/template")).text
 
-    async def context(ctx):
+    async def context(ctx, queryset):
         return {"note": ctx.params["note"]}
 
     toolbar = client.reg.routes["checksheet.execution.list"].view.toolbar
@@ -233,8 +239,7 @@ async def test_grid_controls(client):
         "sort": "-planned_date,item.code",
         "group": "item.category,-check_date",
         "where": (
-            '{"AND":[{"check_date":null},'
-            '{"OR":[{"item.category":"A"},{"item.category":"B"}]}]}'
+            '{"AND":[{"check_date":null},{"OR":[{"item.category":"A"},{"item.category":"B"}]}]}'
         ),
         "q": "Motor",
     }

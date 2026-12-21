@@ -109,40 +109,23 @@ class Badge(Component):
 
 
 class Button(Component):
+    when: Predicate | None = None
+    fill: tuple[str, str] | None = None
     variant = "filled"
     client = None
     onclick: Any = None
+    selection = False
+    form: type[BulkForm] | None = None
     type = "button"
 
 
 class Save(Button):
-    pass
-
-
-class Action(Button):
-    handler: Any
-    when: Predicate | None = None
-    mode = "save"
-    save_first = False
-
-    def __init__(self, name: str, **kw: Any):
-        super().__init__(**kw)
-        self.name = name
-
-
-class BulkAction(Button):
-    def __init__(
-        self, name: str, *, label: str, perm: Any, handler: Any, form: type[BulkForm] | None = None
-    ):
-        super().__init__(label, perm=perm)
-        self.name = name
-        self.handler = handler
-        self.form = form
+    type = "submit"
+    destination: str = ""
 
 
 class Link(Button):
     initial: dict[str, str] = {}
-    when: Predicate | None = None
 
     def __init__(self, target: str, **kw: Any):
         super().__init__(**kw)
@@ -219,9 +202,10 @@ class Textarea(TextInput):
     kind = "textarea"
 
 
-def graph(view: type[ViewNode]) -> dict[str, Component]:
+def graph(*views: type[ViewNode]) -> dict[str, Component]:
     nodes = {
         k: v
+        for view in views
         for cls in reversed(view.__mro__)
         for k, v in vars(cls).items()
         if isinstance(v, Component)

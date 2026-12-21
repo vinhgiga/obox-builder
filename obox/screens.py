@@ -5,11 +5,12 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .core import Context
     from .db import Model
-    from .ui import BulkAction
+    from .ui import Button
     from .views import RouteSpec
 import calendar
 import json
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
@@ -104,7 +105,10 @@ def link(ctx: Context, m: type[Model], action: str, pk: int | None = None, **kw:
     return ctx.url(spec.name, **({"id": pk} if pk else {}), **kw)
 
 
-def render(ctx: Context, template: str, **data: Any):
+async def render(ctx: Context, template: str, **data: Any):
+    from .components import node_context
+
+    data.update(await node_context(ctx))
     spec = ctx.spec
     v = spec.view
     empty: list[RouteSpec] = []
@@ -137,11 +141,11 @@ def render(ctx: Context, template: str, **data: Any):
     )
 
 
-async def bulk(ctx: Context, action: BulkAction, filtered: Any):
+async def bulk(ctx: Context, action: Button):
     view = ctx.spec.view
     model = view.model
     form = action.form() if action.form else None
-    available = Query(model, where=view.where).compile(ctx)
+    available = ctx.base_queryset
     apply = ctx.text("_apply") == "1"
     across = not apply and ctx.text("_all") == "1"
     raw: list[Any]
@@ -154,7 +158,7 @@ async def bulk(ctx: Context, action: BulkAction, filtered: Any):
     if type(raw) is not list:
         raise HTTPException(422, gettext_noop("Invalid item"))
     ids = {int(str(x)) for x in raw}
-    stmt = (available if apply else filtered).where(
+    stmt = (available if apply else ctx.queryset).where(
         ~model.id.in_(ids) if across else model.id.in_(ids)
     )
     selected = {row.id: row for row in await ctx.db.scalars(stmt.order_by(model.id))}
@@ -169,7 +173,9 @@ async def bulk(ctx: Context, action: BulkAction, filtered: Any):
     if lock and await ctx.db.scalar(stmt.where(lock.sql(model, ctx))):
         raise HTTPException(409)
     values = await form.clean(ctx, rows) if form else {}
-    response = await call(action.handler, ctx, rows, **values)
+    ctx.values = SimpleNamespace(**values)
+    ctx.queryset = stmt
+    response = await call(action.onclick, ctx, stmt)
     if response is not None:
         return response
     ctx.emit("obox:saved", count=len(rows))
@@ -177,7 +183,7 @@ async def bulk(ctx: Context, action: BulkAction, filtered: Any):
 
 
 async def grid(ctx: Context):
-    from .components import node_context
+    from .components import partial
 
     v = ctx.spec.view
     m = v.model
@@ -226,17 +232,11 @@ async def grid(ctx: Context):
     search = Search(v.search, p["q"]) if v.search and p.get("q") else None
 
     def statement(**kw: Any):
-        return Query(m, where=v.where, search=search, **kw).compile(ctx).where(filters)
+        return Query(m, search=search, **kw).compile(ctx, base=ctx.base_queryset).where(filters)
 
-    bulk_actions = [a for a in v.bulk_actions if ctx.has_perm(a.perm)]
-    if ctx.request.method == "POST":
-        name = ctx.request.path_params["action"]
-        action = next((a for a in bulk_actions if a.name == name), None)
-        if not action:
-            raise HTTPException(403)
-        return await bulk(ctx, action, statement())
-
-    stmt = statement(order_by=order)
+    ctx.queryset = stmt = statement(order_by=order)
+    if "component" in ctx.request.path_params:
+        return await partial(ctx)
     total = (
         (await ctx.db.execute(statement(aggregates={"total_rows": Count(), **v.summary})))
         .mappings()
@@ -302,11 +302,9 @@ async def grid(ctx: Context):
             parts.pop(index)
         return change(sort=",".join(parts) or None, page=1)
 
-    return render(
+    return await render(
         ctx,
         "grid.html",
-        **(await node_context(ctx, v.toolbar) if v.toolbar else {}),
-        bulk_actions=bulk_actions,
         groups=[k.removeprefix("-") for k in grouping],
         kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
         config={
@@ -331,6 +329,8 @@ async def grid(ctx: Context):
 
 
 async def month(ctx: Context):
+    from .components import partial
+
     v = ctx.spec.view
     m = v.model
     try:
@@ -339,12 +339,10 @@ async def month(ctx: Context):
         raise HTTPException(422, gettext_noop("'month' must use YYYY-MM format.")) from exc
     weeks = calendar.Calendar().monthdatescalendar(first.year, first.month)
     day = getattr(m, v.date_field)
-    stmt = (
-        ctx.q(m)
-        .where(day.between(weeks[0][0], weeks[-1][-1]), where(m, v.where, ctx))
-        .options(*loaders(m, v.fields or ()))
-        .order_by(day)
-    )
+    ctx.queryset = ctx.queryset.where(day.between(weeks[0][0], weeks[-1][-1])).order_by(day)
+    if "component" in ctx.request.path_params:
+        return await partial(ctx)
+    stmt = ctx.queryset.options(*loaders(m, v.fields or ()))
     events: dict[date, list[tuple[str, str | None]]] = {}
     for obj in await ctx.db.scalars(stmt):
         events.setdefault(getattr(obj, v.date_field), []).append(
@@ -369,7 +367,7 @@ async def month(ctx: Context):
     def nav(n: int):
         return ctx.url(ctx.spec.name, month=(first + timedelta(days=n)).strftime("%Y-%m"))
 
-    return render(
+    return await render(
         ctx,
         "calendar.html",
         weeks=weeks,
@@ -382,19 +380,25 @@ async def month(ctx: Context):
 
 
 async def screen(ctx: Context):
-    from .components import page
+    from .components import partial
     from .records import record
 
     try:
+        view = ctx.spec.view
+        if hasattr(view, "model"):
+            ctx.queryset = Query(view.model, where=view.where).compile(ctx)
+        if hook := getattr(view, "get_queryset", None):
+            ctx.queryset = await call(hook, ctx, ctx.queryset)
+        ctx.base_queryset = ctx.queryset
         match ctx.spec.action:
-            case "list" if "component" in ctx.request.path_params:
-                return await page(ctx)
             case "list":
                 return await grid(ctx)
             case "calendar":
                 return await month(ctx)
             case "view":
-                return await page(ctx)
+                if "component" in ctx.request.path_params:
+                    return await partial(ctx)
+                return await render(ctx, "page.html")
             case _:
                 return await record(ctx)
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as e:

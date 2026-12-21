@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from .db import Model
     from .query import Aggregate
-    from .ui import BulkAction, Inline, Link
+    from .ui import Inline, Link
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -15,11 +15,13 @@ class ViewNode:
     """Components rendered as c.<name> in a shared Jinja layout."""
 
     template_name: str | None = None
+    context: Any
 
 
 class View(ViewNode):
     route_options: dict[str, Any]
     model: type[Model]
+    get_queryset: Any
     action: str
     label: str | None = None
     labels: dict[str, str] = {}
@@ -31,7 +33,6 @@ class View(ViewNode):
     search: Sequence[str] = ()
     readonly_fields: Sequence[str] = ()
     inlines: Sequence[Inline] = ()
-    bulk_actions: Sequence[BulkAction] = ()
     row_actions: Sequence[Link] = ()
     summary: dict[str, Aggregate] = {}
     where: Any = None
