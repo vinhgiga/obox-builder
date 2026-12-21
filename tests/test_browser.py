@@ -34,7 +34,7 @@ async def test_browser(client):
             errors = []
             page.on("pageerror", lambda e: errors.append(e.stack))
             url = f"http://{host}:{port}"
-            await page.goto(url + "/auth/login")
+            await page.goto(url + "/app/execution/calendar")
             await page.fill("[name=username]", "admin")
             await page.fill("[name=password]", PASSWORD)
             await page.click("button")

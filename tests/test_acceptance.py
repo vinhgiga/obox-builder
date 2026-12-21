@@ -40,6 +40,7 @@ async def test_live_pagination_and_navigation(client, monkeypatch):
     assert r.headers["location"] == "/app/execution/calendar"
     calendar = await c.get(r.headers["location"])
     assert "initial.planned_date=" + str(c.today) in calendar.text
+    assert calendar.text.count('class="badge bg-blue-lt event"') == 2
     assert calendar.text.index("Thực hiện") < calendar.text.index("Thống kê")
     base = "/checksheet/query/_c/results"
     monkeypatch.setattr(QueryPage.results, "keys", QueryPage.results.keys[:-1])
