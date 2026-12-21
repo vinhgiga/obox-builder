@@ -182,9 +182,14 @@ class Registry:
                         self.apps[app] = obj
                     if not issubclass(obj, View) or "route_options" not in vars(obj):
                         continue
-                    nodes = self.nodes[obj] = ui.graph(obj)
+                    node = obj if issubclass(obj, Page) else obj.toolbar or obj
+                    if node is not obj and node.template_name:
+                        self.env.get_template(node.template_name)
+                    nodes = self.nodes[obj] = ui.graph(node)
                     for c in nodes.values():
                         self.permissions.update(codes(c.permission()))
+                        if c.template_name:
+                            self.env.get_template(c.template_name)
                         if c.query:
                             c.query.compile()
                         if c.data:
@@ -233,7 +238,8 @@ class Registry:
                                     *(
                                         c.permission()
                                         for c in nodes.values()
-                                        if c.data is not None or hasattr(c, "perm")
+                                        if c.parent is None
+                                        and (c.data is not None or hasattr(c, "perm"))
                                     )
                                 )
                                 or spec.perm

@@ -123,6 +123,15 @@ async def test_browser(client):
             await canvas.click(position=pos)
             await page.wait_for_url("**/app/execution?where=*")
             assert "Motor" in await page.locator("tbody").inner_text()
+            await page.goto(url + "/app/execution?sort=item.code&page=1")
+            toolbar = page.locator(".grid-custom")
+            await toolbar.locator("input[type=search]").fill("B")
+            await toolbar.locator("button").click()
+            await page.wait_for_url(url + "/app/execution?sort=item.code&f.item.category=B")
+            assert await toolbar.locator("a").inner_text() == "0 phiếu"
+            await toolbar.locator("a").click()
+            await page.wait_for_url(url + "/app/execution?sort=item.code")
+            assert "Motor" in await page.locator("tbody").inner_text()
             await page.goto(url + "/app/execution")
             filters = page.locator("[data-menu=filter]")
             await filters.locator("summary").click()
@@ -172,6 +181,7 @@ async def test_browser(client):
             await page.click(".grid-toggle")
             assert await page.locator("#grid-views").is_visible()
             await page.click("[data-menu=fields] summary")
+            await page.wait_for_selector("[data-menu=fields] input[type=search]:focus")
             await page.locator("[data-menu=fields] .grid-grip").first.press("ArrowDown")
             assert (
                 await page.locator("thead [data-field]").first.get_attribute("data-field") == "code"

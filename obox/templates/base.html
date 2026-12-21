@@ -21,7 +21,9 @@
 <div class="grid-tools">
   {% if sidebar %}<button type="button" class="grid-toggle" aria-label="{{ _('List views') }}" aria-controls="grid-views" aria-expanded="true">{{ icon("ti-menu-2") }}</button>{% endif %}
   <h2>{{ icon(glyphs.get(spec.action,"ti-layout-list")) }}{{ _(view.label or spec.name) }}</h2>
-  <span class="flex-grow-1"></span>
+  {% if spec.action == "list" and view.toolbar %}
+  <div class="grid-custom">{% include view.toolbar.template_name or "components.html" %}</div>
+  {% else %}<span class="flex-grow-1"></span>{% endif %}
   {% block toolbar %}{% endblock %}
 </div>
 <div class="grid-workspace">

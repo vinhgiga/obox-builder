@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .core import Context
     from .ui import Component
+    from .views import ViewNode
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 from fastapi import HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from markupsafe import Markup
 
 from . import ui
@@ -25,23 +26,27 @@ def dependencies(c: Component):
 
 
 def permitted(ctx: Context, c: Component, nodes: dict[str, Component]) -> bool:
+    if c.parent and not permitted(ctx, c.parent, nodes):
+        return False
     return ctx.has_perm(c.permission()) and all(
         permitted(ctx, nodes[k], nodes) for k in dependencies(c)
     )
 
 
 def read(ctx: Context, c: Component):
-    p = ctx.params
-    if isinstance(c, ui.MultiSelect):
-        return p.getlist(c.name)
+    post = ctx.request.method == "POST"
+    get = ctx.text if post else ctx.params.get
+    name = getattr(c, "field_name", None) or c.name
+    if isinstance(c, (ui.MultiSelect, ui.FileInput)):
+        return (ctx.form if post else ctx.params).getlist(name)
     if isinstance(c, ui.DatePickerInput) and c.mode == "range":
-        start, end = [p.get(c.name + "-" + key) for key in ("start", "end")]
+        start, end = [get(name + "-" + key) for key in ("start", "end")]
         if not start or not end:
             return None
         if date.fromisoformat(start) > date.fromisoformat(end):
             raise ValueError("range")
         return SimpleNamespace(start=start, end=end)
-    raw = p.get(c.name)
+    raw = get(name)
     if isinstance(c, ui.NumberInput) and raw:
         return float(raw)
     if isinstance(c, ui.Switch):
@@ -84,7 +89,7 @@ async def data(
             .distinct()
         )
         if isinstance(c, ui.Autocomplete):
-            term = ctx.params.get("q", ctx.params.get(c.name, ""))
+            term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, ""))
             if not options or len(term) < c.min_chars:
                 return {"options": []}
             stmt = stmt.where(field(m, cols[-1]).icontains(term, autoescape=True)).limit(c.limit)
@@ -151,7 +156,7 @@ async def data(
             )
             points.append([str(x), y, url])
         return {"points": points}
-    if isinstance(c, ui.Number):
+    if isinstance(c, (ui.Number, ui.Badge)):
         query = (
             c.query
             if c.query and c.query.aggs
@@ -242,15 +247,26 @@ async def data(
 async def component(
     ctx: Context, c: Component, nodes: dict[str, Component], partial: bool, options: bool = False
 ):
+    post = ctx.request.method == "POST"
+    if post and (not isinstance(c, ui.Button) or not c.onclick):
+        raise HTTPException(405)
     keys = dependencies(c)
     buttons = [k for k in keys if isinstance(nodes[k], ui.Button)]
     inputs = [k for k in keys if k not in buttons]
     values = SimpleNamespace(**{k: read(ctx, nodes[k]) for k in inputs})
-    missing = [k for k in inputs if nodes[k].required and not getattr(values, k)]
-    waiting = bool(missing or (buttons and not partial))
-    if missing and buttons and partial:
+    missing = [
+        k
+        for k in inputs
+        if nodes[k].required
+        and (getattr(values, k) in (None, "", []) or getattr(values, k) is False)
+    ]
+    waiting = bool(missing or (buttons and not partial)) and not isinstance(c, ui.Button)
+    if missing and (buttons or post) and partial:
         html = ctx.render("errors.html", missing=missing)
         return HTMLResponse(html, 422, headers={"HX-Reswap": "none"})
+    if post and isinstance(c, ui.Button):
+        response = await call(c.onclick, ctx, values)
+        return response if isinstance(response, Response) else HTMLResponse("", 204)
     triggers = ["obox:refresh"]
     if c.lazy and not partial and not buttons:
         triggers.append("load")
@@ -259,20 +275,46 @@ async def component(
     triggers.extend("click from:#c-" + k for k in buttons)
     if not buttons:
         triggers.extend("obox:change-" + k + " from:body" for k in inputs)
-    params = {} if waiting or (c.lazy and not partial) else await data(ctx, c, values, options)
+    lazy = c.lazy and not partial
+    params = {} if waiting or lazy else await data(ctx, c, values, options)
+    slots: dict[str, str] = {}
+    if not (waiting or lazy or options):
+        for key in c.slots:
+            slots[key] = await part(ctx, nodes[f"{c.name}--{key}"], nodes)
     return Markup(  # noqa: S704 - autoescaped Jinja component
         ctx.render(
             "component.html",
             c=c,
-            kind=type(c).__name__,
+            kind=next(cls.__name__ for cls in type(c).__mro__ if cls.__module__ == ui.__name__),
+            slots=SimpleNamespace(**slots) if slots else None,
+            values=values,
+            nested=c.parent is not None,
             waiting=waiting,
-            lazy=c.lazy and not partial,
+            lazy=lazy,
             triggers=", ".join(triggers),
             include=",".join("#c-" + k for k in inputs),
             options_only=options,
             **params,
         )
     )
+
+
+async def part(ctx: Context, c: Component, nodes: dict[str, Component]) -> str:
+    if not permitted(ctx, c, nodes):
+        if c.denied == "placeholder":
+            return ctx.locale.gettext(gettext_noop("You do not have permission"))
+        return ""
+    result = await component(ctx, c, nodes, False)
+    if isinstance(result, Response):
+        raise TypeError("Unexpected response during initial render")
+    return result
+
+
+async def node_context(ctx: Context, node: type[ViewNode]) -> dict[str, Any]:
+    nodes = ctx.reg.nodes[ctx.spec.view]
+    parts = {k: await part(ctx, c, nodes) for k, c in nodes.items() if c.parent is None}
+    extra: dict[str, Any] = await call(getattr(node, "context", None), ctx) or {}
+    return {"c": SimpleNamespace(**parts), "parts": parts.values(), **extra}
 
 
 async def page(ctx: Context):
@@ -286,17 +328,5 @@ async def page(ctx: Context):
         if not permitted(ctx, c, nodes):
             raise HTTPException(403)
         result = await component(ctx, c, nodes, True, options)
-        return result if isinstance(result, HTMLResponse) else HTMLResponse(result)
-    parts = {}
-    for k, c in nodes.items():
-        parts[k] = (
-            await component(ctx, c, nodes, False)
-            if permitted(ctx, c, nodes)
-            else (
-                ctx.locale.gettext(gettext_noop("You do not have permission"))
-                if c.denied == "placeholder"
-                else ""
-            )
-        )
-    extra: dict[str, Any] = await call(getattr(ctx.spec.view, "context", None), ctx) or {}
-    return render(ctx, "page.html", c=parts, **extra)
+        return result if isinstance(result, Response) else HTMLResponse(result)
+    return render(ctx, "page.html", **await node_context(ctx, ctx.spec.view))

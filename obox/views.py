@@ -11,13 +11,19 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 
-class View:
+class ViewNode:
+    """Components rendered as c.<name> in a shared Jinja layout."""
+
+    template_name: str | None = None
+
+
+class View(ViewNode):
     route_options: dict[str, Any]
     model: type[Model]
     action: str
     label: str | None = None
     labels: dict[str, str] = {}
-    template_name: str | None = None
+    toolbar: type[ViewNode] | None = None
     fields: Sequence[str] | None = None
     filters: Sequence[str] = ()
     ordering: Sequence[str] = ()

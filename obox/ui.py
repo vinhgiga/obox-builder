@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, Any
@@ -8,13 +9,18 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .db import Model
     from .forms import BulkForm
-    from .views import View
+    from .views import ViewNode
 
 from .db import label
 from .query import Aggregate, Predicate, Query
 
 
 class Component:
+    parent: Component | None = None
+    template_name: str | None = None
+    size = "md"
+    radius = "sm"
+    color = "primary"
     keys: Sequence[Component | str] = ()
     perm: Any
     required = False
@@ -33,6 +39,7 @@ class Component:
             self.query = source
             options["data"] = source.model
         vars(self).update(options)
+        self.slots = {k: v for k, v in options.items() if isinstance(v, Component)}
 
     def __set_name__(self, owner: type, name: str):
         self.name = name
@@ -47,7 +54,8 @@ class Component:
 
 class TextInput(Component):
     kind = "text"
-    template_name: str | None = None
+    field_name: str | None = None
+    placeholder = ""
 
     def value_from_data(self, data: Mapping[str, Any], name: str) -> Any:
         return data.get(name)
@@ -91,8 +99,20 @@ class Autocomplete(Select):
     limit = 20
 
 
+class Icon(Component):
+    pass
+
+
+class Badge(Component):
+    variant = "light"
+    drilldown = False
+
+
 class Button(Component):
+    variant = "filled"
     client = None
+    onclick: Any = None
+    type = "button"
 
 
 class Save(Button):
@@ -199,13 +219,24 @@ class Textarea(TextInput):
     kind = "textarea"
 
 
-def graph(view: type[View]) -> dict[str, Component]:
+def graph(view: type[ViewNode]) -> dict[str, Component]:
     nodes = {
         k: v
         for cls in reversed(view.__mro__)
         for k, v in vars(cls).items()
         if isinstance(v, Component)
     }
+
+    def bind(parent: Component) -> None:
+        for key, value in parent.slots.items():
+            child = copy(value)
+            child.parent = parent
+            child.name = f"{parent.name}--{key}"
+            nodes[child.name] = child
+            bind(child)
+
+    for parent in list(nodes.values()):
+        bind(parent)
     deps: dict[str, list[str]] = {}
     for name, c in nodes.items():
         deps[name] = [key if isinstance(key, str) else key.name for key in c.keys]
@@ -217,6 +248,8 @@ def graph(view: type[View]) -> dict[str, Component]:
         for key in c.keys:
             if not isinstance(key, str) and nodes[key.name] is not key:
                 raise ValueError(f"{name}: foreign key")
+        if c.parent:
+            deps[name].append(c.parent.name)
     try:
         return {name: nodes[name] for name in TopologicalSorter(deps).static_order()}
     except CycleError as e:

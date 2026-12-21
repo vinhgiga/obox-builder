@@ -13,6 +13,7 @@ from .views import (
     Page,
     Tab,
     UpdateView,
+    ViewNode,
     route,
 )
 
@@ -34,6 +35,7 @@ __all__ = [
     "Settings",
     "Tab",
     "UpdateView",
+    "ViewNode",
     "create_app",
     "on",
     "policy",

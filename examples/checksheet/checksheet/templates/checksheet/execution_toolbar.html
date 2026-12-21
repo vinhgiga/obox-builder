@@ -1,0 +1,12 @@
+<form method="get" class="grid-quick-filter d-flex align-items-center gap-1">
+  {% for key, val in ctx.params.items() if key not in ["page", "f.item.category"] %}
+    <input type="hidden" name="{{ key }}" value="{{ val }}">
+  {% endfor %}
+  {{ c.category_input }}
+  {{ c.submit }}
+</form>
+{% if ctx.params.get("f.item.category") %}
+  <a class="d-flex align-items-center gap-1" href="{{ change(**{'f.item.category': none, 'page': none}) }}" aria-label="Bỏ lọc nhóm thiết bị">
+    {{ localize(total.total_rows) }} phiếu {{ c.clear }}
+  </a>
+{% endif %}

@@ -149,6 +149,33 @@ async def test_roles(client):
     assert (await c.post("/checksheet/survey/new", data={"feedback": "hi"})).status_code == 429
 
 
+async def test_grid_toolbar(client, monkeypatch, tmp_path):
+    await create(client)
+    url = "/app/execution"
+    params = {"f.item.category": "A", "sort": "planned_date", "page": "1"}
+    html = (await client.get(url, params=params)).text
+    assert html.index("<h2>") < html.index('class="grid-custom"') < html.index('data-menu="fields"')
+    assert 'name="sort" value="planned_date"' in html
+    assert 'name="page"' not in html
+    assert 'href="/app/execution?sort=planned_date"' in html
+    assert "1 phiếu" in html
+    assert 'id="c-clear--icon"' in html
+    assert "grid-custom" not in (await client.get("/checksheet/template")).text
+
+    async def context(ctx):
+        return {"note": ctx.params["note"]}
+
+    toolbar = client.reg.routes["checksheet.execution.list"].view.toolbar
+    monkeypatch.setattr(toolbar, "context", context, raising=False)
+    monkeypatch.setattr(toolbar, "template_name", "custom.html")
+    (tmp_path / "custom.html").write_text("<button>{{ note }}</button>")
+    loader = client.reg.env.loader
+    monkeypatch.setattr(loader, "searchpath", [str(tmp_path), *loader.searchpath])
+    result = await client.get(url, params={"note": "<x>"}, headers={"HX-Request": "true"})
+    assert "<button>&lt;x&gt;</button>" in result.text
+    assert 'data-menu="sort"' in result.text
+
+
 async def test_grid_controls(client):
     await create(client)
     url = "/app/execution"

@@ -7,10 +7,12 @@ from obox import (
     GridView,
     Page,
     UpdateView,
+    ViewNode,
     agg,
     chart,
     route,
 )
+from obox import ui as c
 from obox.query import Count, Month
 from obox.ui import (
     Action,
@@ -112,9 +114,7 @@ class Sheet:
             title="Danh sách hạng mục kiểm tra",
             fields=["status", "attachments"],
             readonly_fields=["template_item.name"],
-            widgets={
-                "status": SegmentedControl(option_colors={"OK": "success", "NG": "danger"})
-            },
+            widgets={"status": SegmentedControl(option_colors={"OK": "success", "NG": "danger"})},
         )
     ]
 
@@ -142,8 +142,24 @@ class ExecutionUpdate(Sheet, UpdateView):
     ]
 
 
+class ExecutionToolbar(ViewNode):
+    template_name = "checksheet/execution_toolbar.html"
+    category_input = c.TextInput(
+        "Nhóm thiết bị",
+        field_name="f.item.category",
+        kind="search",
+        placeholder="Nhóm thiết bị",
+        size="sm",
+    )
+    submit = c.Button(
+        "Lọc nhanh", icon=c.Icon("search"), variant="outline", size="sm", type="submit"
+    )
+    clear = c.Badge(icon=c.Icon("x"), variant="light", size="md", radius="xl")
+
+
 @route(path="/app/execution")
 class ExecutionGrid(GridView):
+    toolbar = ExecutionToolbar
     label = "Danh sách"
     labels = {
         "planned_date": "Ngày kế hoạch",

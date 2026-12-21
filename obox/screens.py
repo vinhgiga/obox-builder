@@ -177,6 +177,8 @@ async def bulk(ctx: Context, action: BulkAction, filtered: Any):
 
 
 async def grid(ctx: Context):
+    from .components import node_context
+
     v = ctx.spec.view
     m = v.model
     p = ctx.params
@@ -284,6 +286,7 @@ async def grid(ctx: Context):
     return render(
         ctx,
         "grid.html",
+        **(await node_context(ctx, v.toolbar) if v.toolbar else {}),
         bulk_actions=bulk_actions,
         groups=[k.removeprefix("-") for k in grouping],
         kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
@@ -362,6 +365,8 @@ async def screen(ctx: Context):
 
     try:
         match ctx.spec.action:
+            case "list" if "component" in ctx.request.path_params:
+                return await page(ctx)
             case "list":
                 return await grid(ctx)
             case "calendar":
