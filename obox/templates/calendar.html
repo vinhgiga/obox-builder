@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% from "icons.html" import icon with context %}
 {% from "badge.html" import badge %}
+{% from "day_events.html" import day_events with context %}
 {% block toolbar %}
 <strong><a href="{{ prev }}" aria-label="{{ _('Previous month') }}">{{ icon("ti-chevron-left") }}</a> {{ localize(first,'month') }} <a href="{{ next }}" aria-label="{{ _('Next month') }}">{{ icon("ti-chevron-right") }}</a></strong>
 {% endblock %}
@@ -8,5 +9,5 @@
 {% for week in weeks %}{% for d in week %}<div class="{{ 'muted' if d.month!=first.month }}">
 <details><summary class="{{ 'text-primary' if d==ctx.today() }}">{{ localize(d.day) }}</summary>
 {% for title,url in add(d) %}<a href="{{ url }}" hx-get="{{ url }}" hx-target="#modal">{{ icon("ti-plus") }} {{ _(title) }}</a>{% endfor %}</details>
-{% for title,url in events.get(d,[]) %}{{ badge(title, url=url, classes="event") }}{% endfor %}
+{% call(title, url) day_events(d, events.get(d, [])) %}{{ badge(title, url=url, classes="event") }}{% endcall %}
 </div>{% endfor %}{% endfor %}</div>{% endblock %}

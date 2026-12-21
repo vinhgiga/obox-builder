@@ -1,0 +1,17 @@
+{% macro day_events(day, items, limit=3) %}
+  {% for title, url in items[:limit] %}{{ caller(title, url) }}{% endfor %}
+  {% if items|length > limit %}
+    {% set target = "events-" ~ day %}
+    <button type="button" class="badge bg-secondary-lt event-more" popovertarget="{{ target }}">
+      +{{ items|length - limit }} more
+    </button>
+    <section popover id="{{ target }}" class="day-events" aria-label="{{ localize(day) }}">
+      <header class="d-flex align-items-center justify-content-between">
+        <strong>{{ localize(day) }}</strong>
+        <button type="button" class="btn-close" popovertarget="{{ target }}"
+                popovertargetaction="hide" aria-label="{{ _('Close') }}"></button>
+      </header>
+      {% for title, url in items[limit:] %}{{ caller(title, url) }}{% endfor %}
+    </section>
+  {% endif %}
+{% endmacro %}

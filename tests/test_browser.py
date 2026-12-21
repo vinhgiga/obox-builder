@@ -39,6 +39,7 @@ async def test_browser(client):
             await page.fill("[name=password]", PASSWORD)
             await page.click("button")
             await page.wait_for_selector(".month")
+            assert not await page.locator(".event-more").count()
             calendar = page.url
             await page.goto(url + "/checksheet/template/1/edit")
             await page.fill("[name=items-1-order]", "1")
@@ -218,6 +219,16 @@ async def test_browser(client):
                 await page.locator("thead [data-field]").first.get_attribute("data-field") == "code"
             )
             assert not await page.locator('th[data-field="code"]').is_visible()
+            for _ in range(4):
+                await create(client)
+            await page.goto(calendar)
+            assert await page.locator(".event:visible").count() == 3
+            await page.get_by_text("+2 more", exact=True).click()
+            extra = page.locator(".day-events:visible .event")
+            assert await extra.count() == 2
+            await extra.first.click()
+            await page.wait_for_selector("#modal[open]")
+            assert not await extra.count()
             assert not errors
             await browser.close()
     finally:
