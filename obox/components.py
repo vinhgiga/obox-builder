@@ -298,4 +298,5 @@ async def page(ctx: Context):
                 else ""
             )
         )
-    return render(ctx, "page.html", c=parts)
+    extra = await call(getattr(ctx.spec.view, "context", None), ctx) or {}
+    return render(ctx, "page.html", c=parts, **extra)
