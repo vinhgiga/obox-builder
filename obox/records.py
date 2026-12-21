@@ -89,7 +89,10 @@ async def inputs(
             kind = "textarea"
         initial = value(obj, key)
         if inspect(obj).transient:
-            initial = ctx.params.get("initial." + key, initial)
+            default = getattr(c.default, "arg", None) if c.default else initial
+            initial = ctx.params.get(
+                "initial." + key, default if not callable(default) else initial
+            )
         if save and not locked:
             raw = ctx.text(name)
             if not raw and c.default and inspect(obj).transient and typ is not bool:
@@ -326,6 +329,7 @@ async def record(ctx: Context):
             ctx.locale.gettext(gettext_noop("Saved"))
         )
     visible = [a for a in actions if not getattr(a, "when", None) or await a.when.check(ctx, m, pk)]
+    extra: dict[str, Any] = await call(getattr(v, "context", None), ctx, obj) or {}
     return render(
         ctx,
         "record.html",
@@ -338,4 +342,5 @@ async def record(ctx: Context):
         destinations=destinations,
         mode=mode,
         buttons=ui,
+        **extra,
     )

@@ -1562,6 +1562,36 @@ msgstr "Chọn tất cả {count} bản ghi"
 msgid "Password must be at least {min_length} characters."
 msgstr "Mật khẩu phải có ít nhất {min_length} ký tự."
 
+msgid "All permissions"
+msgstr "Tất cả quyền"
+
+msgid "Display name"
+msgstr "Tên hiển thị"
+
+msgid "Invalid permission selection."
+msgstr "Quyền được chọn không hợp lệ."
+
+msgid "Invalid role selection."
+msgstr "Vai trò được chọn không hợp lệ."
+
+msgid "Leave blank to keep the current password."
+msgstr "Để trống nếu muốn giữ mật khẩu hiện tại."
+
+msgid "No permissions available."
+msgstr "Chưa có quyền nào."
+
+msgid "No roles available."
+msgstr "Chưa có vai trò nào."
+
+msgid "Password is required."
+msgstr "Cần nhập mật khẩu."
+
+msgid "Role"
+msgstr "Vai trò"
+
+msgid "User"
+msgstr "Người dùng"
+
 msgid "Attach file"
 msgstr "Đính kèm tệp"
 

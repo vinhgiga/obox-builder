@@ -5,16 +5,28 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 if TYPE_CHECKING:
     from .core import Context, Registry
     from .db import Model
+    from .views import View
 import asyncio
 from datetime import datetime
 from importlib import import_module
 
+from fastapi import HTTPException
 from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
-from sqlalchemy import select
+from sqlalchemy import delete, inspect, select
 
 from .db import Mapped, Model, col, fk, utcnow
-from .views import CrudView, route
+from .ui import Link
+from .views import (
+    AppConfig,
+    CreateView,
+    DeleteView,
+    DetailView,
+    GridView,
+    Tab,
+    UpdateView,
+    route,
+)
 
 passwords = PasswordHash.recommended()
 UNUSABLE = "!"
@@ -126,12 +138,12 @@ class PasswordBackend(AuthBackend):
 class User(Model):
     __tablename__ = "obox_user"
     __public_fields__ = {"id", "username", "display_name"}
-    username: Mapped[str] = col(unique=True)
-    email: Mapped[str | None]
-    display_name: Mapped[str]
+    username: Mapped[str] = col(label="Username", unique=True)
+    email: Mapped[str | None] = col(label="Email")
+    display_name: Mapped[str] = col(label="Display name")
     password_hash: Mapped[str] = col(hidden=True)
-    is_active: Mapped[bool] = col(default=True)
-    is_superuser: Mapped[bool] = col(default=False)
+    is_active: Mapped[bool] = col(label="Active", default=True)
+    is_superuser: Mapped[bool] = col(label="Superuser", default=False)
     session_version: Mapped[int] = col(default=1, hidden=True)
     created_at: Mapped[datetime] = col(default=utcnow, readonly=True)
     last_login_at: Mapped[datetime | None] = col(readonly=True)
@@ -153,7 +165,7 @@ def fk_user(**kw: Any):
 
 class Role(Model):
     __tablename__ = "obox_role"
-    name: Mapped[str] = col(unique=True)
+    name: Mapped[str] = col(label="Role name", unique=True)
 
 
 class Permission(Model):
@@ -177,25 +189,254 @@ class RolePermission(Model):
 
 
 @route
-class Users(CrudView):
+class Users(GridView):
+    label = "Users"
     model = User
-    actions = ("list", "read", "update")
-    fields = ["username", "display_name", "email", "is_active"]
+    fields = ["username", "display_name", "email", "is_active", "is_superuser"]
+    search = ["username", "display_name", "email"]
+    labels = {
+        "username": "Username",
+        "display_name": "Display name",
+        "email": "Email",
+        "is_active": "Active",
+        "is_superuser": "Superuser",
+    }
 
 
 @route
-class Roles(CrudView):
+class UserRead(DetailView):
+    label = "User"
+    model = User
+    fields = ["username", "display_name", "email", "is_active", "is_superuser"]
+
+
+@route
+class UserCreate(CreateView):
+    label = "User"
+    model = User
+    fields = ["username", "display_name", "email", "is_active"]
+    template_name = "user_admin.html"
+
+    @staticmethod
+    async def context(ctx: Context, obj: User) -> dict[str, Any]:
+        return await user_context(ctx, obj)
+
+    @staticmethod
+    async def clean(ctx: Context, obj: User):
+        await save_user(ctx, obj, creating=True)
+
+    @staticmethod
+    async def after_create(ctx: Context, obj: User):
+        await save_user_roles(ctx, obj)
+
+
+@route
+class UserUpdate(UpdateView):
+    label = "User"
+    model = User
+    fields = ["username", "display_name", "email", "is_active"]
+    readonly_fields = ["is_superuser"]
+    template_name = "user_admin.html"
+    labels = {"is_superuser": "Superuser"}
+
+    @staticmethod
+    async def context(ctx: Context, obj: User) -> dict[str, Any]:
+        return await user_context(ctx, obj)
+
+    @staticmethod
+    async def clean(ctx: Context, obj: User):
+        await save_user(ctx, obj, creating=False)
+
+    @staticmethod
+    async def after_update(ctx: Context, obj: User):
+        await save_user_roles(ctx, obj)
+
+
+@route
+class Roles(GridView):
+    label = "Roles"
+    model = Role
+    fields = ["name"]
+    search = ["name"]
+    labels = {"name": "Role name"}
+    row_actions = [Link("auth.role.delete", label="Delete", perm="auth.role.delete")]
+
+
+@route
+class RoleRead(DetailView):
+    label = "Role"
+    model = Role
+    fields = ["name"]
+
+
+@route
+class RoleCreate(CreateView):
+    label = "Role"
+    model = Role
+    fields = ["name"]
+    template_name = "role_admin.html"
+
+    @staticmethod
+    async def context(ctx: Context, obj: Role) -> dict[str, Any]:
+        return await role_context(ctx, obj)
+
+    @staticmethod
+    async def clean(ctx: Context, obj: Role):
+        await queue_role_permissions(ctx, obj)
+
+    @staticmethod
+    async def after_create(ctx: Context, obj: Role):
+        await save_role_permissions(ctx, obj)
+
+
+@route
+class RoleUpdate(UpdateView):
+    label = "Role"
+    model = Role
+    fields = ["name"]
+    template_name = "role_admin.html"
+
+    @staticmethod
+    async def context(ctx: Context, obj: Role) -> dict[str, Any]:
+        return await role_context(ctx, obj)
+
+    @staticmethod
+    async def clean(ctx: Context, obj: Role):
+        await queue_role_permissions(ctx, obj)
+
+    @staticmethod
+    async def after_update(ctx: Context, obj: Role):
+        await save_role_permissions(ctx, obj)
+
+
+@route
+class RoleDelete(DeleteView):
+    label = "Role"
     model = Role
 
 
-@route
-class Grants(CrudView):
-    model = RolePermission
+async def user_context(ctx: Context, obj: User) -> dict[str, Any]:
+    roles = list(await ctx.db.scalars(select(Role).order_by(Role.name)))
+    assigned: set[int] = set()
+    if obj.id:
+        assigned = set[int](
+            await ctx.db.scalars(select(UserRole.role_id).where(UserRole.user_id == obj.id))
+        )
+    return {
+        "roles": roles,
+        "assigned_roles": assigned,
+        "can_change_password": ctx.reg.auth_backend.can_change_password,
+    }
 
 
-@route
-class Members(CrudView):
-    model = UserRole
+async def save_user(ctx: Context, obj: User, *, creating: bool):
+    password = ctx.text("password")
+    confirmation = ctx.text("confirm_password")
+    backend = ctx.reg.auth_backend
+    if backend.can_change_password and (creating or password):
+        if not password:
+            raise HTTPException(422, "Password is required.")
+        if password != confirmation:
+            raise HTTPException(422, "Passwords do not match")
+        errors = await ctx.check_password(password, obj)
+        if errors:
+            raise HTTPException(422, " ".join(errors))
+        await backend.set_password(ctx, obj, password)
+        if not creating:
+            obj.session_version += 1
+    elif creating:
+        obj.password_hash = UNUSABLE
+    elif confirmation:
+        raise HTTPException(422, "Passwords do not match")
+
+    history = inspect(obj).attrs.is_active.history
+    if not creating and not obj.is_active and history.deleted and history.deleted[0]:
+        obj.session_version += 1
+
+    raw_roles = ctx.form.getlist("roles")
+    role_ids: set[int] = set()
+    for value in raw_roles:
+        if not isinstance(value, str) or not value.isdecimal():
+            raise HTTPException(422, "Invalid role selection.")
+        role_ids.add(int(value))
+    valid_ids: set[int] = set()
+    if role_ids:
+        valid_ids = set[int](await ctx.db.scalars(select(Role.id).where(Role.id.in_(role_ids))))
+    if valid_ids != role_ids:
+        raise HTTPException(422, "Invalid role selection.")
+    ctx.memo["auth.user_roles." + str(id(obj))] = role_ids
+
+
+async def save_user_roles(ctx: Context, obj: User):
+    role_ids = ctx.memo.pop("auth.user_roles." + str(id(obj)), set())
+    await ctx.db.execute(delete(UserRole).where(UserRole.user_id == obj.id))
+    ctx.db.add_all(UserRole(user_id=obj.id, role_id=role_id) for role_id in role_ids)
+
+
+async def role_context(ctx: Context, obj: Role) -> dict[str, Any]:
+    assigned: set[str] = set()
+    if obj.id:
+        assigned = set[str](
+            await ctx.db.scalars(
+                select(Permission.code)
+                .join(RolePermission, RolePermission.permission_id == Permission.id)
+                .where(RolePermission.role_id == obj.id)
+            )
+        )
+    tree: dict[str, dict[str, list[dict[str, str]]]] = {}
+    for code in sorted(ctx.reg.permissions):
+        app, resource, action = code.split(".")
+        tree.setdefault(app, {}).setdefault(resource, []).append(
+            {"code": code, "action": action}
+        )
+    return {
+        "assigned_permissions": assigned,
+        "permission_groups": [
+            {
+                "name": app,
+                "resources": [
+                    {"name": resource, "permissions": permissions}
+                    for resource, permissions in resources.items()
+                ],
+            }
+            for app, resources in tree.items()
+        ],
+    }
+
+
+async def queue_role_permissions(ctx: Context, obj: Role):
+    raw_codes = ctx.form.getlist("permissions")
+    allowed = ctx.reg.permissions | {"*"}
+    selected: set[str] = set()
+    for code in raw_codes:
+        if not isinstance(code, str) or code not in allowed:
+            raise HTTPException(422, "Invalid permission selection.")
+        selected.add(code)
+    valid = set[str](
+        await ctx.db.scalars(select(Permission.code).where(Permission.code.in_(selected)))
+    )
+    if valid != selected:
+        raise HTTPException(422, "Invalid permission selection.")
+    ctx.memo["auth.role_permissions." + str(id(obj))] = selected
+
+
+async def save_role_permissions(ctx: Context, obj: Role):
+    selected = ctx.memo.pop("auth.role_permissions." + str(id(obj)), set())
+    permission_ids: set[int] = set[int](
+        await ctx.db.scalars(select(Permission.id).where(Permission.code.in_(selected)))
+    )
+    await ctx.db.execute(delete(RolePermission).where(RolePermission.role_id == obj.id))
+    ctx.db.add_all(
+        RolePermission(role_id=obj.id, permission_id=permission_id)
+        for permission_id in permission_ids
+    )
+
+
+class AuthConfig(AppConfig):
+    tabs = [
+        Tab("Users", [cast("type[View]", Users)]),
+        Tab("Roles", [cast("type[View]", Roles)]),
+    ]
 
 
 async def sync(reg: Registry):

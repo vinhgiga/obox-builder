@@ -39,6 +39,7 @@
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}
 {% for key in view.readonly_fields %}<p>{{ _(view.labels.get(key,key)) }} · {{ localize(value(obj,key)) }}</p>{% endfor %}
 {% for f in form %}{% set tag = "div" if f.kind=="files" else "label" %}<{{ tag }} class="mb-3">{{ _(f.key) }}{% if f.required and not f.readonly %} <span class="text-danger" aria-hidden="true">*</span>{% endif %} {{ control(f) }}</{{ tag }}>{% endfor %}
+{% block extra_fields %}{% endblock %}
 {% for inline,rows in groups %}<h3>{{ _(inline.title) }}</h3>
 {% if inline.dynamic %}
 {% if rows %}
