@@ -17,7 +17,7 @@
 {% set workspace = spec is defined and (not fragment or spec.action in ["list","calendar","view"]) %}
 {% if workspace %}
 {% set glyphs={"calendar":"ti-calendar","list":"ti-table"} %}
-<obox-view {% block view_attrs %}{% endblock %}>
+<obox-view hx-sync="replace" {% block view_attrs %}{% endblock %}>
 <div class="grid-tools">
   {% if sidebar %}<button type="button" class="grid-toggle" aria-label="{{ _('List views') }}" aria-controls="grid-views" aria-expanded="true">{{ icon("ti-menu-2") }}</button>{% endif %}
   <h2>{{ icon(glyphs.get(spec.action,"ti-layout-list")) }}{{ _(view.label or spec.name) }}</h2>

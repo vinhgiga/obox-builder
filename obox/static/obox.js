@@ -267,8 +267,12 @@ document.addEventListener("click", e => {
 })
 document.addEventListener("change", e => {
   const component = e.target.closest(".component")
-  if (component) htmx.trigger(document.body, "obox:change-" + component.id.slice(2))
-  const error = component?.querySelector("small")
+  if (!component) return
+  const {name, value, type, checked} = e.target
+  const signal = component.dataset.emit
+  if (signal) htmx.trigger(component, signal, {name, value: type === "checkbox" && !checked ? "" : value})
+  htmx.trigger(document.body, "obox:change-" + component.id.slice(2))
+  const error = component.querySelector("small")
   if (error) error.textContent = ""
 })
 

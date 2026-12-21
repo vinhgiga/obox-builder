@@ -73,7 +73,11 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
         condition = {"AND": [c.query.where, condition]}
     if isinstance(c, ui.Select):
         if not m:
-            return {"options": [(x, x) for x in c.options]}
+            return {
+                "options": c.options.items()
+                if isinstance(c.options, Mapping)
+                else [(x, x) for x in c.options]
+            }
         cols = list(dict.fromkeys([c.value, c.label or c.value]))
         stmt = (
             Query(

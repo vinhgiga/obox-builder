@@ -124,3 +124,29 @@ async def test_shared_queryset(make_client, monkeypatch):
         ).status_code == 404
         assert (await client.post(EDIT + "/_c/save")).status_code == 405
         assert not calls
+
+
+async def test_segmented_control(make_client, monkeypatch):
+    class Controls(ViewNode):
+        category = c.SegmentedControl(
+            "Category",
+            field_name="f.item.category",
+            emit="obox:filter",
+            options={"": "All", "A": "Pump", "B": "Other"},
+        )
+
+    monkeypatch.setattr(ExecutionGrid, "toolbar", Controls)
+    async with make_client() as client:
+        await login(client, "admin")
+        await create(client)
+        path = "/app/execution"
+        page = await client.get(path)
+        assert 'data-emit="obox:filter"' in page.text
+        assert 'value="" checked' in page.text
+        page = await client.get(path, params={"f.item.category": "B"})
+        assert 'value="B" checked' in page.text
+        assert "Motor" not in page.text
+        part = await client.get(path + "/_c/category", params={"f.item.category": "A"})
+        assert 'value="A" checked' in part.text
+        assert 'name="f.item.category"' in part.text
+        assert "Pump" in part.text

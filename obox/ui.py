@@ -27,6 +27,7 @@ class Component:
     lazy = False
     refresh_every: int | None = None
     refresh_on: Sequence[str] = ()
+    emit: str | None = None
     where: Any = None
     data: type[Model] | None = None
     query: Query | None = None
@@ -82,7 +83,7 @@ class Switch(TextInput):
 class Select(TextInput):
     kind = "select"
     value = "id"
-    options: Sequence[Any] = ()
+    options: Sequence[Any] | Mapping[str, str] = ()
 
 
 class MultiSelect(Select):

@@ -48,6 +48,8 @@ obox-view .icon{font-size:16px}
 .grid-custom{display:flex;align-items:center;flex:1;flex-wrap:wrap;min-width:0;gap:6px}
 .grid-custom>*{max-width:100%}
 .grid-custom .component{padding:0;margin:0;border:0;background:transparent}
+.segmented-control{display:flex;align-items:center;flex-wrap:wrap;gap:5px;color:#52647a;font-size:12px}
+.segmented-control .btn-group{max-width:100%;overflow-x:auto;white-space:nowrap}
 .grid-quick-filter{width:min(16rem,100%)}
 .grid-quick-filter .component:has(input){min-width:0}
 @media(max-width:1024px){

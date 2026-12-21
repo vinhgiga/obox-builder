@@ -30,6 +30,14 @@ function setupView(grid) {
       for (const link of views.querySelectorAll("a")) link.hidden = !link.textContent.toLowerCase().includes(term)
     }
   }
+  let pending
+  grid.addEventListener("obox:filter", ({detail: {name, value}}) => {
+    const url = pending ??= new URL(location.href)
+    url.searchParams.delete("page")
+    if (value) url.searchParams.set(name, value)
+    else url.searchParams.delete(name)
+    htmx.ajax("GET", url.href, {source: grid, target: grid, swap: "outerHTML", push: "true"})
+  })
   if (grid.dataset.config) setupGrid(grid)
 }
 

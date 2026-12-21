@@ -5,11 +5,13 @@ import socket
 import pytest
 import uvicorn
 from checksheet.models import Item
+from checksheet.views import ItemCrud
+from obox.ui import SegmentedControl
 from test_app import PASSWORD, create
 
 
 @pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER with browser group")
-async def test_browser(client):
+async def test_browser(client, monkeypatch):
     from playwright.async_api import async_playwright
 
     await create(client)
@@ -167,6 +169,26 @@ async def test_browser(client):
                     [Item(category="B", code=f"B{i:03}", name=f"Pump {i}") for i in range(80)]
                 )
                 await db.commit()
+            with monkeypatch.context() as patch:
+                for name in ("f.category", "q"):
+                    control = SegmentedControl(
+                        name=name, emit="obox:filter", options={"": "All", "B": "B"}
+                    )
+                    patch.setitem(client.reg.nodes[ItemCrud], name, control)
+                await page.goto(url + "/checksheet/item?sort=code&page=2")
+                await page.evaluate("""() => {
+                    window.signals = []
+                    document.addEventListener("obox:filter", e => signals.push(e.detail.name))
+                    document.querySelectorAll('.segmented-control input[value="B"]').forEach(
+                        input => input.click()
+                    )
+                }""")
+                await page.wait_for_url(url + "/checksheet/item?sort=code&f.category=B&q=B")
+                assert await page.evaluate("window.signals") == ["f.category", "q"]
+                assert await page.locator(".segmented-control :checked").count() == 2
+                assert "Motor" not in await page.locator("tbody").inner_text()
+                await page.click('.segmented-control label[for="q-1"]')
+                await page.wait_for_url(url + "/checksheet/item?sort=code&f.category=B")
             await page.goto(url + "/checksheet/item?group=&sort=")
             for key, field in [("group", "category"), ("sort", "code")]:
                 menu = page.locator(f"[data-menu={key}]")
