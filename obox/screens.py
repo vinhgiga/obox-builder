@@ -13,8 +13,8 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 
 from fastapi import HTTPException
-from fastapi.responses import HTMLResponse
-from sqlalchemy import func, inspect
+from fastapi.responses import HTMLResponse, JSONResponse
+from sqlalchemy import false, func, inspect, select
 
 from .core import call
 from .i18n import gettext_noop
@@ -237,6 +237,39 @@ async def grid(ctx: Context):
     ctx.queryset = stmt = statement(order_by=order)
     if "component" in ctx.request.path_params:
         return await partial(ctx)
+    lock = getattr(getattr(m, "_policy", None), "lock_when", None)
+
+    def record_url(pk: int, locked: bool):
+        edit = None if locked else link(ctx, m, "update", pk)
+        return edit or link(ctx, m, "read", pk)
+
+    if "_neighbors" in p:
+        try:
+            current = int(p["_neighbors"])
+        except ValueError as exc:
+            raise HTTPException(422, gettext_noop("Invalid item")) from exc
+        columns = [path(m, key.removeprefix("-"))[1] for key in order]
+        ordering_columns = [
+            col.desc() if key.startswith("-") else col
+            for key, col in zip(order, columns, strict=True)
+        ]
+        # Apply the id filter outside the window so it sees the entire filtered grid.
+        neighbors = (
+            stmt.order_by(None)
+            .with_only_columns(
+                m.id,
+                *(
+                    fn(col).over(order_by=ordering_columns)
+                    for fn in (func.lag, func.lead)
+                    for col in (m.id, lock.sql(m, ctx) if lock else false())
+                ),
+            )
+            .subquery()
+        )
+        row = (await ctx.db.execute(select(neighbors).where(neighbors.c.id == current))).first()
+        return JSONResponse(
+            [record_url(row[i], row[i + 1]) if row and row[i] is not None else None for i in (1, 3)]
+        )
     total = (
         (await ctx.db.execute(statement(aggregates={"total_rows": Count(), **v.summary})))
         .mappings()
@@ -253,7 +286,6 @@ async def grid(ctx: Context):
         for a in v.row_actions
         if ctx.has_perm(getattr(a, "perm", None)) and ctx.has_perm(ctx.reg.routes[a.target].perm)
     ]
-    lock = getattr(getattr(m, "_policy", None), "lock_when", None)
     if lock:
         stmt = stmt.add_columns(lock.sql(m, ctx))
     for a in actions:
@@ -272,8 +304,6 @@ async def grid(ctx: Context):
         counts = flags[1 : len(grouping) * 2 : 2]
         del flags[: len(grouping) * 2]
         locked = bool(lock and flags.pop(0))
-        record_url = None if locked else link(ctx, m, "update", obj.id)
-        record_url = record_url or link(ctx, m, "read", obj.id)
         links = [
             (a.label, ctx.url(a.target, id=obj.id))
             for a, flag in zip(actions, flags, strict=True)
@@ -283,7 +313,9 @@ async def grid(ctx: Context):
             (keys[i], counts[i]) for i in range(len(keys)) if previous[: i + 1] != keys[: i + 1]
         ]
         previous = keys
-        rows.append((obj.id, headers, links, record_url, [value(obj, k) for k in names]))
+        rows.append(
+            (obj.id, headers, links, record_url(obj.id, locked), [value(obj, k) for k in names])
+        )
 
     def change(**kw: Any):
         params = {key: value for key, value in {**p, **kw}.items() if value is not None}

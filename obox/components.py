@@ -351,8 +351,19 @@ async def node_context(ctx: Context) -> dict[str, Any]:
     selection = [
         k for k, c in nodes.items() if isinstance(c, ui.Button) and c.selection and parts.get(k)
     ]
+    controls = parts.copy()
+    if ctx.spec.action in ("read", "update"):
+        for name, step, title, glyph in [
+            ("prev_record", -1, gettext_noop("Previous record"), "ti-chevron-left"),
+            ("next_record", 1, gettext_noop("Next record"), "ti-chevron-right"),
+            ("close", 0, gettext_noop("Close"), "ti-x"),
+        ]:
+            if name not in controls:
+                controls[name] = Markup(  # noqa: S704 - autoescaped Jinja component
+                    ctx.render("record_button.html", step=step, title=title, glyph=glyph)
+                )
     return {
-        "c": SimpleNamespace(**parts),
+        "c": SimpleNamespace(**controls),
         "parts": [html for k, html in parts.items() if html and k not in selection],
         "selection": [parts[k] for k in selection],
         "queryset": ctx.queryset,

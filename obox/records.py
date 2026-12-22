@@ -340,5 +340,6 @@ async def record(ctx: Context):
         readonly=readonly,
         locked=locked,
         destinations=destinations,
+        record_list=link(ctx, m, "list") if mode in ("read", "update") else None,
         mode=mode,
     )

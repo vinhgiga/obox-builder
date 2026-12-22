@@ -1,0 +1,2 @@
+{% from "icons.html" import icon with context %}
+<button type="button" class="btn btn-icon btn-sm btn-ghost-secondary{% if not step %} ms-auto{% endif %}" {% if step %}data-step="{{ step }}" disabled{% else %}data-record-close{% endif %} title="{{ _(title) }}" aria-label="{{ _(title) }}">{{ icon(glyph) }}</button>

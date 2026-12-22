@@ -11,7 +11,7 @@ from test_app import PASSWORD, create
 
 
 @pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER with browser group")
-async def test_browser(client, monkeypatch):
+async def test_browser(client, monkeypatch, tmp_path):
     from playwright.async_api import async_playwright
 
     await create(client)
@@ -169,6 +169,27 @@ async def test_browser(client, monkeypatch):
                     [Item(category="B", code=f"B{i:03}", name=f"Pump {i}") for i in range(80)]
                 )
                 await db.commit()
+            with monkeypatch.context() as patch:
+                loader = client.reg.env.loader
+                patch.setattr(loader, "searchpath", [str(tmp_path), *loader.searchpath])
+                (tmp_path / "navigation.html").write_text(
+                    '{% extends "grid.html" if spec.action == "list" else "record.html" %}'
+                    '{% block tools %}{% if spec.action == "list" %}{{ super() }}{% else %}'
+                    "{{ c.next_record }} {{ obj.name }} {{ c.prev_record }} {{ c.close }}"
+                    "{% endif %}{% endblock %}"
+                )
+                patch.setattr(ItemCrud, "template_name", "navigation.html")
+                listing = url + "/checksheet/item?sort=-code&f.category=B"
+                await page.goto(listing)
+                await page.goto(url + "/checksheet/item/57/edit", referer=listing)
+                await page.click('[data-step="1"]')
+                await page.wait_for_selector('[name=code][value=B054]')
+                await page.fill("[name=code]", "changed")
+                await page.click('[data-step="-1"]')
+                await page.click('#discard [value="cancel"]')
+                await page.click("[data-record-close]")
+                await page.click('#discard [value="discard"]')
+                await page.wait_for_url(listing)
             with monkeypatch.context() as patch:
                 for name in ("f.category", "q"):
                     control = SegmentedControl(

@@ -16,7 +16,7 @@ body>header form{font-size:13px}
 dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backdrop{background:#12253975}
 .record-nav{position:sticky;top:0;z-index:5;background:var(--tblr-bg-surface,#fff)}
 .record-nav + form.card{border:0;box-shadow:none}
-.record-nav .btn-icon{width:32px;height:32px}
+.btn:is([data-step],[data-record-close]){flex:none;width:32px;height:32px}
 .record-nav [data-step] .icon{transform:rotate(90deg)}
 #modal .record-actions{position:sticky;bottom:0;z-index:5;margin:1rem -1rem -1rem;padding:.75rem 1rem;background:var(--tblr-bg-surface,#fff);border-top:1px solid #e4e9ed;box-shadow:0 -4px 10px #1225390d}
 .month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dfe6ed;border:1px solid #dfe6ed;border-radius:10px;overflow:hidden}

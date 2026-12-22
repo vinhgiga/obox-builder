@@ -13,18 +13,18 @@ function setupView(grid) {
     const toggle = grid.querySelector(".grid-toggle")
     const setOpen = open => {
       views.hidden = !open
-      toggle.setAttribute("aria-expanded", open)
+      toggle?.setAttribute("aria-expanded", open)
     }
     const wide = window.innerWidth > 820
     let open = wide
     try { open = wide && sessionStorage.getItem("obox.views") !== "closed" } catch {}
     setOpen(open)
-    toggle.onclick = () => {
+    toggle?.addEventListener("click", () => {
       setOpen(views.hidden)
       if (wide) {
         try { sessionStorage.setItem("obox.views", views.hidden ? "closed" : "open") } catch {}
       }
-    }
+    })
     views.querySelector("input").oninput = e => {
       const term = e.target.value.trim().toLowerCase()
       for (const link of views.querySelectorAll("a")) link.hidden = !link.textContent.toLowerCase().includes(term)

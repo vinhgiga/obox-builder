@@ -15,13 +15,10 @@
 {% set navigation = fragment and mode in ['read', 'update'] %}
 {% if navigation %}
 <div class="record-nav d-flex align-items-center px-3 py-2 border-bottom" data-record="{{ ctx.request.url.path }}">
-  {% for step, title, glyph in [(-1, _('Previous record'), 'ti-chevron-left'), (1, _('Next record'), 'ti-chevron-right')] %}
-  <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary" data-step="{{ step }}" title="{{ title }}" aria-label="{{ title }}" disabled>{{ icon(glyph) }}</button>
-  {% endfor %}
-  <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary ms-auto" title="{{ _('Close') }}" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
+  {{ c.prev_record }} {{ c.next_record }} {{ c.close }}
 </div>
 {% endif %}
-<form class="card card-body" enctype="multipart/form-data" method="post" {% if not readonly %}data-confirm-unsaved data-record-id="{{ obj.id }}"{% endif %} {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
+<form class="card card-body" enctype="multipart/form-data" method="post" {% if not readonly %}data-confirm-unsaved{% endif %} {% if record_list %}data-record-id="{{ obj.id }}" data-record-list="{{ record_list }}"{% endif %} {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}

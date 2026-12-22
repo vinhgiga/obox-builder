@@ -66,19 +66,23 @@ function trackUnsavedForms(root = document) {
   for (const form of forms) form.initialSnapshot = formSnapshot(form)
 }
 trackUnsavedForms()
+function leaveRecord(form, action) {
+  if (!form?.matches("[data-confirm-unsaved]") || form.initialSnapshot === formSnapshot(form)) return action()
+  const dialog = document.getElementById("discard")
+  dialog.returnValue = ""
+  dialog.onclose = () => {
+    dialog.onclose = null
+    if (dialog.returnValue === "discard") action()
+  }
+  dialog.showModal()
+}
 document.addEventListener("click", e => {
   const link = e.target.closest(".app-tabs a, #grid-views a")
   const form = document.querySelector("#main form[data-confirm-unsaved]")
   if (!link || !form || link.href === location.href || form.initialSnapshot === formSnapshot(form)) return
   e.preventDefault()
   e.stopImmediatePropagation()
-  const dialog = document.getElementById("discard")
-  dialog.returnValue = ""
-  dialog.onclose = () => {
-    dialog.onclose = null
-    if (dialog.returnValue === "discard") location.assign(link.href)
-  }
-  dialog.showModal()
+  leaveRecord(form, () => location.assign(link.href))
 }, true)
 document.addEventListener("htmx:before:cleanup", e => {
   e.target.querySelectorAll("canvas[data-chart]").forEach(canvas => Chart.getChart(canvas)?.destroy())
@@ -102,20 +106,55 @@ document.addEventListener("change", e => {
   const inputs = e.target.closest("tr").querySelectorAll(".form-control, .form-select")
   for (const input of inputs) input.disabled = e.target.checked
 })
-async function openNextRecord(list) {
+function recordList(list) {
   const url = new URL(list, location.href)
   const referrer = document.referrer && new URL(document.referrer)
   if (referrer && referrer.origin === url.origin && referrer.pathname === url.pathname)
     url.search = referrer.search
+  else url.search = new URL(location.href).searchParams.get("_list") || ""
+  return url
+}
+async function recordNeighbors(list, id) {
+  const url = new URL(list)
+  url.searchParams.set("_neighbors", id)
   try {
     const response = await fetch(url, {headers: {"HX-Request": "true"}})
-    const page = new DOMParser().parseFromString(await response.text(), "text/html")
-    const records = [...page.querySelectorAll(".grid-record-link")]
-    const id = document.querySelector("form[data-record-id]")?.dataset.recordId
-    const index = records.findIndex(link => link.dataset.id === id)
-    if (index >= 0 && records[index + 1]) return location.assign(records[index + 1].href)
-  } catch {}
-  location.assign(url)
+    if (!response.ok) return []
+    return (await response.json()).map(path => {
+      if (!path) return null
+      const target = new URL(path, location.href)
+      if (list.search) target.searchParams.set("_list", list.search)
+      return target.href
+    })
+  } catch { return [] }
+}
+function bindSteps(root, neighbors, open) {
+  for (const button of root.querySelectorAll("[data-step]")) {
+    const url = neighbors[button.dataset.step === "-1" ? 0 : 1]
+    if (!url) continue
+    button.disabled = false
+    button.dataset.url = url
+    button.onclick = () => open(url)
+  }
+}
+async function pageNavigation() {
+  const main = document.querySelector("#main")
+  const form = main?.querySelector("form[data-record-list]")
+  if (!form) return
+  const list = recordList(form.dataset.recordList)
+  const open = url => leaveRecord(form, () => location.assign(url))
+  for (const close of main.querySelectorAll("[data-record-close]")) close.onclick = () => open(list)
+  if (main.querySelector("[data-step]")) {
+    const neighbors = await recordNeighbors(list, form.dataset.recordId)
+    if (form.isConnected) bindSteps(main, neighbors, open)
+  }
+}
+pageNavigation()
+async function openNextRecord(list) {
+  const url = recordList(list)
+  const id = document.querySelector("form[data-record-id]")?.dataset.recordId
+  const [, next] = await recordNeighbors(url, id)
+  location.assign(next || url)
 }
 document.addEventListener("obox:saved", e => {
   const modal = document.querySelector("#modal")
@@ -141,17 +180,7 @@ async function recordNavigation(modal) {
   modal.oncancel = null
   if (!nav) return
   const form = nav.nextElementSibling
-  const initial = formSnapshot(form)
-  const leave = action => {
-    if (formSnapshot(form) === initial) return action()
-    const dialog = document.getElementById("discard")
-    dialog.returnValue = ""
-    dialog.onclose = () => {
-      dialog.onclose = null
-      if (dialog.returnValue === "discard") action()
-    }
-    dialog.showModal()
-  }
+  const leave = action => leaveRecord(form, action)
   modal.oncancel = e => {
     if (e.target !== modal) return
     e.preventDefault()
@@ -160,7 +189,7 @@ async function recordNavigation(modal) {
   modal.onclose = () => {
     if (!modal.open) modal.replaceChildren()
   }
-  nav.lastElementChild.onclick = () => leave(() => modal.close())
+  nav.querySelector("[data-record-close]")?.addEventListener("click", () => leave(() => modal.close()))
   const view = document.querySelector("#main obox-view")
   const url = nav.dataset.record
   let neighbors
@@ -170,14 +199,7 @@ async function recordNavigation(modal) {
     const index = events.indexOf(url)
     neighbors = index < 0 ? [] : [events[index - 1], events[index + 1]]
   }
-  nav.querySelectorAll("[data-step]").forEach((button, i) => {
-    if (!neighbors[i]) return
-    button.disabled = false
-    button.dataset.url = neighbors[i]
-    button.onclick = () => {
-      leave(() => htmx.ajax("GET", neighbors[i], {target: modal, swap: "innerHTML"}))
-    }
-  })
+  bindSteps(nav, neighbors, url => leave(() => htmx.ajax("GET", url, {target: modal, swap: "innerHTML"})))
 }
 document.addEventListener("htmx:after:swap", e => {
   const target = e.detail.ctx.target
@@ -187,6 +209,7 @@ document.addEventListener("htmx:after:swap", e => {
     else target.querySelector(".form-control")?.focus({preventScroll:true})
     target.scrollTop = 0
   }
+  if (target?.id === "main" || target === document.body) pageNavigation()
   trackUnsavedForms(target)
   charts()
 })

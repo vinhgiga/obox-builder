@@ -8,6 +8,15 @@ BASE = "/checksheet/template"
 EDIT = BASE + "/1/edit"
 
 
+async def test_record_neighbors(client):
+    await create(client)
+    assert (await client.get("/app/execution?sort=item.code&_neighbors=1")).json() == [None, None]
+    await client.post(BASE + "/new", data={"name": "Monthly"})
+    assert (await client.get(BASE + "?sort=name&_neighbors=1")).json() == [BASE + "/2/edit", None]
+    assert (await client.get(BASE + "?sort=-name&_neighbors=1")).json() == [None, BASE + "/2/edit"]
+    assert (await client.get(BASE + "?_neighbors=99")).json() == [None, None]
+
+
 async def test_named_saves(client, monkeypatch):
     await create(client)
     view = client.reg.routes["checksheet.execution.update"].view
