@@ -145,10 +145,10 @@ def navigation(ctx: Context):
         tabs: list[tuple[str, list[RouteSpec]]] = []
         for tab in config.tabs:
             links = [
-                s
-                for v in tab.views
-                for s in ctx.reg.routes.values()
-                if s.view == v and s.action in ("list", "calendar", "view") and ctx.has_perm(s.perm)
+                ctx.reg.routes[name]
+                for name in tab.routes
+                if ctx.reg.routes[name].action in ("list", "calendar", "view")
+                and ctx.has_perm(ctx.reg.routes[name].perm)
             ]
             if links:
                 tabs.append((tab.title, links))

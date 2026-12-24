@@ -256,12 +256,12 @@ class Registry:
                         self.routes[spec.name] = spec
                         self.permissions.update(codes(spec.perm))
         for config in self.apps.values():
-            used: set[type[View]] = set()
+            used: set[str] = set()
             for tab in config.tabs:
-                for view in tab.views:
-                    if view not in self.nodes or view in used:
-                        raise ValueError(f"Invalid tab entry {view}")
-                    used.add(view)
+                for name in tab.routes:
+                    if name not in self.routes or name in used:
+                        raise ValueError(f"Invalid tab route {name}")
+                    used.add(name)
 
     def find(self, m: type[Model], action: str):
         return next(

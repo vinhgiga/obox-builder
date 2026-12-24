@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 if TYPE_CHECKING:
     from .core import Context, Registry
     from .db import Model
-    from .views import View
 import asyncio
 from datetime import datetime
 from importlib import import_module
@@ -434,8 +433,8 @@ async def save_role_permissions(ctx: Context, obj: Role):
 
 class AuthConfig(AppConfig):
     tabs = [
-        Tab("Users", [cast("type[View]", Users)]),
-        Tab("Roles", [cast("type[View]", Roles)]),
+        Tab("Users", ["auth.user.list"]),
+        Tab("Roles", ["auth.role.list"]),
     ]
 
 

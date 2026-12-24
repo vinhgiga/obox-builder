@@ -85,7 +85,7 @@ class AppConfig:
 @dataclass
 class Tab:
     title: str
-    views: list[type[View]]
+    routes: list[str]
 
 
 ACTIONS = {

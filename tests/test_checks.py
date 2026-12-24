@@ -1,7 +1,7 @@
 import obox
 import pytest
 import settings
-from checksheet import views
+from checksheet import apps, views
 from checksheet.models import Item
 from obox.ui import Select
 
@@ -38,4 +38,14 @@ def test_boot_rejects_bad_definitions(monkeypatch, problem, expected):
     if problem == "permission":
         view.route_options["name"] = "checksheet.bad.view"
     with pytest.raises(ValueError, match=expected):
+        obox.create_app(obox.Settings(SECRET_KEY="test", INSTALLED_APPS=settings.INSTALLED_APPS))
+
+
+def test_tabs_reject_view_classes(monkeypatch):
+    monkeypatch.setattr(
+        apps.ChecksheetConfig,
+        "tabs",
+        [obox.Tab("Old format", [views.ExecutionGrid])],
+    )
+    with pytest.raises(ValueError, match="Invalid tab route"):
         obox.create_app(obox.Settings(SECRET_KEY="test", INSTALLED_APPS=settings.INSTALLED_APPS))
