@@ -316,6 +316,7 @@ def create_app(settings: Settings | ModuleType):
             field=field,
             fragment=request.headers.get("HX-Request"),
             root=request.scope.get("root_path", ""),
+            favicon=reg.settings.FAVICON,
             url_for=app.url_path_for,
         )
         return HTMLResponse(html, exc.status_code, headers=exc.headers)

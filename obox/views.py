@@ -78,6 +78,7 @@ class CrudView(View):
 
 
 class AppConfig:
+    name: str | None = None
     tabs: Sequence[Tab] = ()
 
 

@@ -2,12 +2,15 @@
 {% if not fragment|default(false) %}
 <!doctype html><html lang="{{ ctx.locale.language }}" dir="{{ ctx.locale.direction }}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ view.label or spec.name if spec is defined else "obox" }}</title>
+{% set app_name = ctx.app_config.name if ctx.app_config and ctx.app_config.name else "obox" %}
+<title>{{ (view.label or app_name) if spec is defined else app_name }}</title>
+{% if ctx.settings.FAVICON %}<link rel="icon" href="{{ ctx.settings.FAVICON }}">{% endif %}
 {% for file in ['vendor/tabler.min.css','vendor/tabler-icons/tabler-icons.min.css','obox.css'] %}<link rel="stylesheet" href="{{ url_for('static',path=file) }}">{% endfor %}
 {% for file in ['vendor/htmx.min.js','vendor/vanilla-calendar-pro/index.js','vendor/tabler.min.js','obox-datepicker.js','selects.js','vendor/chart.umd.min.js','obox.js','attachments.js','grid.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
 </head><body hx-headers:inherited='{{ {"X-CSRF-Token":csrf}|tojson }}'>
-<header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}">obox</a>
-{% if ctx.user.id %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ctx.reg.auth_backend.can_change_password %}<a href="{{ url_for('password') }}">{{ icon("ti-user") }} {{ ctx.user.display_name }}</a>{% else %}{{ icon("ti-user") }} {{ ctx.user.display_name }}{% endif %} <button type="submit" class="btn btn-sm ms-3">{{ icon("ti-logout") }}{{ _('Sign out') }}</button></form>{% endif %}</header>
+<header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}" aria-label="{{ app_name }}">
+{% if ctx.settings.LOGO %}<img src="{{ ctx.settings.LOGO }}" alt="" width="104" height="34">{% else %}{{ icon("ti-apps") }}{% endif %}<span>{{ app_name }}</span></a>
+{% if ctx.user.id %}<div class="navbar-account">{% if ctx.reg.auth_backend.can_change_password %}<a class="navbar-user" href="{{ url_for('password') }}" aria-label="{{ ctx.user.display_name }}">{% else %}<span class="navbar-user">{% endif %}<span class="navbar-avatar">{{ icon("ti-user") }}</span><span>{{ ctx.user.display_name }}</span>{% if ctx.reg.auth_backend.can_change_password %}</a>{% else %}</span>{% endif %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="btn btn-icon btn-sm" aria-label="{{ _('Sign out') }}">{{ icon("ti-logout") }}</button></form></div>{% endif %}</header>
 {% if tabs|default([]) %}
 <nav class="app-tabs" hx-boost:inherited="true">
   {% for title,links in tabs %}<a {% if sidebar==links %}aria-current="page"{% endif %} href="{{ url_for(links[0].name) }}">{{ _(title) }}</a>{% endfor %}

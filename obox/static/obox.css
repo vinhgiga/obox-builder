@@ -1,10 +1,16 @@
 body{color:#203344;background:#f5f7fa}
 .error-page-icon .ti{font-size:4rem;color:#f5a910}
-.navbar-brand{letter-spacing:-.07em;font-size:1.6rem;color:#176757}
+.navbar-brand{display:flex;align-items:center;gap:.55rem;letter-spacing:normal;font-size:1.05rem;font-weight:600;color:#176757}
 body:has(>main){display:flex;flex-direction:column;height:100dvh}
-body>header.navbar{min-height:48px;flex:none;padding-block:4px;background:white;box-shadow:none}
-body>header .navbar-brand{font-size:21px}
-body>header form{font-size:13px}
+body>header.navbar{height:50px;min-height:50px;box-sizing:border-box;flex:none;flex-wrap:nowrap;padding-block:2px;background:white;box-shadow:none}
+body>header .navbar-brand{flex:none;white-space:nowrap;font-size:16px;line-height:1.2}
+body>header .navbar-brand>img{width:142px;height:46px;object-fit:contain}
+body>header .navbar-brand>.icon{font-size:1.5rem}
+.navbar-account{display:flex;flex:none;flex-wrap:nowrap;align-items:center;gap:.5rem;margin-inline-start:auto;white-space:nowrap}
+.navbar-account form{flex:none;margin:0}
+.navbar-user{display:flex;flex:none;align-items:center;gap:.5rem;color:inherit;font-size:13px}
+.navbar-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#e2f8fb;color:#176757}
+.navbar-avatar .icon{font-size:1.15rem}
 .app-tabs{display:flex;flex:none;overflow-x:auto;scrollbar-width:none;background:#e2f8fb;padding:3px 10px 0;border-top:1px solid #d6e7ea}
 .app-tabs a{white-space:nowrap;font-size:13px;padding:6px 14px;color:inherit;border:1px solid transparent;border-radius:5px 5px 0 0}
 .app-tabs a:hover{background:#ffffff80;text-decoration:none}

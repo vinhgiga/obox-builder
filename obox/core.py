@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     SECRET_KEY: str
     DEBUG: bool = False
+    LOGO: str | None = None
+    FAVICON: str | None = None
     INSTALLED_APPS: list[str] = ["obox.auth"]
     DATABASES: dict[str, str | dict[str, Any]] = {"default": "sqlite+aiosqlite:///db.sqlite3"}
     DATABASE_ROUTERS: list[str] = []
@@ -293,6 +295,14 @@ class Context:
         if self._request is None:
             raise RuntimeError("No HTTP request")
         return self._request
+
+    @property
+    def app_config(self):
+        spec = getattr(self, "spec", None)
+        app = spec.name.split(".", 1)[0] if spec else next(
+            (name for name in self.reg.apps if name != "auth"), "auth"
+        )
+        return self.reg.apps.get(app)
 
     def __init__(self, reg: Registry, db: AsyncSession, request: Request | None = None):
         self.reg, self.db, self._request = reg, db, request
