@@ -149,7 +149,7 @@ class ExecutionToolbar(ViewNode):
     clear = c.Badge(icon=c.Icon("x"), variant="light", size="md", radius="xl")
 
 
-@route(path="/app/execution")
+@route
 class ExecutionGrid(GridView):
     toolbar = ExecutionToolbar
     label = "Danh sách"
@@ -186,13 +186,15 @@ class ExecutionGrid(GridView):
     ]
 
 
-@route(path="/app/execution/overdue", name="checksheet.execution.overdue")
+@route
 class OverdueGrid(ExecutionGrid):
+    path = "/checksheet/execution/overdue"
+    name = "checksheet.execution.overdue"
     label = "Quá hạn"
     where = OVERDUE
 
 
-@route(path="/app/execution/calendar")
+@route
 class ExecutionCalendar(CalendarView):
     label = "Lịch"
     model = Execution

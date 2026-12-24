@@ -10,7 +10,8 @@ EDIT = BASE + "/1/edit"
 
 async def test_record_neighbors(client):
     await create(client)
-    assert (await client.get("/app/execution?sort=item.code&_neighbors=1")).json() == [None, None]
+    response = await client.get("/checksheet/execution?sort=item.code&_neighbors=1")
+    assert response.json() == [None, None]
     await client.post(BASE + "/new", data={"name": "Monthly"})
     assert (await client.get(BASE + "?sort=name&_neighbors=1")).json() == [BASE + "/2/edit", None]
     assert (await client.get(BASE + "?sort=-name&_neighbors=1")).json() == [None, BASE + "/2/edit"]
@@ -30,7 +31,7 @@ async def test_named_saves(client, monkeypatch):
     assert "Stay" in page
     for destination, expected in [
         ("save", {"next_url": EXECUTION_EDIT}),
-        ("save_and_next", {"next_list": "/app/execution"}),
+        ("save_and_next", {"next_list": "/checksheet/execution"}),
     ]:
         response = await client.post(
             EXECUTION_EDIT,

@@ -49,4 +49,4 @@ async def test_password_and_redirect(client):
     ).status_code == 303
     c.cookies.clear()
     c.cookies.set("session", old_session, domain="test.local")
-    assert (await c.get("/app/execution")).status_code == 303
+    assert (await c.get("/checksheet/execution")).status_code == 303

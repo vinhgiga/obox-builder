@@ -40,7 +40,7 @@ async def test_toolbar_slots(make_client, monkeypatch, tmp_path):
     (templates / "status.html").write_text("{{ slots.marker }}<b>{{ values.term }}</b>")
     async with make_client() as client:
         await login(client, "admin")
-        path = "/app/execution"
+        path = "/checksheet/execution"
         html = (await client.get(path)).text
         assert "btn-outline-primary" in html
         assert 'id="c-run--icon"' in html
@@ -70,12 +70,12 @@ async def test_button_handler(make_client, monkeypatch):
     monkeypatch.setattr(ExecutionGrid, "toolbar", Controls)
     async with make_client() as client:
         await login(client, "admin")
-        url = "/app/execution/_c/submit"
-        assert f'hx-post="{url}"' in (await client.get("/app/execution")).text
+        url = "/checksheet/execution/_c/submit"
+        assert f'hx-post="{url}"' in (await client.get("/checksheet/execution")).text
         assert (await client.get(url)).status_code == 200
         assert (await client.post(url)).status_code == 422
         assert (await client.post(url, headers={"X-CSRF-Token": "wrong"})).status_code == 403
-        assert (await client.post("/app/execution/_c/qty")).status_code == 405
+        assert (await client.post("/checksheet/execution/_c/qty")).status_code == 405
         assert calls == []
         assert (await client.post(url, data={"qty": "4"})).status_code == 204
         assert (await client.post(url, data={"qty": "0"})).status_code == 204
@@ -110,9 +110,9 @@ async def test_shared_queryset(make_client, monkeypatch):
         await create(client)
         for path, query, ids in [
             ("/checksheet/dashboard", "", [1, 2]),
-            ("/app/execution", "?f.item.category=A", [1, 2]),
-            ("/app/execution", "?f.item.category=B", []),
-            ("/app/execution/calendar", "?month=2000-01", []),
+            ("/checksheet/execution", "?f.item.category=A", [1, 2]),
+            ("/checksheet/execution", "?f.item.category=B", []),
+            ("/checksheet/execution/calendar", "?month=2000-01", []),
             (EDIT, "", [1]),
         ]:
             response = await client.post(path + "/_c/inspect_rows" + query)
@@ -139,7 +139,7 @@ async def test_segmented_control(make_client, monkeypatch):
     async with make_client() as client:
         await login(client, "admin")
         await create(client)
-        path = "/app/execution"
+        path = "/checksheet/execution"
         page = await client.get(path)
         assert 'data-emit="obox:filter"' in page.text
         assert 'value="" checked' in page.text

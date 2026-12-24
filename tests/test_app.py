@@ -61,7 +61,7 @@ async def test_sheet(client):
     assert r.status_code == 303, r.text
     file_url = re.search(r'href="(/_files/\d+)"[^>]*>x.txt', (await c.get(EDIT)).text)[1]
     assert (await c.get(file_url)).content == b"a"
-    assert "Phê duyệt" in (await c.get("/app/execution")).text
+    assert "Phê duyệt" in (await c.get("/checksheet/execution")).text
     r = await c.post(EDIT, data={**data, "intent": "approve"}, headers={"HX-Request": "true"})
     assert r.status_code == 204
     assert "approve" in r.headers["HX-Trigger"]
@@ -89,7 +89,7 @@ async def test_dashboard(client):
     for path in [
         "/checksheet/dashboard",
         "/checksheet/query",
-        "/app/execution/calendar",
+        "/checksheet/execution/calendar",
         "/checksheet/item",
         "/checksheet/lookup",
     ]:
@@ -121,7 +121,7 @@ async def test_dashboard(client):
     assert "Motor" in (await c.get("/checksheet/lookup/_c/device/options?q=Mo")).text
     await login(c, "inspector")
     assert ">0</a>" in (await c.get(base + "due")).text
-    assert "Motor" not in (await c.get("/app/execution")).text
+    assert "Motor" not in (await c.get("/checksheet/execution")).text
 
 
 async def test_schedule(client):

@@ -33,7 +33,7 @@ async def test_live_pagination_and_navigation(client, monkeypatch):
     await create(c)
     await create(c)
     r = await c.get("/checksheet")
-    assert r.headers["location"] == "/app/execution/calendar"
+    assert r.headers["location"] == "/checksheet/execution/calendar"
     calendar = await c.get(r.headers["location"])
     assert "initial.planned_date=" + str(c.today) in calendar.text
     assert calendar.text.count('class="badge bg-blue-lt event"') == 2
@@ -61,7 +61,7 @@ async def test_live_pagination_and_navigation(client, monkeypatch):
         "/checksheet/execution/2"
     ]
     await login(c, "inspector")
-    page = await c.get("/app/execution")
+    page = await c.get("/checksheet/execution")
     assert "Biểu mẫu</a>" not in page.text.split("</nav>")[0]
     assert "Lịch định kỳ" not in page.text
     assert (await c.get("/checksheet/schedule")).status_code == 403

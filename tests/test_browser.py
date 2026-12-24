@@ -36,7 +36,7 @@ async def test_browser(client, monkeypatch, tmp_path):
             errors = []
             page.on("pageerror", lambda e: errors.append(e.stack))
             url = f"http://{host}:{port}"
-            await page.goto(url + "/app/execution/calendar")
+            await page.goto(url + "/checksheet/execution/calendar")
             await page.fill("[name=username]", "admin")
             await page.fill("[name=password]", PASSWORD)
             await page.click("button")
@@ -93,7 +93,7 @@ async def test_browser(client, monkeypatch, tmp_path):
             await page.click('#discard [value="discard"]')
             await page.wait_for_selector("#modal", state="hidden")
             views = await page.locator("#grid-views a").all_text_contents()
-            await page.click('#grid-views a[href="/app/execution"]')
+            await page.click('#grid-views a[href="/checksheet/execution"]')
             await page.wait_for_selector(".grid-footer")
             assert await page.locator("#grid-views a").all_text_contents() == views
             assert await page.locator(".app-tabs [aria-current]").inner_text() == "Thực hiện"
@@ -123,18 +123,18 @@ async def test_browser(client, monkeypatch, tmp_path):
                 "(c) => Chart.getChart(c).getDatasetMeta(0).data[0].getCenterPoint(true)"
             )
             await canvas.click(position=pos)
-            await page.wait_for_url("**/app/execution?where=*")
+            await page.wait_for_url("**/checksheet/execution?where=*")
             assert "Motor" in await page.locator("tbody").inner_text()
-            await page.goto(url + "/app/execution?sort=item.code&page=1")
+            await page.goto(url + "/checksheet/execution?sort=item.code&page=1")
             toolbar = page.locator(".grid-custom")
             await toolbar.locator("input[type=search]").fill("B")
             await toolbar.locator("button").click()
-            await page.wait_for_url(url + "/app/execution?sort=item.code&f.item.category=B")
+            await page.wait_for_url(url + "/checksheet/execution?sort=item.code&f.item.category=B")
             assert await toolbar.locator("a").inner_text() == "0 phiếu"
             await toolbar.locator("a").click()
-            await page.wait_for_url(url + "/app/execution?sort=item.code")
+            await page.wait_for_url(url + "/checksheet/execution?sort=item.code")
             assert "Motor" in await page.locator("tbody").inner_text()
-            await page.goto(url + "/app/execution")
+            await page.goto(url + "/checksheet/execution")
             filters = page.locator("[data-menu=filter]")
             await filters.locator("summary").click()
             await filters.locator(".filter-lookup input").fill("Ngày kế hoạch")
@@ -147,7 +147,7 @@ async def test_browser(client, monkeypatch, tmp_path):
                 await line.locator("input").fill(str(client.today))
                 assert await line.evaluate("el => el.offsetHeight") == 28
             await filters.locator("[data-apply]").click()
-            await page.wait_for_url("**/app/execution?where=*")
+            await page.wait_for_url("**/checksheet/execution?where=*")
             await filters.locator("summary").click()
             assert await filters.locator(".filter-line").count() == 4
             assert await filters.locator(".grid-rule > select:visible").evaluate_all(
