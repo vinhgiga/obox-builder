@@ -233,7 +233,7 @@ class UserCreate(CreateView):
 class UserUpdate(UpdateView):
     label = "User"
     model = User
-    fields = ["username", "display_name", "email", "is_active"]
+    fields = ["is_superuser", "username", "display_name", "email", "is_active"]
     readonly_fields = ["is_superuser"]
     template_name = "user_admin.html"
     labels = {"is_superuser": "Superuser"}

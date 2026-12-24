@@ -2,3 +2,9 @@
 <div>{% if obj.approved_at %}<div class="stamp">{{ obj.approved_by.display_name }}<br>{{ ctx.local(obj.approved_at).strftime("%d/%m/%Y") }}</div>{% endif %}
 <h2>{{ obj.template.name }}</h2>
 <p>{{ obj.item.name }}</p></div>{% endblock %}
+{% block fields %}
+<div class="row mb-3">
+  <div class="col-sm">{{ _(form.planned_date.key) }} {{ control(form.planned_date) }}</div>
+  <label class="col-sm">{{ _(form.check_date.key) }} {{ control(form.check_date) }}</label>
+</div>
+{% endblock %}

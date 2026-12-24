@@ -98,12 +98,10 @@ class ExecutionDelete(DeleteView):
 
 
 class Sheet:
-    labels = {"planned_date": "Ngày kế hoạch"}
     model = Execution
     template_name = "checksheet/sheet.html"
-    fields = ["check_date"]
-    readonly_fields = ["planned_date"]
-    display_fields = ["template.name", "item.name", "approved_by.display_name"]
+    readonly_fields = ["planned_date", "template.name", "item.name", "approved_by.display_name"]
+    fields = [*readonly_fields, "check_date"]
     inlines = [
         Inline(
             "items",

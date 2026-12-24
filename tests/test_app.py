@@ -40,11 +40,24 @@ def form(c):
     }
 
 
+async def test_mixed_fields(client, monkeypatch):
+    from checksheet.views import ExecutionUpdate
+
+    await create(client)
+    monkeypatch.setattr(ExecutionUpdate, "template_name", "record.html")
+    monkeypatch.setattr(ExecutionUpdate, "fields", ["item.name", "check_date", "planned_date"])
+    page = (await client.get(EDIT)).text
+    assert page.index("Motor") < page.index('name="check_date"') < page.index("Ngày kế hoạch")
+    assert "Safety" not in page
+
+
 async def test_sheet(client):
     c = client
     await create(c)
-    assert "Motor" in (await c.get(EDIT)).text
-    data = form(c)
+    page = (await c.get(EDIT)).text
+    assert page.count("Motor") == 1
+    assert 'name="planned_date"' not in page
+    data = {**form(c), "planned_date": "invalid"}
     r = await c.post(
         EDIT,
         data={**data, "intent": "approve", "items-1-status": ""},

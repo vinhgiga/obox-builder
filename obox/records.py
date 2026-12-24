@@ -19,10 +19,21 @@ from . import ui
 from .core import call
 from .db import Stamped
 from .i18n import gettext_noop
-from .query import coerce, field, loaders
+from .query import coerce, field, loaders, path
 from .screens import fields, link, render, value
 from .uploads import files, is_attachment, purge
 from .web import redirect
+
+
+class RecordForm:
+    def __init__(self, controls: list[dict[str, Any]]):
+        self._fields = {f["name"]: f for f in controls}
+
+    def __iter__(self):
+        return iter(self._fields.values())
+
+    def __getitem__(self, name: str):
+        return self._fields[name]
 
 
 async def inputs(
@@ -34,11 +45,25 @@ async def inputs(
     prefix: str = "",
     widgets: dict[str, Any] | None = None,
     root: Any = None,
+    readonly_fields: Sequence[str] = (),
 ):
     result: list[dict[str, Any]] = []
     m = type(obj)
     for key in names:
         name = prefix + key
+        if key in readonly_fields:
+            label = ctx.spec.view.labels.get(key) or path(m, key)[1].info.get("label") or key
+            result.append(
+                {
+                    "key": label,
+                    "name": name,
+                    "kind": "text",
+                    "val": value(obj, key),
+                    "readonly": True,
+                    "required": False,
+                }
+            )
+            continue
         if is_attachment(m, key):
             root = root or obj
             result.append(
@@ -179,9 +204,7 @@ async def record(ctx: Context):
     obj: Model = m()
     if pk is not None:
         ctx.queryset = ctx.queryset.where(m.id == pk)
-        stmt = ctx.queryset.options(
-            *loaders(m, [*v.readonly_fields, *getattr(v, "display_fields", ())])
-        )
+        stmt = ctx.queryset.options(*loaders(m, v.readonly_fields))
         for key in v.fields or ():
             if is_attachment(m, key):
                 stmt = stmt.options(selectinload(getattr(m, key)))
@@ -226,18 +249,19 @@ async def record(ctx: Context):
             spec = ctx.reg.find(m, destination)
             if spec and spec.view is v and ctx.has_perm(spec.perm):
                 destinations[destination] = spec.name
-    names = (
-        v.fields
-        if v.fields is not None
-        else [
+    names = v.fields
+    if names is None:
+        names = [*v.readonly_fields]
+        names.extend(
             k
             for k in fields(m)
             if k != "id"
             and k not in v.readonly_fields
             and not inspect(m).columns[k].info.get("readonly")
-        ]
+        )
+    form = await inputs(
+        ctx, obj, names, readonly, save, widgets=v.form_overrides, readonly_fields=v.readonly_fields
     )
-    form = await inputs(ctx, obj, names, readonly, save, widgets=v.form_overrides)
     groups: list[Any] = []
     for inline in v.inlines:
         children = getattr(obj, inline.relation)
@@ -335,7 +359,7 @@ async def record(ctx: Context):
         ctx,
         "record.html",
         obj=obj,
-        form=form,
+        form=RecordForm(form),
         groups=groups,
         readonly=readonly,
         locked=locked,
