@@ -11,6 +11,10 @@ window.obox = {
     if (el) htmx.trigger(el, "obox:refresh")
   }
 }
+document.addEventListener("click", e => {
+  if (e.target.closest(".navbar-account")) return
+  document.querySelectorAll(".navbar-account[open]").forEach(menu => { menu.open = false })
+}, true)
 function charts() {
   for (const canvas of document.querySelectorAll("canvas[data-chart]")) {
     if (Chart.getChart(canvas)) continue

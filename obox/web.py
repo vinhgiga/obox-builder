@@ -102,6 +102,8 @@ async def account(ctx: Context, name: str):
             user.session_version += 1
             s.clear()
             return redirect(ctx, ctx.url("login"))
+    elif name == "profile":
+        return HTMLResponse(ctx.render("profile.html"))
     return HTMLResponse(ctx.render("account.html", login=name == "login"))
 
 
@@ -181,7 +183,7 @@ async def dispatch(ctx: Context, name: str, spec: RouteSpec | None):
             if ctx.form.get("website"):
                 raise HTTPException(422)
         return await screen(ctx)
-    if name in ("login", "logout", "password"):
+    if name in ("login", "logout", "password", "profile"):
         return await account(ctx, name)
     if name == "obox.files.read":
         return await download(ctx)
@@ -287,6 +289,7 @@ def create_app(settings: Settings | ModuleType):
     mount("/auth/login", "login", ["GET", "POST"])
     mount("/auth/logout", "logout", ["POST"])
     mount("/auth/password", "password", ["GET", "POST"])
+    mount("/auth/profile", "profile", ["GET"])
     mount("/_files/{id:int}", "obox.files.read", ["GET"])
     for label in reg.apps:
         mount("/" + label, label, ["GET"])

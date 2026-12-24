@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card card-body mx-auto account-form">
+    <h2>{{ _('Profile') }}</h2>
+    <dl class="mb-0">
+        <dt>{{ _('Display name') }}</dt>
+        <dd>{{ ctx.user.display_name }}</dd>
+        <dt>{{ _('Username') }}</dt>
+        <dd>{{ ctx.user.username }}</dd>
+        {% if ctx.user.email %}<dt>Email</dt><dd>{{ ctx.user.email }}</dd>{% endif %}
+    </dl>
+</section>
+{% endblock %}

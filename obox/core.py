@@ -163,7 +163,7 @@ class Registry:
             auto_reload=self.settings.DEBUG,
             undefined=StrictUndefined,
         )
-        seen: set[str] = {"/", "/auth/login", "/auth/logout", "/auth/password"}
+        seen: set[str] = {"/", "/auth/login", "/auth/logout", "/auth/password", "/auth/profile"}
         for pkg, mods in modules.items():
             app = pkg.split(".")[-1]
             if pkg not in ("obox.auth", "obox.files"):
