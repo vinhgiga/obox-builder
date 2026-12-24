@@ -225,6 +225,8 @@ document.addEventListener("htmx:after:request", e => {
   const fieldError = result.querySelector("[data-field-error]")
   const form = e.target.closest("form")
   if (fieldError && form) {
+    form.querySelectorAll("[data-field-feedback]").forEach(feedback => feedback.remove())
+    form.querySelectorAll(".is-invalid").forEach(control => control.classList.remove("is-invalid"))
     const controls = Array.from(form.elements).filter(
       control => control.name === fieldError.dataset.fieldError
     )
