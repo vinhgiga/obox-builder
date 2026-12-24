@@ -44,7 +44,7 @@ from .services import (
 )
 
 
-@route
+@route()
 class ItemCrud(CrudView):
     label = "Thiết bị"
     model = Item
@@ -59,7 +59,7 @@ class ItemCrud(CrudView):
     search = ["code", "name"]
 
 
-@route
+@route()
 class TemplateCrud(CrudView):
     label = "Biểu mẫu"
     model = Template
@@ -68,13 +68,13 @@ class TemplateCrud(CrudView):
     before_update = prepare_orders
 
 
-@route
+@route()
 class TemplateItemCrud(CrudView):
     label = "Hạng mục"
     model = TemplateItem
 
 
-@route
+@route()
 class ScheduleCrud(CrudView):
     label = "Lịch định kỳ"
     model = Schedule
@@ -84,14 +84,14 @@ class ScheduleCrud(CrudView):
     before_delete = purge_future
 
 
-@route
+@route()
 class ExecutionCreate(CreateView):
     model = Execution
     fields = ["item_id", "template_id", "planned_date"]
     after_create = create_items
 
 
-@route
+@route()
 class ExecutionDelete(DeleteView):
     model = Execution
     fields = ["planned_date"]
@@ -113,12 +113,12 @@ class Sheet:
     ]
 
 
-@route
+@route()
 class ExecutionRead(Sheet, DetailView):
     pass
 
 
-@route
+@route()
 class ExecutionUpdate(Sheet, UpdateView):
     all_ok = Button("Tất cả OK", fill=("[name$=-status]", "OK"))
     smart_fill = Button("Điền gợi ý", onclick=smart_fill, variant="outline")
@@ -147,7 +147,7 @@ class ExecutionToolbar(ViewNode):
     clear = c.Badge(icon=c.Icon("x"), variant="light", size="md", radius="xl")
 
 
-@route
+@route()
 class ExecutionGrid(GridView):
     toolbar = ExecutionToolbar
     label = "Danh sách"
@@ -184,15 +184,13 @@ class ExecutionGrid(GridView):
     ]
 
 
-@route
+@route(path="/checksheet/execution/overdue", name="checksheet.execution.overdue")
 class OverdueGrid(ExecutionGrid):
-    path = "/checksheet/execution/overdue"
-    name = "checksheet.execution.overdue"
     label = "Quá hạn"
     where = OVERDUE
 
 
-@route
+@route()
 class ExecutionCalendar(CalendarView):
     label = "Lịch"
     model = Execution
@@ -208,7 +206,7 @@ class ExecutionCalendar(CalendarView):
     ]
 
 
-@route
+@route()
 class Dashboard(Page):
     label = "Tổng quan"
     template_name = "checksheet/dashboard.html"
@@ -247,7 +245,7 @@ def search(ctx, queryset):
     }
 
 
-@route
+@route()
 class QueryPage(Page):
     label = "Tra cứu"
     period = DatePickerInput(required=True, mode="range", presets=["last_month", "this_month"])
@@ -276,14 +274,13 @@ class QueryPage(Page):
     )
 
 
-@route
+@route()
 class LookupPage(Page):
     label = "Tìm thiết bị"
     device = Autocomplete(data=Item, value="code", label="name")
 
 
-@route
+@route(perm={"create": None})
 class SurveyCrud(CrudView):
     fields = ["feedback"]
     model = Survey
-    perm = {"create": None}

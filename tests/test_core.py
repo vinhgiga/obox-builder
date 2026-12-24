@@ -9,11 +9,9 @@ from obox.views import CrudView, derive, resolve, route
 def test_conventions():
     assert derive("poll", "question", "calendar").perm == "poll.question.list"
 
-    @route
+    @route(perm={"create": None}, path={"list": "/members"})
     class Users(CrudView):
         model = User
-        perm = {"create": None}
-        path = {"list": "/members"}
 
     specs = {s.action: s for s in resolve(Users, "team")}
     assert specs["list"].path == "/members"
@@ -38,3 +36,37 @@ def test_graph():
 
     with pytest.raises(ValueError, match="wrong"):
         graph(Missing)
+
+
+@pytest.mark.parametrize("key", ["path", "name", "perm"])
+def test_route_rejects_legacy_options(key):
+    class Base(CrudView):
+        pass
+
+    setattr(Base, key, {})
+    with pytest.raises(TypeError, match=rf"@route\({key}="):
+        route()(Base)
+
+    class Child(Base):
+        pass
+
+    with pytest.raises(TypeError, match=rf"@route\({key}="):
+        route()(Child)
+
+
+def test_route_requires_parentheses():
+    with pytest.raises(TypeError, match="positional"):
+        route(CrudView)
+
+
+def test_subclass_has_independent_routes():
+    @route(perm={"create": None})
+    class Base(CrudView):
+        model = User
+
+    @route()
+    class Child(Base):
+        pass
+
+    specs = {s.action: s for s in resolve(Child, "team")}
+    assert specs["create"].perm == "team.user.create"

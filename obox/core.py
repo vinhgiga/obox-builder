@@ -232,12 +232,7 @@ class Registry:
                                     path(child, key)
                         where(obj.model, obj.where)
                     for spec in resolve(obj, app):
-                        if (
-                            issubclass(obj, Page)
-                            and nodes
-                            and "perm" not in obj.route_options
-                            and not hasattr(obj, "perm")
-                        ):
+                        if issubclass(obj, Page) and nodes and "perm" not in obj.route_options:
                             spec.perm = (
                                 auth.AnyOf(
                                     *(

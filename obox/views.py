@@ -72,9 +72,6 @@ class DeleteView(View):
 class CrudView(View):
     save_options = True
     actions = ("list", "read", "create", "update", "delete")
-    path: dict[str, str] = {}
-    perm: dict[str, str | None] = {}
-    name: dict[str, str] = {}
 
 
 class AppConfig:
@@ -123,15 +120,18 @@ def derive(app: str, source: str, action: str):
     )
 
 
-def route(cls: Any = None, **opts: Any):
+def route(**opts: Any):
     if opts.keys() - {"path", "perm", "name"}:
         raise TypeError(opts)
 
-    def register(view: type[View]):
+    def register[V: View](view: type[V]) -> type[V]:
+        for key in ("path", "name", "perm"):
+            if hasattr(view, key):
+                raise TypeError(f"Move {view.__name__}.{key} to @route({key}=...)")
         view.route_options = opts
         return view
 
-    return register(cls) if cls else register
+    return register
 
 
 def resolve(view: type[View], app: str):
@@ -146,10 +146,8 @@ def resolve(view: type[View], app: str):
     for action in view.actions if crud else [view.action]:
         spec = derive(getattr(view, "app", app), source, action)
         spec.view = view
-        for key in ("path", "perm", "name"):
-            value = view.route_options.get(
-                key, getattr(view, key, {} if crud else getattr(spec, key))
-            )
+        for key in view.route_options:
+            value = view.route_options[key]
             if crud:
                 if not isinstance(value, dict) or value.keys() - set(view.actions):
                     raise ValueError(f"{view}.{key}")

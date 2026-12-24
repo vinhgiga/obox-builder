@@ -187,7 +187,7 @@ class RolePermission(Model):
     permission_id: Mapped[int] = fk(Permission, ondelete="CASCADE")
 
 
-@route
+@route()
 class Users(GridView):
     label = "Users"
     model = User
@@ -202,14 +202,14 @@ class Users(GridView):
     }
 
 
-@route
+@route()
 class UserRead(DetailView):
     label = "User"
     model = User
     fields = ["username", "display_name", "email", "is_active", "is_superuser"]
 
 
-@route
+@route()
 class UserCreate(CreateView):
     label = "User"
     model = User
@@ -229,7 +229,7 @@ class UserCreate(CreateView):
         await save_user_roles(ctx, obj)
 
 
-@route
+@route()
 class UserUpdate(UpdateView):
     label = "User"
     model = User
@@ -251,7 +251,7 @@ class UserUpdate(UpdateView):
         await save_user_roles(ctx, obj)
 
 
-@route
+@route()
 class Roles(GridView):
     label = "Roles"
     model = Role
@@ -261,14 +261,14 @@ class Roles(GridView):
     row_actions = [Link("auth.role.delete", label="Delete", perm="auth.role.delete")]
 
 
-@route
+@route()
 class RoleRead(DetailView):
     label = "Role"
     model = Role
     fields = ["name"]
 
 
-@route
+@route()
 class RoleCreate(CreateView):
     label = "Role"
     model = Role
@@ -288,7 +288,7 @@ class RoleCreate(CreateView):
         await save_role_permissions(ctx, obj)
 
 
-@route
+@route()
 class RoleUpdate(UpdateView):
     label = "Role"
     model = Role
@@ -308,7 +308,7 @@ class RoleUpdate(UpdateView):
         await save_role_permissions(ctx, obj)
 
 
-@route
+@route()
 class RoleDelete(DeleteView):
     label = "Role"
     model = Role

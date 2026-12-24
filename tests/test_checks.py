@@ -27,16 +27,12 @@ def test_boot_rejects_bad_definitions(monkeypatch, problem, expected):
     view.__module__ = views.__name__
     if problem == "unknown":
         view.fields = ["no_such_column"]
-    if problem == "permission":
-        view.perm = ""
-    monkeypatch.setattr(
-        views,
-        "Bad",
-        obox.route(path="/test")(view) if problem == "permission" else obox.route(view),
-        raising=False,
+    options = (
+        {"path": "/test", "name": "checksheet.bad.view", "perm": ""}
+        if problem == "permission"
+        else {}
     )
-    if problem == "permission":
-        view.route_options["name"] = "checksheet.bad.view"
+    monkeypatch.setattr(views, "Bad", obox.route(**options)(view), raising=False)
     with pytest.raises(ValueError, match=expected):
         obox.create_app(obox.Settings(SECRET_KEY="test", INSTALLED_APPS=settings.INSTALLED_APPS))
 
