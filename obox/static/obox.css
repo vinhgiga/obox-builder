@@ -42,7 +42,7 @@ dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backd
 .component-slot{display:contents}
 .obox-xs{font-size:10px}.obox-sm{font-size:11px}.obox-md{font-size:12px}.obox-lg{font-size:14px}.obox-xl{font-size:16px}
 .radius-xs{border-radius:2px}.radius-sm{border-radius:4px}.radius-md{border-radius:8px}.radius-lg{border-radius:12px}.radius-xl{border-radius:99px}
-.account-form{max-width:420px}.chart{height:270px}
+.account-form{max-width:420px}.chart{height:270px}.chart-summary{display:flex;justify-content:center;gap:1.5rem;margin-top:.5rem;font-size:.875rem}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.metrics a{color:#13695e}.metrics .component:first-child a{color:#c34444}
 .checkrow{display:grid;grid-template-columns:2fr 1fr 3fr;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #e4e9ed}
 .stamp{float:right;border:3px double #bd2138;color:#bd2138;transform:rotate(-6deg);text-align:center;padding:.65rem;border-radius:6px;font-weight:bold}

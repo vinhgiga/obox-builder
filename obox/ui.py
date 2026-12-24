@@ -177,6 +177,7 @@ class Bar(Number):
     x: Any
     y: Aggregate | Mapping[str, Aggregate]
     order = None
+    summary = False
 
 
 class Card(Component):

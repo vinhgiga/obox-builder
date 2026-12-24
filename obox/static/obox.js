@@ -38,7 +38,22 @@ function charts() {
         maintainAspectRatio: false,
         animation: false,
         interaction: { mode: "index", intersect: false, axis: "x" },
-        plugins: { legend: { display: grouped && datasets.length > 1, position: "bottom" } },
+        plugins: {
+          legend: {
+            display: grouped && datasets.length > 1,
+            position: "bottom",
+            labels: {
+              generateLabels(chart) {
+                return Chart.defaults.plugins.legend.labels.generateLabels(chart).map(item => {
+                  const total = chart.data.datasets[item.datasetIndex]?.total
+                  if (total == null) return item
+                  const formatted = new Intl.NumberFormat(document.documentElement.lang).format(total)
+                  return { ...item, text: `${item.text}: ${formatted}` }
+                })
+              }
+            }
+          }
+        },
         scales: { y: { beginAtZero: true, ticks: {
           precision: 0,
           callback: value => new Intl.NumberFormat(document.documentElement.lang).format(value)

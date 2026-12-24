@@ -168,6 +168,11 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
 
         if isinstance(c.y, Mapping):
             colors = ("#4385f5", "#176757", "#d97706", "#7c3aed")
+            totals = (
+                [sum(row[index + 1] or 0 for row in rows) for index in range(len(aggregates))]
+                if c.summary
+                else []
+            )
             urls = [
                 [point_url(row[0], row[index], aggregate.where) for row in rows]
                 for index, aggregate in enumerate(aggregates.values(), 1)
@@ -182,16 +187,20 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                             "backgroundColor": colors[index % len(colors)],
                             "borderRadius": 4,
                             "maxBarThickness": 72,
+                            **({"total": totals[index]} if c.summary else {}),
                         }
                         for index, label in enumerate(aggregates)
                     ],
                     "urls": urls,
-                }
+                },
             }
         points: list[list[Any]] = []
         for x, y in rows:
             points.append([str(x), y, point_url(x, y, c.y.where)])
-        return {"points": points}
+        summary = (
+            [{"label": "Count", "value": sum(row[1] or 0 for row in rows)}] if c.summary else []
+        )
+        return {"points": points, "summary": summary}
     if isinstance(c, (ui.Number, ui.Badge)):
         query = (
             c.query
