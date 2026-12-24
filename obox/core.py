@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -28,6 +29,7 @@ from sqlalchemy.orm import with_loader_criteria
 from starlette.datastructures import FormData, QueryParams
 
 from . import auth, ui
+from .assets import route_url, static_url
 from .db import Database, Model, label
 from .i18n import Localization
 from .query import encode, field, path, where
@@ -39,6 +41,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     SECRET_KEY: str
     DEBUG: bool = False
+    STATIC_BASE_URL: str | None = None
     LOGO: str | None = None
     FAVICON: str | None = None
     INSTALLED_APPS: list[str] = ["obox.auth"]
@@ -473,16 +476,14 @@ class Context:
             route = self.paths[name]
         if "where" in kw:
             kw["where"] = encode(kw["where"])
-        return (
-            self.request.scope.get("root_path", "")
-            + str(route)
-            + ("?" + urlencode(kw, doseq=True) if kw else "")
-        )
+        url = route + ("?" + urlencode(kw, doseq=True) if kw else "")
+        return route_url(self.request, name, url)
 
     def render(self, template: str, **kw: Any):
         return self.reg.env.get_template(template).render(
             ctx=self,
             url_for=self.url,
+            static_url=partial(static_url, self.request),
             csrf=self.request.session["csrf"],
             _=self.locale.gettext,
             pgettext=self.locale.pgettext,

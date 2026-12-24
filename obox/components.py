@@ -154,7 +154,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
         labels = (
             date_labels(ctx, m, c.x, condition) if isinstance(c.x, Bucket) and not c.order else []
         )
-        rows = list(await ctx.db.execute(stmt))
+        rows: list[Any] = list(await ctx.db.execute(stmt))
         if labels:
             indexed = {row[0]: row for row in rows}
             zeros = (0,) * len(aggregates)

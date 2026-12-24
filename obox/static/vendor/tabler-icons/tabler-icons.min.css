@@ -12,6 +12,7 @@
   line-height: 1;
 }
 .ti-alert-triangle::before { content: "\ea06"; }
+.ti-apps::before { content: "\ebb6"; }
 .ti-arrow-down::before { content: "\ea16"; }
 .ti-arrow-up::before { content: "\ea25"; }
 .ti-arrows-sort::before { content: "\eb5a"; }

@@ -14,17 +14,17 @@ import secrets
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
+from fastapi import HTTPException as APIException
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
-from sqlalchemy import UniqueConstraint, event, select
+from sqlalchemy import Index, Table, UniqueConstraint, event, select
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
+from .assets import Assets, mount_assets, route_url, static_url
 from .auth import LOGIN, Permission, RolePermission, User, UserRole
 from .core import Context, Registry, current
 from .db import utcnow
@@ -59,8 +59,10 @@ def duplicate_fields(reg: Registry, exc: IntegrityError) -> list[str]:
         for model in reg.database.models.values():
             if table_name and model.__tablename__ != table_name:
                 continue
-            table = model.__table__
-            constraints = [c for c in table.constraints if isinstance(c, UniqueConstraint)]
+            table = cast("Table", model.__table__)
+            constraints: list[UniqueConstraint | Index] = [
+                c for c in table.constraints if isinstance(c, UniqueConstraint)
+            ]
             constraints.extend(i for i in table.indexes if i.unique)
             for constraint in constraints:
                 if constraint.name == constraint_name:
@@ -68,7 +70,7 @@ def duplicate_fields(reg: Registry, exc: IntegrityError) -> list[str]:
                     break
             if columns:
                 break
-    fields = []
+    fields: list[str] = []
     for table_name, column_name in columns:
         model = reg.database.models.get(table_name)
         if model and column_name in model.__table__.columns:
@@ -256,9 +258,14 @@ def create_app(settings: Settings | ModuleType):
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "same-origin",
                 "X-Frame-Options": "DENY",
-                "Content-Language": locale.language,
             }
         )
+        if isinstance(request.scope.get("endpoint"), Assets):
+            response.headers.setdefault("Cache-Control", "no-store")
+            return response
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers.setdefault("Cache-Control", "private, no-cache")
+        response.headers["Content-Language"] = locale.language
         vary = [value.strip() for value in response.headers.get("Vary", "").split(",") if value]
         if "accept-language" not in (value.lower() for value in vary):
             vary.append("Accept-Language")
@@ -280,11 +287,7 @@ def create_app(settings: Settings | ModuleType):
         max_age=reg.settings.SESSION_IDLE,
         https_only=not reg.settings.DEBUG,
     )
-    app.mount(
-        "/static/obox", StaticFiles(directory=Path(__file__).parent / "static"), name="static"
-    )
-    if Path("static").is_dir():
-        app.mount("/static", StaticFiles(directory="static"), name="project_static")
+    mount_assets(app, reg.settings.DEBUG, reg.settings.STATIC_BASE_URL)
 
     def mount(
         path: str, name: str, methods: list[str] | tuple[str, ...], spec: RouteSpec | None = None
@@ -342,6 +345,12 @@ def create_app(settings: Settings | ModuleType):
 
     @app.exception_handler(HTTPException)
     async def error(request: Request, exc: HTTPException):
+        if isinstance(request.scope.get("endpoint"), Assets) or request.url.path.startswith(
+            request.scope.get("root_path", "") + "/static/v/"
+        ):
+            response = HTMLResponse("", exc.status_code, headers=exc.headers)
+            response.headers["Cache-Control"] = "no-store"
+            return response
         locale = getattr(request.state, "obox_locale", reg.localization.default)
         detail = cast("str | dict[str, object]", exc.detail)
         field = None
@@ -349,6 +358,10 @@ def create_app(settings: Settings | ModuleType):
             field, message = str(detail["field"]), str(detail["message"])
         else:
             message = locale.gettext(str(detail))
+
+        def url_for(name: str, **kw: str):
+            return route_url(request, name, str(app.url_path_for(name, **kw)))
+
         html = reg.env.get_template("error.html").render(
             locale=locale,
             _=locale.gettext,
@@ -356,9 +369,8 @@ def create_app(settings: Settings | ModuleType):
             message=message,
             field=field,
             fragment=request.headers.get("HX-Request"),
-            root=request.scope.get("root_path", ""),
-            favicon=reg.settings.FAVICON,
-            url_for=app.url_path_for,
+            favicon=static_url(request, reg.settings.FAVICON or ""),
+            url_for=url_for,
         )
         return HTMLResponse(html, exc.status_code, headers=exc.headers)
 
@@ -369,7 +381,7 @@ def create_app(settings: Settings | ModuleType):
             message = locale.gettext(gettext_noop("This value already exists."))
             if len(fields) == 1:
                 return await error(
-                    request, HTTPException(422, {"field": fields[0], "message": message})
+                    request, APIException(422, {"field": fields[0], "message": message})
                 )
             return await error(request, HTTPException(422, message))
         return await error(
