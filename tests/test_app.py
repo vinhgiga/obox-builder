@@ -1,5 +1,7 @@
 import asyncio
+import json
 import re
+from datetime import date
 
 from checksheet.models import Execution
 from sqlalchemy import func, select
@@ -94,6 +96,52 @@ async def test_race(client):
         *(c.post(EDIT, data={**form(c), "intent": "approve"}) for _ in range(2))
     )
     assert sorted(x.status_code for x in r) == [303, 409]
+
+
+async def test_bar_date_filter(client, monkeypatch):
+    from checksheet.views import Dashboard
+    from obox.query import Count
+
+    client.today = date(2026, 12, 1)
+    await create(client)
+    chart = Dashboard.monthly
+    monkeypatch.setattr(
+        chart, "where", {"planned_date": {"gte": date(2026, 11, 1), "lt": date(2027, 2, 1)}}
+    )
+    url = "/checksheet/dashboard/_c/monthly"
+
+    async def points():
+        html = (await client.get(url)).text
+        return json.loads(re.search("data-chart='([^']+)'", html)[1])
+
+    single = await points()
+    assert single[0] == ["2026-11", 0, None]
+    assert single[1][:2] == ["2026-12", 1]
+    assert single[2] == ["2027-01", 0, None]
+    monkeypatch.setattr(
+        chart, "y", {"all": Count(), "done": Count(where={"check_date": {"not": None}})}
+    )
+    grouped = await points()
+    assert grouped["labels"] == [row[0] for row in single]
+    assert [item["data"] for item in grouped["datasets"]] == [[0, 1, 0], [0, 0, 0]]
+    assert grouped["urls"][1] == [None] * 3
+    assert "Motor" in (await client.get(grouped["urls"][0][1])).text
+
+    monkeypatch.setattr(
+        chart,
+        "where",
+        lambda ctx, qs: {
+            "AND": [
+                {"planned_date": {"gte": "2027-04-01"}},
+                {"planned_date": {"lte": "2028-03-31"}},
+            ]
+        },
+    )
+    fiscal = await points()
+    assert len(fiscal["labels"]) == 12
+    assert fiscal["labels"][0] == "2027-04"
+    assert fiscal["labels"][-1] == "2028-03"
+    assert fiscal["datasets"][0]["data"] == [0] * 12
 
 
 async def test_dashboard(client):

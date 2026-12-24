@@ -17,7 +17,7 @@ from markupsafe import Markup
 from . import ui
 from .core import call
 from .i18n import gettext_noop
-from .query import Bucket, Count, Query, field, loaders, where
+from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
 from .screens import bulk, link, value
 
 
@@ -54,16 +54,57 @@ def read(ctx: Context, c: Component):
     return raw
 
 
+def next_period(start: date, unit: str) -> date:
+    if unit == "year":
+        return start.replace(year=start.year + 1)
+    if unit == "month":
+        return (start + timedelta(days=32)).replace(day=1)
+    return start + timedelta(days=1)
+
+
 def bucket(key: Any, x: Any):
     if not isinstance(key, Bucket):
         return {key: x}
     start = date.fromisoformat(x + {"year": "-01-01", "month": "-01", "day": ""}[key.unit])
-    end = start + timedelta(days=1)
+    return {key.field: {"gte": start, "lt": next_period(start, key.unit)}}
+
+
+def date_labels(ctx: Context, model: Any, key: Bucket, condition: Any) -> list[str]:
+    _, column = path(model, key.field)
+    if column.type.python_type is not date:
+        return []
+    starts: list[date] = []
+    ends: list[date] = []
+
+    def collect(filters: Any):
+        if isinstance(filters, Predicate):
+            filters = filters.where
+        if not filters:
+            return
+        for part in filters.get("AND", []):
+            collect(part)
+        bounds = filters.get(key.field)
+        if isinstance(bounds, Mapping):
+            for op, target in (("gte", starts), ("gt", starts), ("lt", ends), ("lte", ends)):
+                if op in bounds:
+                    day = coerce(column, bounds[op], ctx)
+                    if isinstance(day, date):
+                        target.append(day + timedelta(days=1) if op in ("gt", "lte") else day)
+
+    collect(condition)
+    if not starts or not ends or max(starts) >= min(ends):
+        return []
+    start, end = max(starts), min(ends)
     if key.unit == "month":
-        end = (start + timedelta(days=32)).replace(day=1)
-    if key.unit == "year":
-        end = start.replace(year=start.year + 1)
-    return {key.field: {"gte": start, "lt": end}}
+        start = start.replace(day=1)
+    elif key.unit == "year":
+        start = start.replace(month=1, day=1)
+    fmt = {"year": "%Y", "month": "%Y-%m", "day": "%Y-%m-%d"}[key.unit]
+    labels: list[str] = []
+    while start < end:
+        labels.append(start.strftime(fmt))
+        start = next_period(start, key.unit)
+    return labels
 
 
 async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
@@ -110,28 +151,26 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
         ).compile(ctx)
         if c.query and c.query.aggs:
             stmt = c.query.compile(ctx).where(where(m, condition, ctx))
+        labels = (
+            date_labels(ctx, m, c.x, condition) if isinstance(c.x, Bucket) and not c.order else []
+        )
         rows = list(await ctx.db.execute(stmt))
+        if labels:
+            indexed = {row[0]: row for row in rows}
+            zeros = (0,) * len(aggregates)
+            rows = [indexed.get(label, (label, *zeros)) for label in labels]
+
+        def point_url(x: Any, value: Any, predicate: Any):
+            if not c.drilldown or (labels and not value):
+                return None
+            filters = [condition or {}, predicate or {}, bucket(c.x, x)]
+            return link(ctx, m, "list", where={"AND": filters})
+
         if isinstance(c.y, Mapping):
             colors = ("#4385f5", "#176757", "#d97706", "#7c3aed")
             urls = [
-                [
-                    link(
-                        ctx,
-                        m,
-                        "list",
-                        where={
-                            "AND": [
-                                condition or {},
-                                aggregate.where or {},
-                                bucket(c.x, row[0]),
-                            ]
-                        },
-                    )
-                    if c.drilldown
-                    else None
-                    for row in rows
-                ]
-                for aggregate in aggregates.values()
+                [point_url(row[0], row[index], aggregate.where) for row in rows]
+                for index, aggregate in enumerate(aggregates.values(), 1)
             ]
             return {
                 "points": {
@@ -151,12 +190,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
             }
         points: list[list[Any]] = []
         for x, y in rows:
-            url = (
-                link(ctx, m, "list", where={"AND": [condition or {}, bucket(c.x, x)]})
-                if c.drilldown
-                else None
-            )
-            points.append([str(x), y, url])
+            points.append([str(x), y, point_url(x, y, c.y.where)])
         return {"points": points}
     if isinstance(c, (ui.Number, ui.Badge)):
         query = (
