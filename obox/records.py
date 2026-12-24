@@ -64,6 +64,7 @@ async def inputs(
                 }
             )
             continue
+        widget = (widgets or {}).get(key)
         if is_attachment(m, key):
             root = root or obj
             result.append(
@@ -71,6 +72,7 @@ async def inputs(
                     "key": key,
                     "name": name,
                     "kind": "files",
+                    "widget": widget or ui.Attachments,
                     "files": []
                     if inspect(obj).transient
                     else await files(ctx, root, obj, key, name, save),
@@ -81,7 +83,6 @@ async def inputs(
         attr = field(m, key)
         c = inspect(m).columns[key]
         typ = c.type.python_type
-        widget = (widgets or {}).get(key)
         kind = {
             date: "date",
             datetime: "datetime-local",

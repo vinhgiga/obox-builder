@@ -21,12 +21,15 @@
 </div>
 {% endmacro %}
 {% macro attachments(f) %}
-<obox-attachments>
+<obox-attachments{% if f.widget.compact %} class="compact"{% endif %}>
   {% if not f.readonly %}
   <button type="button" class="btn btn-sm file-attach{% if not f.files %} file-dropzone{% endif %}" data-attach>{{ icon('ti-paperclip') }}{{ _('Attach file') }}<span class="file-drop-label">{{ _('Drop files here or click to choose') }}</span></button>
   <input type="file" multiple hidden name="{{ f.name }}">
   <template>{{ card(f) }}</template>
   {% endif %}
   <div class="file-list">{% for file in f.files %}{{ card(f, file) }}{% endfor %}</div>
+  {% if f.widget.visible_count is not none %}
+  <button type="button" class="file-more btn btn-link btn-sm" hidden data-count="{{ f.widget.visible_count }}" data-less="{{ _('Show less') }}"></button>
+  {% endif %}
 </obox-attachments>
 {% endmacro %}

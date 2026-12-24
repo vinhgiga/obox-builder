@@ -68,6 +68,20 @@ async def test_browser(client, monkeypatch, tmp_path):
                 {"name": "two.txt", "mimeType": "text/plain", "buffer": b"two"}
             )
             cards = page.locator(".file-card")
+            more = page.locator(".file-more").first
+            assert not await more.is_visible()
+            await picker.set_input_files(
+                {"name": "three.txt", "mimeType": "text/plain", "buffer": b"three"}
+            )
+            assert await more.inner_text() == "+1 more"
+            assert not await cards.last.is_visible()
+            await more.click()
+            assert await cards.last.is_visible()
+            await more.click()
+            assert not await cards.last.is_visible()
+            await more.click()
+            await cards.last.locator("[data-remove]").click()
+            assert not await more.is_visible()
             await cards.last.locator("[draggable=true]").drag_to(
                 cards.first, target_position={"x": 10, "y": 10}
             )

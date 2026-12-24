@@ -195,6 +195,11 @@ class Inline(Component):
         self.relation = relation
 
 
+class Attachments(Component):
+    visible_count: int | None = 2
+    compact = False
+
+
 class SegmentedControl(Select):
     kind = "radio"
     option_colors: Mapping[str, str] = {}

@@ -315,6 +315,11 @@ obox-picker{display:block}
 obox-attachments,.checkrow>div{display:block;min-width:0}
 .file-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr));gap:.65rem}
 .file-list:not(:empty){margin-top:.45rem}
+obox-attachments.compact .file-list{display:flex;flex-wrap:wrap;gap:.4rem}
+obox-attachments.compact .file-card{width:7rem;max-width:100%}
+obox-attachments.compact .file-image{height:4rem;aspect-ratio:auto}
+obox-attachments.compact .file-bar{height:1.8rem;padding:.1rem;font-size:.65rem}
+obox-attachments.compact .file-bar :is(button,a:not(.file-name)){width:1rem;height:1.2rem}
 .file-card{min-width:0;border:1px solid #dce1e7;border-radius:.45rem;overflow:hidden;box-shadow:0 1px 3px #1225390d;align-self:start}
 .file-image,.file-bar button{border:none;padding:0;background:transparent}
 .file-image{display:block;width:100%;aspect-ratio:1.2;background:#f5f7fa;cursor:zoom-in}

@@ -3,7 +3,21 @@ customElements.define("obox-attachments", class extends HTMLElement {
     const list = this.querySelector(".file-list")
     const input = this.querySelector("input[type=file]")
     const cards = () => [...list.children]
+    const more = this.querySelector(".file-more")
+    const update = (expanded = more?.ariaExpanded === "true") => {
+      if (!more) return
+      const limit = Math.max(0, Number(more.dataset.count))
+      const extra = list.childElementCount - limit
+      more.hidden = extra <= 0
+      if (more.hidden) expanded = false
+      more.ariaExpanded = String(expanded)
+      if (!more.hidden) more.textContent = expanded ? more.dataset.less : `+${extra} more`
+      cards().forEach((card, i) => { card.hidden = !expanded && i >= limit })
+    }
+    if (more) more.onclick = () => update(more.ariaExpanded !== "true")
+    update()
     const sync = () => {
+      update()
       const transfer = new DataTransfer()
       for (const card of cards()) if (card.file) transfer.items.add(card.file)
       input.files = transfer.files
@@ -100,7 +114,9 @@ customElements.define("obox-attachments", class extends HTMLElement {
       if (!e.target.matches("button[draggable]")) return
       const card = e.target.closest(".file-card")
       if (["ArrowLeft", "ArrowUp"].includes(e.key)) card.previousElementSibling?.before(card)
-      else if (["ArrowRight", "ArrowDown"].includes(e.key)) card.nextElementSibling?.after(card)
+      else if (["ArrowRight", "ArrowDown"].includes(e.key)) {
+        if (!card.nextElementSibling?.hidden) card.nextElementSibling?.after(card)
+      }
       else return
       e.preventDefault()
       e.target.focus()
