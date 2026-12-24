@@ -1396,6 +1396,9 @@ msgstr "Trang tiếp"
 msgid "Data already exists or is in use."
 msgstr "Dữ liệu trùng hoặc đang được sử dụng"
 
+msgid "This value already exists."
+msgstr "Giá trị này đã tồn tại."
+
 msgid "Invalid current or new password"
 msgstr "Mật khẩu không hợp lệ"
 

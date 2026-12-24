@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from .core import Context, Registry, Settings
     from .views import RouteSpec
 import json
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -19,7 +20,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import event, select
+from sqlalchemy import UniqueConstraint, event, select
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
@@ -35,6 +36,44 @@ def redirect(ctx: Context, url: str):
     if ctx.hx and not ctx.request.headers.get("HX-Boosted"):
         return HTMLResponse("", headers={"HX-Redirect": url})
     return RedirectResponse(url, 303)
+
+
+def duplicate_fields(reg: Registry, exc: IntegrityError) -> list[str]:
+    original = exc.orig
+    message = str(original)
+    match = re.search(r"UNIQUE constraint failed: (.+)", message)
+    columns: list[tuple[str, str]] = []
+    if match:
+        for name in match[1].split(", "):
+            table, separator, column = name.rpartition(".")
+            if separator:
+                columns.append((table.strip('"`[] '), column.strip('"`[] ')))
+    else:
+        diagnostic = getattr(original, "diag", None)
+        constraint_name = getattr(original, "constraint_name", None) or getattr(
+            diagnostic, "constraint_name", None
+        )
+        table_name = getattr(original, "table_name", None) or getattr(
+            diagnostic, "table_name", None
+        )
+        for model in reg.database.models.values():
+            if table_name and model.__tablename__ != table_name:
+                continue
+            table = model.__table__
+            constraints = [c for c in table.constraints if isinstance(c, UniqueConstraint)]
+            constraints.extend(i for i in table.indexes if i.unique)
+            for constraint in constraints:
+                if constraint.name == constraint_name:
+                    columns.extend((table.name, column.name) for column in constraint.columns)
+                    break
+            if columns:
+                break
+    fields = []
+    for table_name, column_name in columns:
+        model = reg.database.models.get(table_name)
+        if model and column_name in model.__table__.columns:
+            fields.append(column_name)
+    return list(dict.fromkeys(fields)) if len(fields) == len(columns) else []
 
 
 async def identify(ctx: Context):
@@ -129,7 +168,7 @@ async def download(ctx: Context):
     ctx.require(spec.perm)
     if not await ctx.db.scalar(ctx.q(model).where(model.id == file.root_id)):
         raise HTTPException(404)
-    preview = file.image_type if 'preview' in ctx.request.query_params else None
+    preview = file.image_type if "preview" in ctx.request.query_params else None
     return FileResponse(
         ctx.settings.MEDIA_ROOT / file.storage_key,
         filename=file.filename,
@@ -188,9 +227,7 @@ async def dispatch(ctx: Context, name: str, spec: RouteSpec | None):
     if name == "obox.files.read":
         return await download(ctx)
     if name == "home":
-        apps = [
-            (app, ctx.reg.apps[app].name or app.replace("_", " ").title()) for app in ctx.tabs
-        ]
+        apps = [(app, ctx.reg.apps[app].name or app.replace("_", " ").title()) for app in ctx.tabs]
         return HTMLResponse(ctx.render("index.html", apps=apps))
     for app, tabs in ctx.tabs.items():
         if name == app:
@@ -326,7 +363,15 @@ def create_app(settings: Settings | ModuleType):
         return HTMLResponse(html, exc.status_code, headers=exc.headers)
 
     @app.exception_handler(IntegrityError)
-    async def conflict(request: Request, exc: Exception):
+    async def conflict(request: Request, exc: IntegrityError):
+        if fields := duplicate_fields(reg, exc):
+            locale = getattr(request.state, "obox_locale", reg.localization.default)
+            message = locale.gettext(gettext_noop("This value already exists."))
+            if len(fields) == 1:
+                return await error(
+                    request, HTTPException(422, {"field": fields[0], "message": message})
+                )
+            return await error(request, HTTPException(422, message))
         return await error(
             request, HTTPException(422, gettext_noop("Data already exists or is in use."))
         )
