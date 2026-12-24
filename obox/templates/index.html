@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block content %}
+<div class="container-xl py-4">
+  <h1 class="page-title">{{ _('Applications') }}</h1>
+  <div class="row row-cards">
+    {% for app, name in apps %}
+    <div class="col-sm-6 col-lg-4">
+      <a class="card card-link" href="{{ url_for(app) }}">
+        <div class="card-body">
+          <h2 class="card-title">{{ _(name) }}</h2>
+          {{ icon('ti-apps') }}
+        </div>
+      </a>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

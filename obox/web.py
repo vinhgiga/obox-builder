@@ -185,13 +185,14 @@ async def dispatch(ctx: Context, name: str, spec: RouteSpec | None):
         return await account(ctx, name)
     if name == "obox.files.read":
         return await download(ctx)
-    for app, tabs in ctx.tabs.items():
-        if name in ("home", app):
-            return redirect(ctx, ctx.url(tabs[0][1][0].name))
     if name == "home":
-        for route in ctx.reg.routes.values():
-            if route.action in ("list", "view") and ctx.has_perm(route.perm):
-                return redirect(ctx, ctx.url(route.name))
+        apps = [
+            (app, ctx.reg.apps[app].name or app.replace("_", " ").title()) for app in ctx.tabs
+        ]
+        return HTMLResponse(ctx.render("index.html", apps=apps))
+    for app, tabs in ctx.tabs.items():
+        if name == app:
+            return redirect(ctx, ctx.url(tabs[0][1][0].name))
     raise HTTPException(403)
 
 
