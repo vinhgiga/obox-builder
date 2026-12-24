@@ -52,6 +52,7 @@
 {% endblock %}
 {% if 'create' in destinations %}<button type="submit" class="btn" name="_save" value="create">{{ _('Save and add another') }}</button>{% endif %}
 {% if 'update' in destinations %}<button type="submit" class="btn" name="_save" value="update">{{ _('Save and continue editing') }}</button>{% endif %}
+{% if delete_url %}<a class="btn btn-outline-danger ms-auto" href="{{ delete_url }}">{{ icon("ti-trash") }}{{ _('Delete') }}</a>{% endif %}
 {% elif mode=='delete' and not locked %}<button type="submit" class="btn btn-danger">{{ icon("ti-trash") }}{{ _('Confirm delete') }}</button>{% endif %}
 {% if fragment and not navigation %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}</div></form>
 {% endblock %}

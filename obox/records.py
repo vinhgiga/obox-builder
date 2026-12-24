@@ -364,6 +364,7 @@ async def record(ctx: Context):
         readonly=readonly,
         locked=locked,
         destinations=destinations,
+        delete_url=link(ctx, m, "delete", obj.id) if mode == "update" and not locked else None,
         record_list=link(ctx, m, "list") if mode in ("read", "update") else None,
         mode=mode,
     )
