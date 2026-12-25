@@ -1,7 +1,7 @@
-{% macro badge(label, color="blue", url=none, classes="") %}
+{% macro badge(label, color="blue", url=none, classes="", modal=true) %}
   {% set tag = "a" if url else "span" %}
   <{{ tag }} class="badge bg-{{ color }}-lt {{ classes }}" title="{{ label }}"
-      {% if url %}href="{{ url }}" hx-get="{{ url }}" hx-target="#modal"{% endif %}>
+      {% if url %}href="{{ url }}"{% if modal %} hx-get="{{ url }}" hx-target="#modal"{% endif %}{% endif %}>
     {% if caller is defined %}{{ caller() }}{% else %}{{ label }}{% endif %}
   </{{ tag }}>
 {% endmacro %}

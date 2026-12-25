@@ -49,8 +49,23 @@ class GridView(View):
     action = "list"
 
 
+@dataclass(frozen=True)
+class CalendarEvent:
+    title: str
+    subtitle: str = ""
+    color: str = "blue"
+    tag: str | None = None
+    tag_color: str | None = None
+
+
 class CalendarView(View):
     action = "calendar"
+    modal = True
+    event_limit = 3
+
+    @staticmethod
+    def event(obj: Any) -> CalendarEvent | None:
+        return None
 
 
 class DetailView(View):

@@ -30,9 +30,18 @@ dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backd
 .btn:is([data-step],[data-record-close]){flex:none;width:32px;height:32px}
 .record-nav [data-step] .icon{transform:rotate(90deg)}
 #modal .record-actions{position:sticky;bottom:0;z-index:5;margin:1rem -1rem -1rem;padding:.75rem 1rem;background:var(--tblr-bg-surface,#fff);border-top:1px solid #e4e9ed;box-shadow:0 -4px 10px #1225390d}
-.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dfe6ed;border:1px solid #dfe6ed;border-radius:10px;overflow:hidden}
-.month>*{background:white;padding:.6rem}.month div{min-height:100px}.month .muted{background:#f1f4f7}.month a{display:block;overflow-wrap:anywhere}
-.month .event{display:block;white-space:normal;overflow-wrap:anywhere;text-align:start;line-height:1.4;padding:4px 7px;margin-top:5px}
+.month{display:grid;min-width:840px;min-height:100%;grid-template-rows:max-content;grid-auto-rows:minmax(100px,auto);grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dfe6ed;border:1px solid #dfe6ed;border-radius:10px;overflow:hidden}
+.month>*{background:white;padding:.6rem}.month .muted{background:#f1f4f7}.month a{display:block;overflow-wrap:anywhere}
+.month .event{display:block;font-size:12px;letter-spacing:normal;white-space:normal;overflow-wrap:anywhere;text-align:start;line-height:1.4;padding:4px 7px;margin-top:5px}
+.month > b { text-align: center; font-size: 12px; color: #52647a }
+.month > div { padding: 5px; min-width: 0 }
+.month summary { list-style: none; cursor: pointer; border-radius: 6px }
+.month summary:hover, .month details[open] { background: #edf5ff }
+.month summary::after { content: "+"; float: right; margin: -26px 8px 0; color: #206bc4; font-size: 18px }
+.month time { display: block; margin: auto; width: 28px; line-height: 28px; text-align: center; border-radius: 50% }
+.month [aria-current] { background: #206bc4; color: white }
+.month details a { padding: 5px; font-size: 13px }
+.month .event > span { color: color-mix(in srgb, currentColor 60%, black) }
 .month a.event:hover{box-shadow:inset 0 0 0 1px;text-decoration:none}
 .month .event-more{margin-top:5px;padding:5px 8px;cursor:pointer}
 .month .event-more:hover{box-shadow:inset 0 0 0 1px}

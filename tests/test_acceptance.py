@@ -1,7 +1,8 @@
 import asyncio
 import re
 
-from checksheet.views import ExecutionUpdate, QueryPage
+from checksheet.views import ExecutionCalendar, ExecutionUpdate, QueryPage
+from obox import CalendarEvent
 from test_app import EDIT, create, form, login
 
 
@@ -26,6 +27,25 @@ async def test_edit_during_approval(client, monkeypatch):
     assert (await approval).status_code == 303
     assert (await edit).status_code == 409
     assert "stamp" in (await c.get(EDIT)).text
+
+
+async def test_calendar_events(client, monkeypatch):
+    await create(client)
+    await create(client)
+    monkeypatch.setattr(ExecutionCalendar, "modal", False)
+    monkeypatch.setattr(ExecutionCalendar, "event_limit", 1)
+
+    def event(obj):
+        return CalendarEvent(f"{obj.item.code} · <Test>", "Running", "orange", "NG", "danger")
+
+    monkeypatch.setattr(ExecutionCalendar, "event", staticmethod(event))
+    html = (await client.get("/checksheet/execution/calendar")).text
+    assert html.count('class="badge bg-orange-lt event"') == 2
+    assert html.count('class="text-danger">NG</b>') == 2
+    assert html.count("· &lt;Test&gt;") == 4
+    assert 'aria-current="date"' in html
+    assert 'class="day-events"' in html
+    assert 'hx-get=' not in html.split('<div class="month">')[1].split("</main>")[0]
 
 
 async def test_live_pagination_and_navigation(client, monkeypatch):

@@ -19,7 +19,7 @@ from sqlalchemy import false, func, inspect, select
 from .core import call
 from .i18n import gettext_noop
 from .query import Count, FilterError, Query, Search, loaders, path, where
-from .views import CrudView
+from .views import CalendarEvent, CalendarView, CrudView
 
 CLIENT_MESSAGES = [
     gettext_noop("Drag to reorder or use ↑ ↓"),
@@ -375,11 +375,13 @@ async def month(ctx: Context):
     if "component" in ctx.request.path_params:
         return await partial(ctx)
     stmt = ctx.queryset.options(*loaders(m, v.fields or ()))
-    events: dict[date, list[tuple[str, str | None]]] = {}
+    format_event = v.event if issubclass(v, CalendarView) else None
+    events: dict[date, list[tuple[str | CalendarEvent, str | None]]] = {}
     for obj in await ctx.db.scalars(stmt):
+        event = format_event(obj) if format_event else None
         events.setdefault(getattr(obj, v.date_field), []).append(
             (
-                " · ".join(str(ctx.locale.format(value(obj, f))) for f in v.fields or ()),
+                event or " · ".join(str(ctx.locale.format(value(obj, f))) for f in v.fields or ()),
                 link(ctx, m, "update", obj.id) or link(ctx, m, "read", obj.id),
             )
         )

@@ -1,13 +1,47 @@
-{% extends "base.html" %}{% from "icons.html" import icon with context %}
-{% from "badge.html" import badge %}
+{% extends "base.html" %}
+{% from "icons.html" import icon with context %}
 {% from "day_events.html" import day_events with context %}
+
+{% from "badge.html" import badge %}
 {% block toolbar %}
-<strong><a href="{{ prev }}" aria-label="{{ _('Previous month') }}">{{ icon("ti-chevron-left") }}</a> {{ localize(first,'month') }} <a href="{{ next }}" aria-label="{{ _('Next month') }}">{{ icon("ti-chevron-right") }}</a></strong>
+<a class="btn btn-sm rounded-pill px-3" href="{{ url_for(spec.name) }}">{{ _("Today") }}</a>
+<a class="grid-action" href="{{ prev }}" aria-label="{{ _('Previous month') }}">{{ icon("ti-chevron-left") }}</a>
+<strong class="text-nowrap">{{ localize(first, "month") }}</strong>
+<a class="grid-action" href="{{ next }}" aria-label="{{ _('Next month') }}">{{ icon("ti-chevron-right") }}</a>
 {% endblock %}
+
 {% block content %}
-<div class="month">{% for label in ctx.locale.weekdays %}<b>{{ label }}</b>{% endfor %}
-{% for week in weeks %}{% for d in week %}<div class="{{ 'muted' if d.month!=first.month }}">
-<details><summary class="{{ 'text-primary' if d==ctx.today() }}">{{ localize(d.day) }}</summary>
-{% for title,url in add(d) %}<a href="{{ url }}" hx-get="{{ url }}" hx-target="#modal">{{ icon("ti-plus") }} {{ _(title) }}</a>{% endfor %}</details>
-{% call(title, url) day_events(d, events.get(d, [])) %}{{ badge(title, url=url, classes="event") }}{% endcall %}
-</div>{% endfor %}{% endfor %}</div>{% endblock %}
+{% set today = ctx.today() %}
+<div class="month">
+  {% for label in ctx.locale.weekdays %}<b>{{ label }}</b>{% endfor %}
+  {% for week in weeks %}
+    {% for d in week %}
+      <div class="{{ 'muted' if d.month != first.month }}">
+        {% set actions = add(d) %}
+        {% if actions %}<details name="create"><summary title="{{ localize(d) }}">{% endif %}
+        <time datetime="{{ d }}" {% if d == today %}aria-current="date"{% endif %}>{{ localize(d.day) }}</time>
+        {% if actions %}
+          </summary>
+          {% for label, url in actions %}
+            <a href="{{ url }}"{% if view.modal %} hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon("ti-plus") }} {{ _(label) }}</a>
+          {% endfor %}
+          </details>
+        {% endif %}
+        {% call(event, url) day_events(d, events.get(d, []), view.event_limit) %}
+          {% if event is string %}
+            {{ badge(event, url=url, classes="event", modal=view.modal) }}
+          {% else %}
+            {% call badge(event.title, event.color, url, "event", view.modal) %}
+              <span>
+                <strong class="d-block text-truncate">{{ event.title }}</strong>
+                {{ event.subtitle }}
+                {% if event.tag %}{% if event.subtitle %} · {% endif %}<b{% if event.tag_color %} class="text-{{ event.tag_color }}"{% endif %}>{{ event.tag }}</b>{% endif %}
+              </span>
+            {% endcall %}
+          {% endif %}
+        {% endcall %}
+      </div>
+    {% endfor %}
+  {% endfor %}
+</div>
+{% endblock %}

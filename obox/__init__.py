@@ -4,6 +4,7 @@ from .auth import LOGIN, AllOf, AnyOf, AuthBackend, PasswordError, PasswordValid
 from .core import Settings, on, url_for
 from .views import (
     AppConfig,
+    CalendarEvent,
     CalendarView,
     CreateView,
     CrudView,
@@ -23,6 +24,7 @@ __all__ = [
     "AnyOf",
     "AppConfig",
     "AuthBackend",
+    "CalendarEvent",
     "CalendarView",
     "CreateView",
     "CrudView",
