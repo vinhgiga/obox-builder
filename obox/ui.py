@@ -55,6 +55,7 @@ class Component:
 
 class TextInput(Component):
     kind = "text"
+    empty_value = ""
     field_name: str | None = None
     placeholder = ""
 
@@ -186,6 +187,8 @@ class Card(Component):
 
 class Inline(Component):
     dynamic = False
+    headers: Sequence[str] = ()
+    columns: str = ""
     readonly_fields: Sequence[str] = ()
     fields: Sequence[str]
     widgets: dict[str, Any] = {}

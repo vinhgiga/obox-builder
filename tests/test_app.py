@@ -53,6 +53,38 @@ async def test_mixed_fields(client, monkeypatch):
     assert "Safety" not in page
 
 
+async def test_inline_layout(client, monkeypatch, tmp_path):
+    from checksheet.views import ExecutionRead
+
+    await create(client)
+    inline = ExecutionRead.inlines[0]
+    monkeypatch.setattr(inline, "headers", ["Item", "Result", "Files"])
+    monkeypatch.setattr(inline, "columns", "2fr auto 1fr")
+    monkeypatch.setattr(inline, "readonly_fields", ["template_item.name", "template_item.order"])
+    monkeypatch.setattr(inline.widgets["status"], "empty_value", "Pending")
+    page = (await client.get(BASE + "/1")).text
+    assert '--inline-columns:2fr auto 1fr' in page
+    assert page.count("checkrow-header") == 1
+    assert "<span>Result</span>" in page
+    assert 'Oil</span><span class="d-block">1</span>' in page
+    assert page.count(">Pending</span>") == 2
+    assert (await client.post(EDIT, data=form(client))).status_code == 303
+    page = (await client.get(BASE + "/1")).text
+    assert 'bg-success text-white">OK</span>' in page
+    assert 'bg-danger text-white">NG</span>' in page
+
+    loader = client.reg.env.loader
+    monkeypatch.setattr(loader, "searchpath", [str(tmp_path), *loader.searchpath])
+    (tmp_path / "items.html").write_text(
+        "{{ inline.relation }}:{{ rows|length }} {{ control(rows[0][2][0]) }}"
+    )
+    monkeypatch.setattr(inline, "template_name", "items.html")
+    page = (await client.get(EDIT)).text
+    assert "items:2" in page
+    assert 'name="items-0-status"' in page
+    assert "checkrow-header" not in page
+
+
 async def test_sheet(client):
     c = client
     await create(c)

@@ -51,6 +51,7 @@ async def inputs(
     m = type(obj)
     for key in names:
         name = prefix + key
+        widget = (widgets or {}).get(key)
         if key in readonly_fields:
             label = ctx.spec.view.labels.get(key) or path(m, key)[1].info.get("label") or key
             result.append(
@@ -59,12 +60,13 @@ async def inputs(
                     "name": name,
                     "kind": "text",
                     "val": value(obj, key),
+                    "widget": widget,
+                    "option_colors": getattr(widget, "option_colors", {}),
                     "readonly": True,
                     "required": False,
                 }
             )
             continue
-        widget = (widgets or {}).get(key)
         if is_attachment(m, key):
             root = root or obj
             result.append(
@@ -173,6 +175,7 @@ async def inputs(
                 "name": name,
                 "kind": kind,
                 "options": options,
+                "widget": widget,
                 "option_colors": getattr(widget, "option_colors", {}),
                 "val": initial,
                 "readonly": locked,

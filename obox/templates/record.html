@@ -26,7 +26,10 @@
 {% for f in form %}{% set tag = "div" if f.kind=="files" else "label" %}<{{ tag }} class="mb-3">{{ _(f.key) }}{% if f.required and not f.readonly %} <span class="text-danger" aria-hidden="true">*</span>{% endif %} {{ control(f) }}</{{ tag }}>{% endfor %}
 {% endblock %}
 {% block extra_fields %}{% endblock %}
-{% for inline,rows in groups %}<h3>{{ _(inline.title) }}</h3>
+{% for inline,rows in groups %}
+{% if inline.template_name %}{% include inline.template_name %}
+{% else %}
+<h3>{{ _(inline.title) }}</h3>
 {% if inline.dynamic %}
 {% if rows %}
 <div class="inline-items border rounded">
@@ -41,8 +44,18 @@
   {% endif %}
 </div>
 {% else %}<p>{{ _('No items yet') }}</p>{% endif %}
-{% else %}
-{% for row,prefix,controls in rows %}<div class="checkrow"><input type="hidden" name="{{ prefix }}id" value="{{ row.id }}"><span>{% for k in inline.readonly_fields %}{{ value(row,k) }}{% endfor %}</span>{% for f in controls %}<div>{{ control(f) }}</div>{% endfor %}</div>{% endfor %}
+{% elif rows %}
+<div{% if inline.columns %} style="--inline-columns:{{ inline.columns }}"{% endif %}>
+  {% if inline.headers %}<div class="checkrow checkrow-header">{% for header in inline.headers %}<span>{{ _(header) }}</span>{% endfor %}</div>{% endif %}
+  {% for row,prefix,controls in rows %}
+  <div class="checkrow">
+    <input type="hidden" name="{{ prefix }}id" value="{{ row.id }}">
+    {% if inline.readonly_fields %}<span>{% for k in inline.readonly_fields %}<span class="d-block">{{ value(row,k) }}</span>{% endfor %}</span>{% endif %}
+    {% for f in controls %}<div>{{ control(f) }}</div>{% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 {% endif %}{% endfor %}
 <div role="alert" class="alert alert-danger mt-3" hidden></div>
 <div class="d-flex flex-wrap gap-2 mt-3{% if navigation %} record-actions{% endif %}">{% if not readonly %}
