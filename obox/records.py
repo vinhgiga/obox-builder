@@ -109,9 +109,8 @@ async def inputs(
             options = [(e.value, e.value) for e in typ]
         elif c.info.get("choices"):
             options = [(str(x), str(x)) for x in c.info["choices"]]
-        widget_type = widget if isinstance(widget, type) else type(widget)
         if options or c.foreign_keys:
-            kind = "radio" if issubclass(widget_type, ui.SegmentedControl) else "select"
+            kind = "radio" if getattr(widget, "kind", None) == "radio" else "select"
         if isinstance(widget, ui.Textarea) or isinstance(c.type, Text):
             kind = "textarea"
         initial = value(obj, key)

@@ -126,6 +126,28 @@ async def test_shared_queryset(make_client, monkeypatch):
         assert not calls
 
 
+async def test_labeled_controls(make_client, monkeypatch):
+    class Controls(ViewNode):
+        term = c.TextInput("Search", show_label=True, description="By code")
+        scope = c.RadioGroup("Scope", options={"a": "All", "b": "Some"}, default="b")
+        device = c.RadioGroup("Device", data=Item, option_label="name")
+
+    monkeypatch.setattr(ExecutionGrid, "toolbar", Controls)
+    async with make_client() as client:
+        await login(client, "admin")
+        path = "/checksheet/execution/_c/"
+        html = (await client.get(path + "term")).text
+        assert 'for="input-term"' in html
+        assert "By code" in html
+        html = (await client.get(path + "scope")).text
+        assert 'value="b" checked' in " ".join(html.split())
+        html = (await client.get(path + "scope?scope=a")).text
+        assert 'value="a" checked' in " ".join(html.split())
+        html = (await client.get(path + "device")).text
+        assert "Device" in html
+        assert "Motor" in html
+
+
 async def test_segmented_control(make_client, monkeypatch):
     class Controls(ViewNode):
         category = c.SegmentedControl(

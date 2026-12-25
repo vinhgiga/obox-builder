@@ -42,6 +42,21 @@ def form(c):
     }
 
 
+async def test_radio_override(client, monkeypatch):
+    from checksheet.views import ExecutionCreate
+    from obox.ui import RadioGroup
+
+    monkeypatch.setattr(ExecutionCreate, "form_overrides", {"item_id": RadioGroup})
+    html = (await client.get(BASE + "/new")).text
+    assert 'id="radio-item_id-1"' in html
+    assert 'for="radio-item_id-1"' in html
+    assert "Motor" in html
+    response = await client.post(BASE + "/new", data={"item_id": "999"})
+    assert response.status_code == 422
+    assert "item_id" in response.text
+    await create(client)
+
+
 async def test_mixed_fields(client, monkeypatch):
     from checksheet.views import ExecutionUpdate
 

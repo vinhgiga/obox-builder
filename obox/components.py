@@ -47,6 +47,8 @@ def read(ctx: Context, c: Component):
             raise ValueError("range")
         return SimpleNamespace(start=start, end=end)
     raw = get(name)
+    if isinstance(c, ui.RadioGroup) and not post and raw is None:
+        return c.default
     if isinstance(c, ui.NumberInput) and raw:
         return float(raw)
     if isinstance(c, ui.Switch):
@@ -119,7 +121,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                 if isinstance(c.options, Mapping)
                 else [(x, x) for x in c.options]
             }
-        cols = list(dict.fromkeys([c.value, c.label or c.value]))
+        cols = c.option_columns()
         stmt = (
             Query(
                 m,

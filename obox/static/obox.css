@@ -318,7 +318,7 @@ obox-picker{display:block}
 .obox-picker-branch>.obox-picker-option{flex:1}
 .obox-picker-branch>button{border:0;padding:.2rem;background:transparent;color:inherit}
 .obox-picker-branch>button[aria-expanded="false"]>i{display:inline-block;transform:rotate(-90deg)}
-.inline-items tr:has(.form-check-input:checked){background:#fff0f0}
+.inline-items tr:has([data-delete-row]:checked){background:#fff0f0}
 
 #discard{width:min(23rem,94vw);padding:1.5rem}
 #image-preview{width:fit-content;max-width:94vw}

@@ -1,5 +1,58 @@
 {% from "datepicker.html" import datepicker with context %}
-{% macro control(f) %}
+{% macro _caption(label, required) -%}
+{{ _(label) }}{% if required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}
+{%- endmacro %}
+{% macro _aria(id, description, error) %}
+{% if description or error %}aria-describedby="{{ id }}-help"{% endif %}
+{% if error %}aria-invalid="true"{% endif %}
+{% endmacro %}
+{% macro _help(id, description, error) %}
+{% if description or error %}
+<div id="{{ id }}-help">
+  {% if description %}<div class="form-text">{{ _(description) }}</div>{% endif %}
+  {% for message in ([error] if error is string else error or []) if message %}<div class="invalid-feedback d-block">{{ _(message) }}</div>{% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro text_input(name, label="", value="", placeholder="", description="", error="", required=false, disabled=false, id=none, attrs={}, type="text", show_label=true, classes="", left="", right="") %}
+{% set id = id or "input-" ~ name %}
+{% if label and show_label %}<label class="form-label" for="{{ id }}">{{ _caption(label, required) }}</label>{% endif %}
+{% if left or right %}<div class="input-group">{{ left }}{% endif %}
+<input class="form-control{% if classes %} {{ classes }}{% endif %}{% if error %} is-invalid{% endif %}" id="{{ id }}" name="{{ name }}" type="{{ type }}"
+       value="{{ value if value is not none else '' }}" placeholder="{{ _(placeholder) }}"
+       {% if not (label and show_label) and 'aria-label' not in attrs %}aria-label="{{ _(label or name) }}"{% endif %}
+       {% if type=='number' and 'step' not in attrs %}step="any"{% endif %}
+       {{ 'required' if required }} {{ 'disabled' if disabled }} {{ _aria(id, description, error) }}{{ attrs|xmlattr }}>
+{% if left or right %}{{ right }}</div>{% endif %}
+{{ _help(id, description, error) }}
+{% endmacro %}
+
+{% macro radio(name, value, label, checked=false, description="", error="", required=false, disabled=false, id=none, attrs={}) %}
+{% set id = id or "radio-" ~ name ~ "-" ~ value %}
+<div class="form-check">
+  <input class="form-check-input" type="radio" id="{{ id }}" name="{{ name }}" value="{{ value }}"
+         {{ 'checked' if checked }} {{ 'required' if required }} {{ 'disabled' if disabled }} {{ _aria(id, description, error) }}{{ attrs|xmlattr }}>
+  <label class="form-check-label" for="{{ id }}">{{ _(label) }}</label>
+  {{ _help(id, description, error) }}
+</div>
+{% endmacro %}
+
+{% macro radio_group(name, options, label="", value=none, description="", option_descriptions={}, error="", required=false, disabled=false, id=none, attrs={}, show_label=true) %}
+{% set id = id or "radio-" ~ name %}
+<fieldset id="{{ id }}" data-radio-group {{ 'disabled' if disabled }} {{ _aria(id, description, error) }}{{ attrs|xmlattr }}>
+  <legend class="{{ 'form-label' if label and show_label else 'visually-hidden' }}">{{ _caption(label or name, required) }}</legend>
+  {% for k,l in (options.items() if options is mapping else options) %}
+  {{ radio(name, k, l, checked=value is not none and value|string==k|string, description=option_descriptions.get(k|string, ""), required=required, id=id ~ "-" ~ loop.index) }}
+  {% endfor %}
+  {{ _help(id, description, error) }}
+</fieldset>
+{% endmacro %}
+
+{% macro control(f, show_label=false) %}
+{% set id = "input-" ~ f.name %}
+{% set error = f.errors|default([]) %}
+{% set description = f.widget.description|default("") %}
 {% if f.kind=='files' %}
 {% from "attachments.html" import attachments with context %}{{ attachments(f) }}
 {% elif f.readonly %}
@@ -8,19 +61,42 @@
 {% elif f.val in (none, "") and f.widget.empty_value|default("") %}<span class="text-secondary">{{ f.widget.empty_value }}</span>
 {% else %}<strong>{{ localize(f.val) }}</strong>{% endif %}
 {% elif f.widget and f.widget.template_name %}{% include f.widget.template_name %}
-{% elif f.kind=='multiple' %}<select class="form-select" name="{{ f.name }}" multiple {{ 'required' if f.required }}>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if k in f.val|map('string') }}>{{ _(l) }}</option>{% endfor %}</select>
-{% elif f.kind=='select' %}<select class="form-select" name="{{ f.name }}" {{ 'required' if f.required }}><option></option>{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if f.val|string==k }}>{{ _(l) }}</option>{% endfor %}</select>
-{% elif f.kind=='radio' %}<div class="btn-group">{% for k,l in f.options %}<input class="btn-check" type="radio" id="{{ f.name }}-{{ k }}" name="{{ f.name }}" value="{{ k }}" {{ 'checked' if f.val|string==k }}><label class="btn btn-outline-{{ f.option_colors.get(k, 'primary') }}" for="{{ f.name }}-{{ k }}">{{ l }}</label>{% endfor %}</div>
-{% elif f.kind in ['date','datetime-local'] %}{{ datepicker(f.kind, f.key, value=f.val, name=f.name, required=f.required, readonly=f.readonly) }}
-{% elif f.kind=='textarea' %}<textarea class="form-control" name="{{ f.name }}" {{ 'required' if f.required }}>{{ f.val }}</textarea>
+{% elif f.kind=='radio' and not f.widget.segmented|default(false) %}
+{{ radio_group(f.name, f.options, label=f.key, value=f.val, description=description, error=error,
+               option_descriptions=f.widget.option_descriptions|default({}), required=f.required, show_label=show_label) }}
+{% elif f.kind not in ['multiple','select','radio','date','datetime-local','textarea','checkbox'] %}
+{{ text_input(f.name, label=f.key, value=f.val, placeholder=f.widget.placeholder|default(""), description=description,
+              error=error, required=f.required, type=f.kind, show_label=show_label) }}
+{% else %}
+{% if show_label and f.kind!='radio' %}<label class="form-label" for="{{ id }}">{{ _caption(f.key, f.required) }}</label>{% endif %}
+{% if f.kind in ['multiple','select'] %}
+<select id="{{ id }}" class="form-select" name="{{ f.name }}" {{ 'multiple' if f.kind=='multiple' }} {{ 'required' if f.required }} {{ _aria(id, description, error) }}>
+{% if f.kind=='select' %}<option></option>{% endif %}
+{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if (k in f.val|map('string') if f.kind=='multiple' else f.val|string==k) }}>{{ _(l) }}</option>{% endfor %}</select>
+{% elif f.kind=='radio' %}
+<fieldset data-radio-group {{ _aria(id, description, error) }}>
+<legend class="{{ 'form-label' if show_label else 'visually-hidden' }}">{{ _caption(f.key, f.required) }}</legend>
+<div class="btn-group">{% for k,l in f.options %}<input class="btn-check" type="radio" id="{{ id }}-{{ loop.index }}" name="{{ f.name }}" value="{{ k }}" {{ 'checked' if f.val|string==k }}><label class="btn btn-outline-{{ f.option_colors.get(k, 'primary') }}" for="{{ id }}-{{ loop.index }}">{{ l }}</label>{% endfor %}</div>
+</fieldset>
+{% elif f.kind in ['date','datetime-local'] %}{{ datepicker(f.kind, f.key, value=f.val, name=f.name, id=id if show_label else none, required=f.required, readonly=f.readonly) }}
+{% elif f.kind=='textarea' %}<textarea id="{{ id }}" class="form-control" {{ _aria(id, description, error) }} name="{{ f.name }}" {{ 'required' if f.required }}>{{ f.val }}</textarea>
 {% if f.required and f.errors is undefined %}<span class="invalid-feedback">{{ _('{field} is required', field=_(f.key)) }}</span>{% endif %}
-{% elif f.kind=='checkbox' %}<input type="checkbox" name="{{ f.name }}" {{ 'checked' if f.val }} {{ 'required' if f.required }}>
-{% else %}<input class="form-control" name="{{ f.name }}" aria-label="{{ f.key }}" type="{{ f.kind }}" {% if f.kind=='number' %}step="any"{% endif %} value="{{ f.val }}" {{ 'required' if f.required }}>{% endif %}
+{% elif f.kind=='checkbox' %}<input id="{{ id }}" type="checkbox" name="{{ f.name }}" {{ 'checked' if f.val }} {{ 'required' if f.required }} {{ _aria(id, description, error) }}>{% endif %}
+{{ _help(id, description, error) }}
+{% endif %}
+{% endmacro %}
+{% macro render_field(f) %}
+<div class="mb-3">
+{% if f.readonly or f.kind=='files' or (f.widget and f.widget.template_name) %}
+<div class="form-label">{{ _caption(f.key, f.required|default(false) and not f.readonly) }}</div>
+{{ control(f) }}
+{{ _help("input-" ~ f.name, "", f.errors|default([])) }}
+{% else %}{{ control(f, show_label=true) }}{% endif %}
+</div>
 {% endmacro %}
 {% macro render_form(form) %}
 {% for error in form.non_field_errors() %}<div class="alert alert-danger">{{ _(error) }}</div>{% endfor %}
-{% for f in form %}<label class="mb-3">{{ _(f.key) }} {{ control(f) }}
-{% for error in f.errors %}<span class="invalid-feedback d-block">{{ _(error) }}</span>{% endfor %}</label>{% endfor %}
+{% for f in form %}{{ render_field(f) }}{% endfor %}
 {% endmacro %}
 {% macro render_formset(formset) %}
 {% for name, value in formset.management_form.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}

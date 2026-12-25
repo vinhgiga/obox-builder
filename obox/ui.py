@@ -58,6 +58,8 @@ class TextInput(Component):
     empty_value = ""
     field_name: str | None = None
     placeholder = ""
+    description = ""
+    show_label = False
 
     def value_from_data(self, data: Mapping[str, Any], name: str) -> Any:
         return data.get(name)
@@ -85,6 +87,18 @@ class Select(TextInput):
     kind = "select"
     value = "id"
     options: Sequence[Any] | Mapping[str, str] = ()
+
+    def option_columns(self) -> list[str]:
+        label = getattr(self, "option_label", self.label)
+        return list(dict.fromkeys([self.value, label or self.value]))
+
+
+class RadioGroup(Select):
+    kind = "radio"
+    show_label = True
+    option_label = ""
+    option_descriptions: Mapping[str, str] = {}
+    default: Any = None
 
 
 class MultiSelect(Select):
@@ -205,6 +219,7 @@ class Attachments(Component):
 
 class SegmentedControl(Select):
     kind = "radio"
+    segmented = True
     option_colors: Mapping[str, str] = {}
 
 

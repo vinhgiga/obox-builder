@@ -121,8 +121,8 @@ document.addEventListener("click", e => {
   row.querySelector("input[type=text]")?.focus()
 })
 document.addEventListener("change", e => {
-  if (!e.target.matches(".inline-items .form-check-input")) return
-  const inputs = e.target.closest("tr").querySelectorAll(".form-control, .form-select")
+  if (!e.target.matches("[data-delete-row]")) return
+  const inputs = e.target.closest("tr").querySelectorAll(".form-control, .form-select, input[type=radio]")
   for (const input of inputs) input.disabled = e.target.checked
 })
 function recordList(list) {
@@ -241,7 +241,11 @@ document.addEventListener("htmx:after:request", e => {
   const form = e.target.closest("form")
   if (fieldError && form) {
     form.querySelectorAll("[data-field-feedback]").forEach(feedback => feedback.remove())
-    form.querySelectorAll(".is-invalid").forEach(control => control.classList.remove("is-invalid"))
+    form.querySelectorAll(".is-invalid[aria-errormessage]").forEach(control => {
+      control.classList.remove("is-invalid")
+      control.removeAttribute("aria-invalid")
+      control.removeAttribute("aria-errormessage")
+    })
     const controls = Array.from(form.elements).filter(
       control => control.name === fieldError.dataset.fieldError
     )
@@ -251,8 +255,13 @@ document.addEventListener("htmx:after:request", e => {
       feedback.className = "text-danger d-block"
       feedback.dataset.fieldFeedback = ""
       feedback.textContent = fieldError.textContent
-      controls.forEach(control => control.classList.add("is-invalid"))
-      const target = control.type === "radio" ? control.closest(".btn-group") : control
+      feedback.id = (control.id || control.name) + "-feedback"
+      controls.forEach(input => {
+        input.classList.add("is-invalid")
+        input.setAttribute("aria-invalid", "true")
+        input.setAttribute("aria-errormessage", feedback.id)
+      })
+      const target = control.type === "radio" ? control.closest("[data-radio-group], .btn-group") || control : control
       target.insertAdjacentElement("afterend", feedback)
       control.scrollIntoView({block: "nearest"})
       control.focus({preventScroll: true})

@@ -201,9 +201,8 @@ class Registry:
                             if not callable(c.where):
                                 where(c.data, c.where)
                             if isinstance(c, ui.Select):
-                                field(c.data, c.value)
-                                if c.label:
-                                    field(c.data, c.label)
+                                for column in c.option_columns():
+                                    field(c.data, column)
                             if isinstance(c, ui.Table):
                                 for key in ui.paths(c):
                                     path(c.data, key)

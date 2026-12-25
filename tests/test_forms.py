@@ -155,6 +155,53 @@ async def test_render_formset(client):
     assert "This field is required." in html
 
 
+async def test_field_macros(client):
+    template = client.reg.env.from_string("""
+        {% from "forms.html" import text_input, radio_group with context %}
+        {{ text_input("title", "Title", id="custom", attrs={"data-test": "<x>"},
+                      description="Help", error="Invalid", required=true) }}
+        {{ radio_group("scope", {"this": "This", "series": "Series"}, "Phạm vi",
+                       value="this", option_descriptions={"series": note}, disabled=true) }}
+    """)
+    html = template.render(_=str, note="<note>")
+    assert 'for="custom"' in html
+    assert 'data-test="&lt;x&gt;"' in html
+    assert 'aria-describedby="custom-help"' in html
+    assert 'aria-invalid="true"' in html
+    assert 'data-radio-group disabled' in html
+    assert "Phạm vi" in html
+    assert html.count("checked") == 1
+    assert 'value="this"' in html
+    assert 'for="radio-scope-2"' in html
+    assert "&lt;note&gt;" in html
+
+
+async def test_radio_form(client):
+    class Survey(forms.Form):
+        answer = forms.ChoiceField(
+            label="Answer",
+            choices=[(0, "No"), (1, "Yes")],
+            widget=forms.RadioGroup(option_descriptions={"0": "Skip"}),
+        )
+
+    template = client.reg.env.from_string(
+        '{% from "forms.html" import render_form with context %}{{ render_form(form) }}'
+    )
+    form = Survey({"row-answer": "0"}, prefix="row")
+    html = template.render(form=form, _=str)
+    assert form.cleaned_data == {"answer": 0}
+    assert 'id="radio-row-answer-1"' in html
+    assert html.count("checked") == 1
+    assert 'aria-describedby="radio-row-answer-1-help"' in html
+    assert "Skip" in html
+    invalid = Survey({"answer": "2"})
+    html = template.render(form=invalid, _=str)
+    assert "Select a valid choice." in html
+    assert "checked" not in html
+    assert 'aria-invalid="true"' in html
+    assert "required" in html
+
+
 async def test_custom_widget(client):
     class UpperInput(forms.TextInput):
         def value_from_data(self, data, name):

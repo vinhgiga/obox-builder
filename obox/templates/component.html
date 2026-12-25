@@ -1,4 +1,5 @@
 {% from "icons.html" import icon with context %}
+{% from "forms.html" import text_input, radio_group with context %}
 {% from "datepicker.html" import datepicker with context %}
 {% from "selects.html" import multi_select with context %}
 {% set name=c.field_name|default(none) or c.name %}
@@ -26,6 +27,9 @@
 {% elif kind=='Link' %}{% set dest=ctx.reg.routes[c.target] %}{% if ctx.has_perm(dest.perm) %}<a class="btn {{ c.classes|default('') }}" href="{{ url_for(c.target,id=ctx.obj.id) if "{id}" in dest.path else url_for(c.target) }}">{{ caption() }}</a>{% endif %}
 {% elif kind=='FileInput' %}<input type="file" name="{{ name }}" multiple>
 {% elif kind=='NumberInput' %}<input type="number" class="form-control" name="{{ name }}">
+{% elif kind=='RadioGroup' %}
+{{ radio_group(name, options, label=c.label, value=ctx.params.get(name, c.default), description=c.description,
+               option_descriptions=c.option_descriptions, required=c.required, id="radio-" ~ c.name, show_label=c.show_label) }}
 {% elif kind=='SegmentedControl' %}
 <div class="segmented-control" role="group" aria-label="{{ _(c.label) }}">
   {% if c.label %}<span>{{ _(c.label) }}</span>{% endif %}
@@ -50,7 +54,12 @@
 {% elif kind in ['Table','PivotTable'] %}<div class="table-responsive"><table class="table"><thead><tr><th></th>{% for h in headers %}<th>{{ _(h) }}</th>{% endfor %}</tr></thead><tbody>
 {% for url,cells in rows %}<tr><td>{% if url %}<a href="{{ url }}">{{ _('View') }}</a>{% endif %}</td>{% for cell in cells %}<td>{{ localize(cell) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
 {% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button type="button" class="btn" hx-get="{{ ctx.component_url(c.name,page=n) }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}
-{% elif custom is defined %}{{ custom }}{% else %}
+{% elif custom is defined %}{{ custom }}
+{% elif kind=='TextInput' and c.kind!='checkbox' %}
+{{ text_input(name, c.label, ctx.params.get(name,''), c.placeholder, c.description, required=c.required, id="input-" ~ c.name,
+              type=c.kind, show_label=c.show_label, classes="form-control-" ~ c.size ~ " radius-" ~ c.radius,
+              left=leading() if slots else "", right=slots.right_section|default('')) }}
+{% else %}
 {% if slots %}<div class="input-group">{{ leading() }}{% endif %}
 <input class="form-control form-control-{{ c.size }} radius-{{ c.radius }}" name="{{ name }}" type="{{ c.kind }}"
        aria-label="{{ _(c.label or c.name) }}" placeholder="{{ _(c.placeholder) }}"

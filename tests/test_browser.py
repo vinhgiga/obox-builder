@@ -198,6 +198,7 @@ async def test_browser(client, monkeypatch, tmp_path):
                 await page.goto(url + "/checksheet/item/57/edit", referer=listing)
                 await page.click('[data-step="1"]')
                 await page.wait_for_selector('[name=code][value=B054]')
+                await page.wait_for_selector('[data-step="-1"]:enabled')
                 await page.fill("[name=code]", "changed")
                 await page.click('[data-step="-1"]')
                 await page.click('#discard [value="cancel"]')
