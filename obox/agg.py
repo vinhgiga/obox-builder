@@ -1,1 +1,3 @@
-from .ui import Number as Number
+from .ui import Number
+
+__all__ = ["Number"]

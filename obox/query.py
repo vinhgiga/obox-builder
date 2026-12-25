@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from .db import Model
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from operator import attrgetter
 
 from sqlalchemy import and_, false, func, inspect, or_, select, true
@@ -126,9 +126,14 @@ def coerce(c: Any, v: Any, ctx: Context | None = None):
     if isinstance(v, list):
         raise ValueError("Expected scalar")
     typ = c.type.python_type
+    if typ is datetime:
+        stamp = v if isinstance(v, datetime) else datetime.fromisoformat(str(v))
+        if stamp.tzinfo is None and ctx:
+            stamp = stamp.replace(tzinfo=ctx.locale.timezone)
+        return stamp.astimezone(UTC) if stamp.tzinfo else stamp
     if isinstance(v, typ):
         return v
-    if typ in (date, datetime):
+    if typ is date:
         return typ.fromisoformat(str(v))
     if typ is bool:
         return v in ("true", "on", "1", 1)
@@ -173,7 +178,27 @@ def compare(c: Any, value: Any, ctx: Context | None, name: str = ""):
             raise FilterError(
                 gettext_noop("Invalid operator '{operator}' for '{field}'."), operator=k, field=name
             )
-        val = coerce(c, v, ctx)
+        if (
+            ctx
+            and c.type.python_type is datetime
+            and (
+                (isinstance(v, str) and len(v) == 10)
+                or type(v) is date
+                or (isinstance(v, dict) and cast("dict[str,Any]", v).get("$") == "today")
+            )
+        ):
+            day: Any = coerce(c, v, ctx)
+            if isinstance(day, datetime):
+                day = ctx.local(day).date()
+            if op in ("eq", "le", "gt"):
+                end = coerce(c, day + timedelta(days=1), ctx)
+                if op == "eq":
+                    terms.append(c >= coerce(c, day, ctx))
+                terms.append(c >= end if op == "gt" else c < end)
+                continue
+            val = coerce(c, day, ctx)
+        else:
+            val = coerce(c, v, ctx)
         if val is None and op != "eq":
             if ctx is not None:
                 raise ValueError(k)
@@ -378,6 +403,9 @@ class Query:
                     or ctx.database.engines[ctx.database.aliases[m.__tablename__]].dialect.name
                     == "sqlite"
                 )
+                if ctx and c.type.python_type is datetime:
+                    zone = ctx.settings.TIMEZONE
+                    c = func.obox_local(c, zone) if sqlite else func.timezone(zone, c)
                 cols[key.field] = (
                     func.strftime(
                         fmt.replace("YYYY", "%Y").replace("MM", "%m").replace("DD", "%d"), c

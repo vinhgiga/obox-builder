@@ -798,7 +798,6 @@ source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
     { name = "alembic" },
-    { name = "asyncpg" },
     { name = "babel" },
     { name = "fastapi" },
     { name = "itsdangerous" },
@@ -806,26 +805,36 @@ dependencies = [
     { name = "pwdlib", extra = ["argon2"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
-    { name = "python-dateutil" },
     { name = "python-multipart" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "starlette" },
     { name = "typer" },
     { name = "typing-extensions" },
     { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
+[package.optional-dependencies]
+postgres = [
+    { name = "asyncpg" },
+]
+
 [package.dev-dependencies]
 browser = [
     { name = "playwright" },
 ]
+checksheet = [
+    { name = "python-dateutil" },
+]
 dev = [
+    { name = "asyncpg" },
     { name = "djlint" },
     { name = "httpx" },
     { name = "pre-commit" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "python-dateutil" },
     { name = "ruff" },
 ]
 
@@ -833,7 +842,7 @@ dev = [
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.22,<1" },
     { name = "alembic", specifier = ">=1.16,<2" },
-    { name = "asyncpg", specifier = ">=0.30,<1" },
+    { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.30,<1" },
     { name = "babel", specifier = ">=2.18,<3" },
     { name = "fastapi", specifier = ">=0.143.3,<1" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
@@ -841,24 +850,28 @@ requires-dist = [
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.3,<1" },
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "pydantic-settings", specifier = ">=2.10,<3" },
-    { name = "python-dateutil", specifier = ">=4.0.0" },
     { name = "python-multipart", specifier = ">=0.0.34,<1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.54,<2.1" },
+    { name = "starlette", specifier = ">=1.10,<2" },
     { name = "typer", specifier = ">=0.16,<1" },
     { name = "typing-extensions", specifier = ">=4.13,<5" },
     { name = "tzdata", specifier = ">=2025.2" },
     { name = "uvicorn", specifier = ">=0.34,<1" },
 ]
+provides-extras = ["postgres"]
 
 [package.metadata.requires-dev]
 browser = [{ name = "playwright", specifier = ">=1.50,<2" }]
+checksheet = [{ name = "python-dateutil", specifier = ">=4.0.0" }]
 dev = [
+    { name = "asyncpg", specifier = ">=0.30,<1" },
     { name = "djlint", specifier = ">=1.54.9" },
     { name = "httpx" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "python-dateutil", specifier = ">=4.0.0" },
     { name = "ruff" },
 ]
 

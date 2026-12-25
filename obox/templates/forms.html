@@ -61,6 +61,13 @@
 {% elif f.val in (none, "") and f.widget.empty_value|default("") %}<span class="text-secondary">{{ f.widget.empty_value }}</span>
 {% else %}<strong>{{ localize(f.val) }}</strong>{% endif %}
 {% elif f.widget and f.widget.template_name %}{% include f.widget.template_name %}
+{% elif f.kind=='autocomplete' %}
+{% if show_label %}<label class="form-label" for="{{ id }}">{{ _caption(f.key, f.required) }}</label>{% endif %}
+<obox-lookup data-url="{{ ctx.request.url.path }}" data-key="{{ f.lookup }}" data-min="{{ f.widget.min_chars|default(2) }}" data-invalid="{{ _('Invalid value for {field}', field=_(f.key)) }}">
+<input type="hidden" name="{{ f.name }}" value="{{ f.val }}">
+<input class="form-control" type="search" autocomplete="off" id="{{ id }}" list="opts-{{ id }}" value="{{ f.label_value|default('') }}" {{ 'required' if f.required }}>
+<datalist id="opts-{{ id }}"></datalist>
+</obox-lookup>
 {% elif f.kind=='radio' and not f.widget.segmented|default(false) %}
 {{ radio_group(f.name, f.options, label=f.key, value=f.val, description=description, error=error,
                option_descriptions=f.widget.option_descriptions|default({}), required=f.required, show_label=show_label) }}

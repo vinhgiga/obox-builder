@@ -1077,7 +1077,7 @@ msgstr "Xem thêm"
 msgid "Show records when these conditions match"
 msgstr "Hiện bản ghi thỏa các điều kiện sau"
 
-#: obox/templates/account.html
+#: obox/templates/login.html obox/templates/password.html
 msgid "Show password"
 msgstr "Hiện mật khẩu"
 
@@ -1699,3 +1699,18 @@ msgstr "Phương thức yêu cầu không được hỗ trợ."
 
 msgid "Too Many Requests"
 msgstr "Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau."
+
+msgid "more"
+msgstr "mục khác"
+
+msgid "Enter at least {limit} characters."
+msgstr "Nhập ít nhất {limit} ký tự."
+
+msgid "Enter at most {limit} characters."
+msgstr "Nhập tối đa {limit} ký tự."
+
+msgid "Enter a value of at least {limit}."
+msgstr "Nhập giá trị từ {limit} trở lên."
+
+msgid "Enter a value of at most {limit}."
+msgstr "Nhập giá trị tối đa là {limit}."

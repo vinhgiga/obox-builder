@@ -3,15 +3,29 @@ import os
 import socket
 
 import pytest
+import settings
 import uvicorn
 from checksheet.models import Item
 from checksheet.views import ItemCrud
 from obox.ui import SegmentedControl
-from test_app import PASSWORD, create
+from test_app import PASSWORD, create, login
+
+
+@pytest.fixture
+async def browser_client(make_client):
+    async with make_client(INSTALLED_APPS=[*settings.INSTALLED_APPS, "sample"]) as c:
+        await login(c, "admin")
+        await c.post("/sample/category/new", data={"name": "Demo"})
+        result = await c.post(
+            "/sample/entry/new", data={"category_id": "1", "at": "2026-12-25 10:00"}
+        )
+        assert result.status_code == 303
+        yield c
 
 
 @pytest.mark.skipif(not os.getenv("OBOX_BROWSER"), reason="set OBOX_BROWSER with browser group")
-async def test_browser(client, monkeypatch, tmp_path):
+async def test_browser(browser_client, monkeypatch, tmp_path):
+    client = browser_client
     from playwright.async_api import async_playwright
 
     await create(client)
@@ -73,7 +87,7 @@ async def test_browser(client, monkeypatch, tmp_path):
             await picker.set_input_files(
                 {"name": "three.txt", "mimeType": "text/plain", "buffer": b"three"}
             )
-            assert await more.inner_text() == "+1 more"
+            assert await more.inner_text() == "+1 mục khác"
             assert not await cards.last.is_visible()
             await more.click()
             assert await cards.last.is_visible()
@@ -172,7 +186,7 @@ async def test_browser(client, monkeypatch, tmp_path):
             await page.wait_for_selector("#error-category.text-danger")
             await page.select_option("[name=category]", "A")
             await page.click("details:has([name=devices]) summary")
-            await page.click('[name=devices][value=AX]')
+            await page.click("[name=devices][value=AX]")
             await page.keyboard.press("Escape")
             for key in ("start", "end"):
                 await page.fill(f"[name=period-{key}]", str(client.today))
@@ -197,7 +211,7 @@ async def test_browser(client, monkeypatch, tmp_path):
                 await page.goto(listing)
                 await page.goto(url + "/checksheet/item/57/edit", referer=listing)
                 await page.click('[data-step="1"]')
-                await page.wait_for_selector('[name=code][value=B054]')
+                await page.wait_for_selector("[name=code][value=B054]")
                 await page.wait_for_selector('[data-step="-1"]:enabled')
                 await page.fill("[name=code]", "changed")
                 await page.click('[data-step="-1"]')
@@ -263,9 +277,9 @@ async def test_browser(client, monkeypatch, tmp_path):
             following = page.locator('[data-step="1"]')
             assert await following.is_disabled()
             await previous.click()
-            await page.wait_for_selector('dialog [name=code][value=B078]')
+            await page.wait_for_selector("dialog [name=code][value=B078]")
             await following.click()
-            await page.wait_for_selector('dialog [name=code][value=B079]')
+            await page.wait_for_selector("dialog [name=code][value=B079]")
             await page.click(".record-nav button:last-child")
             await page.locator(".grid-scroll").evaluate("el => el.scrollTop = 0")
             await page.get_by_text("category · B (80)").click()
@@ -291,12 +305,23 @@ async def test_browser(client, monkeypatch, tmp_path):
                 await create(client)
             await page.goto(calendar)
             assert await page.locator(".event:visible").count() == 3
-            await page.get_by_text("+2 more", exact=True).click()
+            await page.get_by_text("+2 mục khác", exact=True).click()
             extra = page.locator(".day-events:visible .event")
             assert await extra.count() == 2
             await extra.first.click()
             await page.wait_for_selector("#modal[open]")
             assert not await extra.count()
+            client.reg.settings.FK_AUTOCOMPLETE_THRESHOLD = 0
+            await page.goto(url + "/sample/entry/1/edit")
+            lookup = page.locator("obox-lookup input[type=search]")
+            assert await lookup.input_value() == "Demo"
+            await lookup.fill("De")
+            await page.wait_for_selector("obox-lookup option", state="attached")
+            await lookup.fill("Demo (#1)")
+            assert await page.input_value("[name=category_id]") == "1"
+            assert await page.input_value("[name=at]") == "2026-12-25 10:00"
+            await page.click("main button.btn-primary")
+            await page.wait_for_url("**/sample/entry")
             assert not errors
             await browser.close()
     finally:

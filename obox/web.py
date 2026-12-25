@@ -9,25 +9,25 @@ if TYPE_CHECKING:
     from .core import Context, Registry, Settings
     from .views import RouteSpec
 import json
+import logging
 import re
 import secrets
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi import HTTPException as APIException
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from sqlalchemy import Index, Table, UniqueConstraint, event, select
+from sqlalchemy import Index, Table, UniqueConstraint, event, or_, select
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from .assets import Assets, mount_assets, route_url, static_url
-from .auth import LOGIN, Permission, RolePermission, User, UserRole
+from .auth import LOGIN, AuthRoute, Permission, RolePermission, User, UserRole, login
 from .core import Context, Registry, current
-from .db import utcnow
 from .files import Attachment
 from .i18n import gettext_noop
 
@@ -49,6 +49,7 @@ def duplicate_fields(reg: Registry, exc: IntegrityError) -> list[str]:
             if separator:
                 columns.append((table.strip('"`[] '), column.strip('"`[] ')))
     else:
+        original = getattr(original, "__cause__", None) or original
         diagnostic = getattr(original, "diag", None)
         constraint_name = getattr(original, "constraint_name", None) or getattr(
             diagnostic, "constraint_name", None
@@ -82,8 +83,10 @@ async def identify(ctx: Context):
     s = ctx.request.session
     s.setdefault("csrf", secrets.token_urlsafe())
     if s.get("uid") and time.time() - s["start"] < ctx.settings.SESSION_MAX:
-        user = await ctx.db.get(ctx.reg.user_model, s["uid"])
+        user = await ctx.db.get(User, s["uid"])
         if user and user.is_active and user.session_version == s["version"]:
+            if time.time() - s.get("active", 0) >= ctx.settings.SESSION_IDLE / 2:
+                s["active"] = time.time()
             ctx.user = user
             ctx.grants = set(
                 await ctx.db.scalars(
@@ -98,38 +101,26 @@ async def identify(ctx: Context):
 async def account(ctx: Context, name: str):
     s = ctx.request.session
     if name == "login":
-        if ctx.form:
+        if ctx.request.method == "POST":
+            if not ctx.reg.auth_backend.password_form:
+                raise HTTPException(403)
             username = ctx.text("username")
-            throttle(ctx, username, 8)
+            throttle(ctx, "login", 30)
+            throttle(ctx, ("login", username), 8)
             user = await ctx.reg.auth_backend.authenticate(ctx, username, ctx.text("password"))
             if not user or not user.is_active:
                 raise HTTPException(422, gettext_noop("Invalid username or password"))
-            user.last_login_at = utcnow()
-            s.clear()
-            s.update(
-                uid=user.id,
-                version=user.session_version,
-                start=time.time(),
-                csrf=secrets.token_urlsafe(),
-            )
-            target = ctx.params.get("next", "")
-            if (
-                not target.startswith("/")
-                or target.startswith("//")
-                or "\\" in target
-                or urlsplit(target).netloc
-            ):
-                target = ctx.url("home")
-            return redirect(ctx, target)
+            return await login(ctx, user, ctx.params.get("next", ""))
     elif name == "logout":
+        ctx.user.session_version += 1
         s.clear()
         return redirect(ctx, ctx.url("login"))
     elif name == "password":
         backend = ctx.reg.auth_backend
-        if not backend.can_change_password:
+        if not backend.can_change_password or not ctx.user.has_password:
             raise HTTPException(404)
-        if ctx.form:
-            throttle(ctx, "password", 8)
+        if ctx.request.method == "POST":
+            throttle(ctx, "password", 8, user=True)
             if not isinstance(ctx.user, User):
                 raise HTTPException(404)
             user = ctx.user
@@ -145,31 +136,68 @@ async def account(ctx: Context, name: str):
             return redirect(ctx, ctx.url("login"))
     elif name == "profile":
         return HTMLResponse(ctx.render("profile.html"))
-    return HTMLResponse(ctx.render("account.html", login=name == "login"))
+    return HTMLResponse(ctx.render(name + ".html"))
 
 
-def throttle(ctx: Context, key: Any, limit: int):
+def throttle(ctx: Context, key: Any, limit: int, *, user: bool = False):
+    state = ctx.request.app.state
     ip = ctx.request.client.host if ctx.request.client else ""
-    hits = ctx.request.app.state.hits[ip, key]
+    bucket = (ctx.user.id if user else ip, key)
     now = time.monotonic()
-    while hits and hits[0] < now - 60:
-        hits.popleft()
-    if len(hits) >= limit:
+    while state.expiry and state.expiry[0][0] <= now:
+        _, old = state.expiry.popleft()
+        state.hits[old] -= 1
+        if not state.hits[old]:
+            del state.hits[old]
+    if state.hits[bucket] >= limit:
         raise HTTPException(429)
-    hits.append(now)
+    state.hits[bucket] += 1
+    state.expiry.append((now + 60, bucket))
 
 
 async def download(ctx: Context):
     file = await ctx.db.get(Attachment, ctx.request.path_params["id"])
     if not file:
         raise HTTPException(404)
-    model = ctx.database.models[file.root_table]
-    spec = ctx.reg.find(model, "read")
-    if not spec:
-        raise HTTPException(403)
-    ctx.require(spec.perm)
-    if not await ctx.db.scalar(ctx.q(model).where(model.id == file.root_id)):
+    from .screens import prepare_queryset
+    from .uploads import is_attachment
+
+    model = ctx.database.models.get(file.root_table)
+    owner = ctx.database.models.get(file.owner_table)
+    if not model or not owner or not is_attachment(owner, file.field):
         raise HTTPException(404)
+    allowed = False
+    for spec in ctx.reg.routes.values():
+        view = spec.view
+        if (
+            spec.action not in ("read", "update")
+            or getattr(view, "model", None) is not model
+            or not ctx.has_perm(spec.perm)
+        ):
+            continue
+        if owner is model and file.owner_id == file.root_id and file.field in (view.fields or ()):
+            test = model.id == file.owner_id
+        else:
+            relations = [
+                getattr(model, i.relation)
+                for i in view.inlines
+                if file.field in i.fields
+                and getattr(model, i.relation).property.mapper.class_ is owner
+            ]
+            if not relations:
+                continue
+
+            test = or_(
+                *(rel.any((owner.id == file.owner_id) & ctx.scope(owner)) for rel in relations)
+            )
+        allowed = True
+        ctx.spec = spec
+        ctx.request.path_params["id"] = file.root_id
+        await prepare_queryset(ctx)
+        if await ctx.db.scalar(ctx.queryset.where(model.id == file.root_id, test)):
+            break
+    else:
+        raise HTTPException(404 if allowed else 403)
     preview = file.image_type if "preview" in ctx.request.query_params else None
     return FileResponse(
         ctx.settings.MEDIA_ROOT / file.storage_key,
@@ -197,25 +225,28 @@ def navigation(ctx: Context):
             ctx.tabs[app] = tabs
 
 
-async def dispatch(ctx: Context, name: str, spec: RouteSpec | None):
+async def dispatch(ctx: Context, name: str, spec: RouteSpec | None, route: AuthRoute | None = None):
     from .screens import screen
 
     req = ctx.request
-    if req.method == "POST":
+    if req.method == "POST" or route:
         ctx.db.info["written"] = True
     await identify(ctx)
-    if req.method == "POST":
-        ctx.form = await req.form()
-        token = req.headers.get("X-CSRF-Token") or ctx.form.get("csrf", "")
-        if not isinstance(token, str) or not secrets.compare_digest(
-            token.encode(), req.session["csrf"].encode()
-        ):
-            raise HTTPException(403, gettext_noop("Invalid request token"))
-    perm = spec.perm if spec else None if name == "login" else LOGIN
+    perm = spec.perm if spec else None if name == "login" or route else LOGIN
     if not ctx.has_perm(perm):
         if not ctx.user.id:
             return redirect(ctx, ctx.url("login", next=req.url.path))
         raise HTTPException(403)
+    if req.method == "POST":
+        ctx.form = await req.form()
+        token = req.headers.get("X-CSRF-Token") or ctx.form.get("csrf", "")
+        if (not route or route.csrf) and (
+            not isinstance(token, str)
+            or not secrets.compare_digest(token.encode(), req.session["csrf"].encode())
+        ):
+            raise HTTPException(403, gettext_noop("Invalid request token"))
+    if route:
+        return await route.handler(ctx)
     navigation(ctx)
     if spec:
         ctx.spec = spec
@@ -247,6 +278,8 @@ def create_app(settings: Settings | ModuleType):
 
     app = FastAPI(openapi_url=None, lifespan=lifespan)
     app.state.registry = reg
+
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=reg.settings.MAX_REQUEST_SIZE)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any):
@@ -280,7 +313,8 @@ def create_app(settings: Settings | ModuleType):
     if reg.settings.DEBUG:
         for engine in reg.database.engines.values():
             event.listen(engine.sync_engine, "before_cursor_execute", track)
-    app.state.hits = defaultdict(deque)
+    app.state.hits = defaultdict(int)
+    app.state.expiry = deque()
     app.add_middleware(
         SessionMiddleware,
         secret_key=reg.settings.SECRET_KEY,
@@ -290,27 +324,40 @@ def create_app(settings: Settings | ModuleType):
     mount_assets(app, reg.settings.DEBUG, reg.settings.STATIC_BASE_URL)
 
     def mount(
-        path: str, name: str, methods: list[str] | tuple[str, ...], spec: RouteSpec | None = None
+        path: str,
+        name: str,
+        methods: list[str] | tuple[str, ...],
+        spec: RouteSpec | None = None,
+        route: AuthRoute | None = None,
     ):
         async def endpoint(request: Request):
             async with reg.database.session() as db:
                 ctx = Context(reg, db, request)
                 event.listen(db.sync_session, "after_flush", ctx.collect)
                 token = current.set(ctx)
+                committed = False
                 try:
-                    response = await dispatch(ctx, name, spec)
+                    response = await dispatch(ctx, name, spec, route)
                     if response.status_code >= 400:
-                        await db.rollback()
                         return response
                     await db.commit()
-                except BaseException:
-                    await db.rollback()
-                    for f in ctx.created:
-                        f.unlink(missing_ok=True)
+                    committed = True
+                except (HTTPException, IntegrityError):
+                    raise
+                except Exception:
+                    logging.getLogger(__name__).exception("Request failed for %s", name)
                     raise
                 finally:
+                    if not committed:
+                        if ctx.memo.get("signed_in"):
+                            request.session.clear()
+                        await db.rollback()
+                        for f in ctx.created:
+                            f.unlink(missing_ok=True)
                     current.reset(token)
                     await request.close()
+                for key in db.info.get("removed_files", []):
+                    (ctx.settings.MEDIA_ROOT / key).unlink(missing_ok=True)
                 for f in ctx.removed:
                     f.unlink(missing_ok=True)
                 if ctx.events:
@@ -342,6 +389,21 @@ def create_app(settings: Settings | ModuleType):
                 methods.append("POST")
             mount(path + "/_c/{component}", spec.name + ".component", methods, spec)
             mount(path + "/_c/{component}/options", spec.name + ".options", ["GET"], spec)
+
+    for route in reg.auth_backend.routes():
+        path = "/auth/" + route.path
+        if (
+            not all(part and part not in (".", "..") for part in route.path.split("/"))
+            or any(c in route.path for c in "?#{}\\")
+            or not route.methods
+            or not set(route.methods) <= {"GET", "POST"}
+            or any(
+                getattr(r, "path", None) == path or getattr(r, "name", None) == route.name
+                for r in app.routes
+            )
+        ):
+            raise ValueError(f"Invalid or conflicting auth route: {path}")
+        mount(path, route.name, route.methods, route=route)
 
     @app.exception_handler(HTTPException)
     async def error(request: Request, exc: HTTPException):

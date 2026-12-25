@@ -14,6 +14,7 @@ from alembic.config import Config
 from sqlalchemy import MetaData
 
 from .auth import sync
+from .db import UTCDateTime
 
 
 def config(reg: Registry, alias: str, app: str | None = None):
@@ -61,12 +62,23 @@ def run_environment():
             and (not attrs["app"] or name.startswith(attrs["app"] + "_"))
         )
 
+    def skip_empty(_context: Any, _revision: Any, directives: list[Any]):
+        if directives and directives[0].upgrade_ops.is_empty():
+            directives.clear()
+
+    def render(kind: str, obj: Any, _ctx: Any):
+        if kind == "type" and isinstance(obj, UTCDateTime):
+            return "sa.DateTime(timezone=True)"
+        return False
+
     def run(conn: Any = None):
         context.configure(
             connection=conn,
             url=engine.url,
             target_metadata=attrs["metadata"],
             include_object=include,
+            render_item=render,
+            process_revision_directives=skip_empty,
             render_as_batch=engine.dialect.name == "sqlite",
             literal_binds=conn is None,
         )

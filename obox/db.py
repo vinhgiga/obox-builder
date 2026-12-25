@@ -9,8 +9,9 @@ if TYPE_CHECKING:
 import re
 from datetime import UTC, datetime
 from importlib import import_module
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import DateTime, ForeignKey, MetaData, Table, event
+from sqlalchemy import DateTime, ForeignKey, MetaData, Table, TypeDecorator, event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -31,9 +32,24 @@ def label(cls: type):
     return cls.__module__.split(".")[-2] if "." in cls.__module__ else cls.__module__
 
 
+class UTCDateTime(TypeDecorator[datetime]):
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    @property
+    def python_type(self):
+        return datetime
+
+    def process_bind_param(self, value: datetime | None, dialect: Any):
+        return value.astimezone(UTC) if value and value.tzinfo else value
+
+    def process_result_value(self, value: datetime | None, dialect: Any):
+        return value.replace(tzinfo=UTC) if value and not value.tzinfo else value
+
+
 class Model(DeclarativeBase):
     __source__: ClassVar[str]
-    type_annotation_map = {datetime: DateTime(timezone=True)}
+    type_annotation_map = {datetime: UTCDateTime()}
     metadata = MetaData(
         naming_convention={
             "ix": "ix_%(column_0_label)s",
@@ -106,6 +122,23 @@ class CrossDatabaseQuery(ValueError):  # noqa: N818
 def foreign_keys(conn: Any, _: Any):
     conn.execute("PRAGMA foreign_keys=ON")
 
+    def lower(value: str | None):
+        return str(value).lower() if value is not None else None
+
+    conn.create_function("lower", 1, lower)
+    conn.create_function("obox_local", 2, local_time)
+
+
+def local_time(value: str | None, zone: str):
+    if value:
+        return (
+            datetime.fromisoformat(value)
+            .replace(tzinfo=UTC)
+            .astimezone(ZoneInfo(zone))
+            .strftime("%Y-%m-%d %H:%M:%S")
+        )
+    return None
+
 
 class Database:
     def __init__(self, settings: Settings, models: list[type[Model]]):
@@ -166,6 +199,13 @@ class Database:
                     else:
                         key = db.replicas.get(key, key)
                 return db.engines[key].sync_engine
+
+        from .uploads import remove_orphans
+
+        @event.listens_for(RoutingSession, "after_flush_postexec")
+        def clean_deleted(session: Session, flush: Any):
+            if any(deleted for deleted, _ in flush.states.values()):
+                session.info.setdefault("removed_files", []).extend(remove_orphans(db, session))
 
         return AsyncSession(sync_session_class=RoutingSession, expire_on_commit=False)
 

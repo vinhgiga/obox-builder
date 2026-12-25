@@ -1,1 +1,3 @@
-from .ui import Bar as Bar
+from .ui import Bar
+
+__all__ = ["Bar"]

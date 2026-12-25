@@ -30,4 +30,5 @@ jobs:
         run: |
           uv run --group browser playwright install --with-deps chromium
           OBOX_BROWSER=1 uv run --group browser pytest -q tests/test_browser.py
+          OBOX_BROWSER=1 OBOX_TEST_DB=postgresql+asyncpg://obox:test@localhost:5432/obox uv run --group browser pytest -q tests/test_browser.py
       - run: uv build

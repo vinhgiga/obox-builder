@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+{% if ctx.reg.auth_backend.password_form %}
+<form class="card card-body mx-auto account-form" method="post">
+<h2>{{ _('Sign in') }}</h2>
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>{{ _('Username') }}<input class="form-control" name="username" required autofocus></label>
+<label>{{ _('Password') }}<input id="account-password" class="form-control" type="password" name="password" required></label>
+<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="show-password" onchange="document.getElementById('account-password').type = this.checked ? 'text' : 'password'"><label class="form-check-label" for="show-password">{{ _('Show password') }}</label></div>
+<button type="submit" class="btn btn-primary mt-3">{{ _('Continue') }}</button></form>
+{% endif %}
+{% for label, path in ctx.reg.auth_backend.login_links %}
+<a class="btn btn-primary mt-3" href="{{ url_for('login').rsplit('/', 1)[0] }}/{{ path }}">{{ _(label) }}</a>
+{% endfor %}
+{% endblock %}

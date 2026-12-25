@@ -8,10 +8,11 @@ if TYPE_CHECKING:
 import asyncio
 import hashlib
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import HTTPException
-from sqlalchemy import and_, select
+from sqlalchemy import and_, delete, select
 from sqlalchemy.orm import declared_attr, foreign, relationship
 
 from .files import Attachment
@@ -40,6 +41,24 @@ def is_attachment(m: type[Model], key: str) -> bool:
 
     rel = inspect(m).relationships.get(key)
     return bool(rel is not None and rel.info.get("attachments"))
+
+
+def remove_orphans(database: Any, session: Any) -> Iterator[str]:
+    for name, model in database.models.items():
+        if database.aliases[name] != database.aliases[Attachment.__tablename__]:
+            continue
+        if not any(rel.info.get("attachments") for rel in model.__mapper__.relationships):
+            continue
+        stmt = (
+            delete(Attachment)
+            .where(
+                Attachment.owner_table == name,
+                ~select(model.id).where(model.id == Attachment.owner_id).exists(),
+            )
+            .returning(Attachment.storage_key)
+            .execution_options(synchronize_session=False)
+        )
+        yield from session.scalars(stmt)
 
 
 async def remove(ctx: Context, file: Attachment):
@@ -112,7 +131,10 @@ async def files(ctx: Context, root: Model, row: Model, key: str, name: str, save
         ):
             raise HTTPException(422, gettext_noop("Invalid file"))
         if ext == "txt":
-            data.decode()
+            try:
+                data.decode()
+            except UnicodeDecodeError as exc:
+                raise HTTPException(422, gettext_noop("Invalid file")) from exc
         storage_key = ctx.today().strftime("%Y/%m/") + uuid.uuid4().hex
         dest = ctx.settings.MEDIA_ROOT / storage_key
         dest.parent.mkdir(parents=True, exist_ok=True)

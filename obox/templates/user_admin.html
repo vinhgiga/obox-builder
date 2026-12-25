@@ -1,22 +1,22 @@
 {% extends "record.html" %}
 {% block extra_fields %}
     {% if can_change_password %}
-        <label class="mb-3">{{ _("Password") if mode=='create' else _('New password') }}{% if mode=="create" %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}
+        <label class="mb-3">{{ _("Password") if mode=='create' else _('New password') }}{% if mode=="create" and ctx.reg.auth_backend.password_required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}
             <input class="form-control"
                    type="password"
                    name="password"
                    autocomplete="new-password"
                    maxlength="1024"
-                   {{ 'required' if mode=='create' }}>
+                   {{ 'required' if mode=='create' and ctx.reg.auth_backend.password_required }}>
         </label>
-        <label class="mb-3">{{ _("Confirm password") }}{% if mode=="create" %} <span class="text-danger"
+        <label class="mb-3">{{ _("Confirm password") }}{% if mode=="create" and ctx.reg.auth_backend.password_required %} <span class="text-danger"
                                                                                      aria-hidden="true">*</span>{% endif %}
             <input class="form-control"
                    type="password"
                    name="confirm_password"
                    autocomplete="new-password"
                    maxlength="1024"
-                   {{ 'required' if mode=='create' }}>
+                   {{ 'required' if mode=='create' and ctx.reg.auth_backend.password_required }}>
         </label>
         {% if mode=="update" %}<div class="form-hint mb-3">{{ _("Leave blank to keep the current password.") }}</div>{% endif %}
     {% endif %}

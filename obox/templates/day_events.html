@@ -3,7 +3,7 @@
   {% if items|length > limit %}
     {% set target = "events-" ~ day %}
     <button type="button" class="badge bg-secondary-lt event-more" popovertarget="{{ target }}">
-      +{{ items|length - limit }} more
+      +{{ items|length - limit }} {{ _('more') }}
     </button>
     <section popover id="{{ target }}" class="day-events" aria-label="{{ localize(day) }}">
       <header class="d-flex align-items-center justify-content-between">

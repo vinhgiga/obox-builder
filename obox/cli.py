@@ -38,11 +38,9 @@ def startproject(name: str):
     root.mkdir()
     for d in ("templates", "static", "migrations"):
         (root / d).mkdir()
-    (root / ".env").write_text("SECRET_KEY=" + secrets.token_urlsafe(48) + "\n")
+    (root / ".env").write_text("DEBUG=true\nSECRET_KEY=" + secrets.token_urlsafe(48) + "\n")
     (root / ".gitignore").write_text(".env\n*.db\nmedia/\n__pycache__/\n")
-    (root / "settings.py").write_text(
-        'DEBUG = True\nINSTALLED_APPS = ["obox.auth", "obox.files"]\n'
-    )
+    (root / "settings.py").write_text('INSTALLED_APPS = ["obox.auth", "obox.files"]\n')
     (root / "asgi.py").write_text("import settings, obox\napp = obox.create_app(settings)\n")
 
 
@@ -78,10 +76,10 @@ def startapp(label: str):
 
 
 @cli.command()
-def runserver(reload: bool = False, port: int = 8000):
+def runserver(reload: bool = False, port: int = 8000, host: str = "127.0.0.1"):
     import uvicorn
 
-    uvicorn.run("asgi:app", reload=reload, port=port)
+    uvicorn.run("asgi:app", reload=reload, port=port, host=host)
 
 
 @cli.command()
@@ -160,21 +158,21 @@ def catalog():
 
 
 @perms.command()
-def sync():
-    asyncio.run(auth.sync(registry()))
+def sync(roles: bool = False):
+    asyncio.run(auth.sync(registry(), reapply=roles))
 
 
 @cli.command()
-def createsuperuser(noinput: bool = False):
-    create_account(noinput, True, None)
+def createsuperuser(noinput: bool = False, email: str | None = None):
+    create_account(noinput, True, None, email)
 
 
 @cli.command()
-def createuser(role: str | None = None):
-    create_account(False, False, role)
+def createuser(role: str | None = None, email: str | None = None):
+    create_account(False, False, role, email)
 
 
-def create_account(noinput: bool, admin: bool, role: str | None):
+def create_account(noinput: bool, admin: bool, role: str | None, email: str | None = None):
     reg = registry()
     username = os.getenv("OBOX_SUPERUSER_USERNAME") if noinput else typer.prompt("Username")
     password = None
@@ -182,15 +180,23 @@ def create_account(noinput: bool, admin: bool, role: str | None):
         password = (
             os.getenv("OBOX_SUPERUSER_PASSWORD")
             if noinput
-            else typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+            else typer.prompt(
+                "Password",
+                hide_input=True,
+                confirmation_prompt=True,
+                default=None if reg.auth_backend.password_required else "",
+            )
         )
-    if not username or (reg.auth_backend.can_change_password and not password):
+    if not username or (
+        reg.auth_backend.can_change_password and reg.auth_backend.password_required and not password
+    ):
         raise typer.BadParameter("username / password")
 
     async def create():
         async with reg.database.session() as session:
             ctx = Context(reg, session)
-            user = reg.user_model(
+            user = auth.User(
+                email=email,
                 username=username,
                 display_name=username,
                 password_hash=auth.UNUSABLE,
@@ -223,6 +229,10 @@ def gc():
         reg = registry()
         root = reg.settings.MEDIA_ROOT
         async with reg.database.session() as session:
+            from .uploads import remove_orphans
+
+            await session.run_sync(lambda db: list(remove_orphans(reg.database, db)))
+            await session.commit()
             keys = set(await session.scalars(select(Attachment.storage_key)))
         for path in root.glob("*/*/*"):
             if (

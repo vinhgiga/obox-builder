@@ -4,12 +4,21 @@ version = "0.1.0"
 description = "Component-first framework for web applications"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "vinhgiga"}]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: FastAPI",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
 requires-python = ">=3.12"
 
 dependencies = [
     "aiosqlite>=0.22,<1",
     "alembic>=1.16,<2",
-    "asyncpg>=0.30,<1",
+    "starlette>=1.10,<2",
     "babel>=2.18,<3",
     "fastapi>=0.143.3,<1",
     "jinja2>=3.1.6,<4",
@@ -23,11 +32,20 @@ dependencies = [
     "uvicorn>=0.34,<1",
     "tzdata>=2025.2",
     "itsdangerous>=2.2.0",
-    "python-dateutil>=4.0.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/vinhgiga/obox-builder"
+Issues = "https://github.com/vinhgiga/obox-builder/issues"
+
+[project.optional-dependencies]
+postgres = ["asyncpg>=0.30,<1"]
+
 [dependency-groups]
+checksheet = ["python-dateutil>=4.0.0"]
 dev = [
+    {include-group = "checksheet"},
+    "asyncpg>=0.30,<1",
     "djlint>=1.54.9",
     "ruff",
     "pyright",

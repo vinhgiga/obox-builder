@@ -13,6 +13,18 @@ from .ui import DatePickerInput, MultiSelect, NumberInput, Select, Switch, TextI
 class ValidationError(ValueError):
     """A user-facing validation failure."""
 
+    def __init__(self, message: str, **params: object):
+        from .core import current
+
+        ctx = current.get(None)
+        super().__init__(
+            ctx.locale.gettext(message, **params)
+            if ctx
+            else message.format(**params)
+            if params
+            else message
+        )
+
 
 class Field:
     default_widget: type[TextInput] = TextInput
@@ -81,9 +93,9 @@ class CharField(Field):
 
     def to_python(self, value: str):
         if len(value) < self.min_length:
-            raise ValidationError(f"Enter at least {self.min_length} characters.")
+            raise ValidationError("Enter at least {limit} characters.", limit=self.min_length)
         if self.max_length is not None and len(value) > self.max_length:
-            raise ValidationError(f"Enter at most {self.max_length} characters.")
+            raise ValidationError("Enter at most {limit} characters.", limit=self.max_length)
         return value
 
 
@@ -120,9 +132,9 @@ class IntegerField(Field):
         if isinstance(number, float) and not math.isfinite(number):
             raise ValueError
         if self.min_value is not None and number < self.min_value:
-            raise ValidationError(f"Enter a value of at least {self.min_value}.")
+            raise ValidationError("Enter a value of at least {limit}.", limit=self.min_value)
         if self.max_value is not None and number > self.max_value:
-            raise ValidationError(f"Enter a value of at most {self.max_value}.")
+            raise ValidationError("Enter a value of at most {limit}.", limit=self.max_value)
         return number
 
 
@@ -163,7 +175,15 @@ class DateTimeField(Field):
     default_widget = DateTimeInput
 
     def to_python(self, value: Any):
-        return datetime.fromisoformat(str(value))
+        from datetime import UTC
+
+        from .core import current
+
+        stamp = datetime.fromisoformat(str(value))
+        ctx = current.get(None)
+        if ctx and not stamp.tzinfo:
+            return stamp.replace(tzinfo=ctx.locale.timezone).astimezone(UTC)
+        return stamp
 
 
 class ChoiceField(Field):

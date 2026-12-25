@@ -11,7 +11,7 @@ customElements.define("obox-attachments", class extends HTMLElement {
       more.hidden = extra <= 0
       if (more.hidden) expanded = false
       more.ariaExpanded = String(expanded)
-      if (!more.hidden) more.textContent = expanded ? more.dataset.less : `+${extra} more`
+      if (!more.hidden) more.textContent = expanded ? more.dataset.less : `+${extra} ${more.dataset.more}`
       cards().forEach((card, i) => { card.hidden = !expanded && i >= limit })
     }
     if (more) more.onclick = () => update(more.ariaExpanded !== "true")

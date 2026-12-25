@@ -17,8 +17,10 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import false, func, inspect, select
 
 from .core import call
+from .fields import ValidationError
 from .i18n import gettext_noop
 from .query import Count, FilterError, Query, Search, loaders, path, where
+from .uploads import is_attachment
 from .views import CalendarEvent, CalendarView, CrudView
 
 CLIENT_MESSAGES = [
@@ -89,6 +91,24 @@ def value(obj: Any, path: str):
     return "" if obj is None else getattr(obj, "value", obj)
 
 
+async def foreign_labels(ctx: Context, references: list[tuple[Any, Any, Any, Any]]):
+    batches: dict[type[Model], list[tuple[Any, Any, int]]] = {}
+    for column, container, key, pk in references:
+        if column.foreign_keys and pk:
+            target = ctx.database.models[next(iter(column.foreign_keys)).column.table.name]
+            if isinstance(pk, str) and (not pk.isdecimal() or len(pk) > 10 or int(pk) > 2**31 - 1):
+                continue
+            batches.setdefault(target, []).append((container, key, int(pk)))
+    for target, items in batches.items():
+        ids = {pk for _, _, pk in items}
+        labels = {
+            row.id: str(row)
+            for row in await ctx.db.scalars(ctx.q(target).where(target.id.in_(ids)))
+        }
+        for container, key, pk in items:
+            container[key] = labels.get(pk, "")
+
+
 def fields(m: type[Model]):
     return [
         c.key
@@ -154,10 +174,16 @@ async def bulk(ctx: Context, action: Button):
             raise HTTPException(422, gettext_noop("Invalid item"))
         raw = ctx.form.getlist(form.selection_name)
     else:
-        raw = json.loads(ctx.text("_ids"))
+        try:
+            raw = json.loads(ctx.text("_ids"))
+        except (ValueError, RecursionError) as exc:
+            raise HTTPException(422, gettext_noop("Invalid item")) from exc
     if type(raw) is not list:
         raise HTTPException(422, gettext_noop("Invalid item"))
-    ids = {int(str(x)) for x in raw}
+    try:
+        ids = {int(str(x)) for x in raw}
+    except ValueError as exc:
+        raise HTTPException(422, gettext_noop("Invalid item")) from exc
     stmt = (available if apply else ctx.queryset).where(
         ~model.id.in_(ids) if across else model.id.in_(ids)
     )
@@ -188,7 +214,9 @@ async def grid(ctx: Context):
     v = ctx.spec.view
     m = v.model
     p = ctx.params
-    names = v.fields or fields(m)
+    names = [
+        k for k in v.fields or fields(m) if not is_attachment(m, k) and (k != "id" or v.fields)
+    ]
     allowed = set(v.filters)
     try:
         conditions = [json.loads(p.get("where", "{}"))]
@@ -317,6 +345,17 @@ async def grid(ctx: Context):
             (obj.id, headers, links, record_url(obj.id, locked), [value(obj, k) for k in names])
         )
 
+    columns = [path(m, k)[1] for k in names]
+    await foreign_labels(
+        ctx,
+        [
+            (column, cells, i, cells[i])
+            for i, column in enumerate(columns)
+            if column.foreign_keys
+            for *_, cells in rows
+        ],
+    )
+
     def change(**kw: Any):
         params = {key: value for key, value in {**p, **kw}.items() if value is not None}
         if "where" in params:
@@ -341,7 +380,10 @@ async def grid(ctx: Context):
         kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
         config={
             "fields": names,
-            "labels": {k: ctx.locale.gettext(v.labels.get(k, k)) for k in group_fields},
+            "labels": {
+                k: ctx.locale.gettext(v.labels.get(k) or path(m, k)[1].info.get("label") or k)
+                for k in group_fields
+            },
             "messages": {message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
             "filters": {k: path(m, k)[1].type.python_type.__name__ for k in v.filters},
             "group": grouping,
@@ -413,17 +455,21 @@ async def month(ctx: Context):
     )
 
 
+async def prepare_queryset(ctx: Context):
+    view = ctx.spec.view
+    if hasattr(view, "model"):
+        ctx.queryset = Query(view.model, where=view.where).compile(ctx)
+    if hook := getattr(view, "get_queryset", None):
+        ctx.queryset = await call(hook, ctx, ctx.queryset)
+    ctx.base_queryset = ctx.queryset
+
+
 async def screen(ctx: Context):
     from .components import partial
     from .records import record
 
     try:
-        view = ctx.spec.view
-        if hasattr(view, "model"):
-            ctx.queryset = Query(view.model, where=view.where).compile(ctx)
-        if hook := getattr(view, "get_queryset", None):
-            ctx.queryset = await call(hook, ctx, ctx.queryset)
-        ctx.base_queryset = ctx.queryset
+        await prepare_queryset(ctx)
         match ctx.spec.action:
             case "list":
                 return await grid(ctx)
@@ -435,7 +481,5 @@ async def screen(ctx: Context):
                 return await render(ctx, "page.html")
             case _:
                 return await record(ctx)
-    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as e:
-        if ctx.settings.DEBUG and isinstance(e, (TypeError, KeyError)):
-            raise
-        raise HTTPException(422, gettext_noop("Invalid data.")) from e
+    except ValidationError as exc:
+        raise HTTPException(422, str(exc)) from exc

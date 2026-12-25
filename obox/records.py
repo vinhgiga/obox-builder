@@ -8,10 +8,10 @@ if TYPE_CHECKING:
     from .db import Model
 import enum
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import Text, inspect, update
 from sqlalchemy.orm import selectinload
 
@@ -20,7 +20,7 @@ from .core import call
 from .db import Stamped
 from .i18n import gettext_noop
 from .query import coerce, field, loaders, path
-from .screens import fields, link, render, value
+from .screens import fields, foreign_labels, link, render, value
 from .uploads import files, is_attachment, purge
 from .web import redirect
 
@@ -34,6 +34,52 @@ class RecordForm:
 
     def __getitem__(self, name: str):
         return self._fields[name]
+
+
+async def choices(
+    ctx: Context, column: Any, name: str, lookup: str, widget: Any, save: bool
+) -> list[tuple[str, str]] | None:
+    target = ctx.database.models[next(iter(column.foreign_keys)).column.table.name]
+    if getattr(ctx.spec.view, "options_perm", None) == "strict":
+        spec = ctx.reg.find(target, "list")
+        if not spec:
+            raise HTTPException(403)
+        ctx.require(spec.perm)
+    stmt = ctx.q(target).order_by(target.id)
+    if save:
+        raw = ctx.text(name)
+        if not raw.isdecimal() or len(raw) > 10 or int(raw) > 2**31 - 1:
+            return []
+        with ctx.db.no_autoflush:
+            return [(raw, "")] if await ctx.db.scalar(stmt.where(target.id == int(raw))) else []
+
+    limit = ctx.settings.FK_AUTOCOMPLETE_THRESHOLD
+    cache = ("choices", target)
+    if cache not in ctx.memo:
+        ctx.memo[cache] = [(str(x.id), str(x)) for x in await ctx.db.scalars(stmt.limit(limit + 1))]
+    options: list[tuple[str, str]] = ctx.memo[cache]
+    if (
+        len(options) <= limit
+        and not isinstance(widget, ui.Autocomplete)
+        and widget is not ui.Autocomplete
+    ):
+        return options
+    if ctx.params.get("_options") == lookup and "matches" not in ctx.memo:
+        term = ctx.params.get("q", "").strip()
+        ctx.memo["matches"] = []
+        if len(term) >= getattr(widget, "min_chars", ui.Autocomplete.min_chars):
+            label = getattr(widget, "option_label", None) or next(
+                (k for k in ("name", "display_name", "title", "code") if k in fields(target)), None
+            )
+            if label:
+                stmt = stmt.where(field(target, label).icontains(term, autoescape=True))
+            elif term.isdecimal() and len(term) <= 10 and int(term) <= 2**31 - 1:
+                stmt = stmt.where(target.id == int(term))
+            else:
+                return None
+            stmt = stmt.limit(getattr(widget, "limit", ui.Autocomplete.limit))
+            ctx.memo["matches"] = [(x.id, str(x)) for x in await ctx.db.scalars(stmt)]
+    return None
 
 
 async def inputs(
@@ -52,7 +98,7 @@ async def inputs(
     for key in names:
         name = prefix + key
         widget = (widgets or {}).get(key)
-        if key in readonly_fields:
+        if key in readonly_fields and not is_attachment(m, key):
             label = ctx.spec.view.labels.get(key) or path(m, key)[1].info.get("label") or key
             result.append(
                 {
@@ -60,6 +106,7 @@ async def inputs(
                     "name": name,
                     "kind": "text",
                     "val": value(obj, key),
+                    "column": path(m, key)[1],
                     "widget": widget,
                     "option_colors": getattr(widget, "option_colors", {}),
                     "readonly": True,
@@ -68,17 +115,20 @@ async def inputs(
             )
             continue
         if is_attachment(m, key):
-            root = root or obj
             result.append(
                 {
                     "key": key,
                     "name": name,
                     "kind": "files",
+                    "required": False,
                     "widget": widget or ui.Attachments,
+                    "pending": save and not obj.id and key not in readonly_fields,
                     "files": []
-                    if inspect(obj).transient
-                    else await files(ctx, root, obj, key, name, save),
-                    "readonly": readonly,
+                    if not obj.id
+                    else await files(
+                        ctx, root or obj, obj, key, name, save and key not in readonly_fields
+                    ),
+                    "readonly": readonly or key in readonly_fields,
                 }
             )
             continue
@@ -93,42 +143,42 @@ async def inputs(
             Decimal: "number",
             bool: "checkbox",
         }.get(typ, "text")
-        options = []
+        options: list[tuple[str, str]] = []
+        remote = False
+        lookup = prefix.split("-", 1)[0] + "." + key if prefix else key
         locked = readonly or c.primary_key or c.info.get("readonly")
         if c.foreign_keys and not locked:
-            target = ctx.database.models[next(iter(c.foreign_keys)).column.table.name]
-            if getattr(ctx.spec.view, "options_perm", None) == "strict":
-                spec = ctx.reg.find(target, "list")
-                if not spec:
-                    raise HTTPException(403)
-                ctx.require(spec.perm)
-            options = [
-                (str(x.id), str(x)) for x in await ctx.db.scalars(ctx.q(target).order_by(target.id))
-            ]
+            available = await choices(ctx, c, name, lookup, widget, save)
+            remote = available is None
+            options = available or []
         elif issubclass(typ, enum.Enum):
             options = [(e.value, e.value) for e in typ]
         elif c.info.get("choices"):
             options = [(str(x), str(x)) for x in c.info["choices"]]
         if options or c.foreign_keys:
             kind = "radio" if getattr(widget, "kind", None) == "radio" else "select"
+        if remote:
+            kind = "autocomplete"
         if isinstance(widget, ui.Textarea) or isinstance(c.type, Text):
             kind = "textarea"
         initial = value(obj, key)
-        if inspect(obj).transient:
+        if not obj.id:
             default = getattr(c.default, "arg", None) if c.default else initial
             initial = ctx.params.get(
                 "initial." + key, default if not callable(default) else initial
             )
+        if isinstance(initial, datetime) and not locked:
+            initial = ctx.local(initial).strftime("%Y-%m-%d %H:%M")
         if save and not locked:
             raw = ctx.text(name)
-            if not raw and c.default and inspect(obj).transient and typ is not bool:
+            if not raw and c.default and not obj.id and typ is not bool:
                 continue
             default = getattr(c.default, "arg", None)
-            if not raw and default is not None and not inspect(obj).transient and typ is not bool:
+            if not raw and default is not None and obj.id and typ is not bool:
                 if callable(default):
                     continue
                 raw = str(default)
-            label = c.info.get("label") or key
+            label = ctx.spec.view.labels.get(key) or c.info.get("label") or key
             if not raw and not c.nullable and default is None and typ is not bool:
                 raise HTTPException(
                     422,
@@ -156,8 +206,8 @@ async def inputs(
             if raw and (length := getattr(c.type, "length", None)) and len(raw) > length:
                 raise HTTPException(422, {"field": name, "message": key})
             try:
-                setattr(obj, key, coerce(attr, raw, ctx) if raw else default)
-            except ValueError as exc:
+                parsed = coerce(attr, raw, ctx) if raw else default
+            except (ValueError, OverflowError, InvalidOperation) as exc:
                 raise HTTPException(
                     422,
                     {
@@ -168,15 +218,18 @@ async def inputs(
                         ),
                     },
                 ) from exc
+            setattr(obj, key, parsed)
         result.append(
             {
-                "key": c.info.get("label") or key,
+                "key": ctx.spec.view.labels.get(key) or c.info.get("label") or key,
                 "name": name,
                 "kind": kind,
                 "options": options,
                 "widget": widget,
                 "option_colors": getattr(widget, "option_colors", {}),
                 "val": initial,
+                "column": c,
+                "lookup": lookup,
                 "readonly": locked,
                 "required": not c.nullable and c.default is None and typ is not bool,
             }
@@ -291,7 +344,15 @@ async def record(ctx: Context):
                     row,
                     prefix,
                     await inputs(
-                        ctx, row, inline.fields, readonly, save, prefix, inline.widgets, obj
+                        ctx,
+                        row,
+                        inline.fields,
+                        readonly,
+                        save,
+                        prefix,
+                        inline.widgets,
+                        obj,
+                        inline.readonly_fields,
                     ),
                 )
             )
@@ -316,11 +377,16 @@ async def record(ctx: Context):
                 ctx.add(obj)
             await call(getattr(v, "clean", None), ctx, obj)
         await ctx.db.flush()
-        if mode == "create":
-            for key in names:
-                if is_attachment(m, key):
-                    await ctx.db.refresh(obj, [key])
-                    await files(ctx, obj, obj, key, key, True)
+        if save:
+            for row, controls in [
+                (obj, form),
+                *((r, controls) for _, rows in groups for r, _, controls in rows),
+            ]:
+                for control in controls:
+                    if control.get("pending"):
+                        key = control["key"]
+                        await ctx.db.refresh(row, [key])
+                        await files(ctx, obj, row, key, control["name"], True)
         if isinstance(button, ui.Save):
             if button.when and not await button.when.check(ctx, m, obj.id):
                 raise HTTPException(
@@ -334,6 +400,9 @@ async def record(ctx: Context):
             await call(button.onclick, ctx, ctx.queryset)
         await call(getattr(v, "after_" + mode, None), ctx, obj)
         await ctx.db.flush()
+
+        if save and not await ctx.db.scalar(ctx.q(m).where(m.id == obj.id)):
+            raise HTTPException(403)
 
         destination = button.destination if isinstance(button, ui.Save) else ctx.text("_save")
         next_url = next_list = None
@@ -358,6 +427,19 @@ async def record(ctx: Context):
             if target
             else HTMLResponse(ctx.locale.gettext(gettext_noop("Saved")))
         )
+    if "_options" in ctx.params and not post:
+        if "matches" not in ctx.memo:
+            raise HTTPException(404)
+        return JSONResponse(ctx.memo["matches"])
+    controls = [*form, *(f for _, rows in groups for _, _, row_fields in rows for f in row_fields)]
+    await foreign_labels(
+        ctx,
+        [
+            (f["column"], f, "label_value" if f["kind"] == "autocomplete" else "val", f["val"])
+            for f in controls
+            if "column" in f and (f["readonly"] or f["kind"] == "autocomplete")
+        ],
+    )
     return await render(
         ctx,
         "record.html",

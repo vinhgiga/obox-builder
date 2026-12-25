@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 from sqlalchemy import Text, inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .core import Context
+from .core import Context, current
 from .db import Model
 from .fields import (
     BooleanField,
@@ -161,6 +161,8 @@ class Form:
     def __iter__(self):
         for name, field in self.fields.items():
             value = self.value(name)
+            if isinstance(value, datetime) and (ctx := current.get(None)):
+                value = ctx.local(value).strftime("%Y-%m-%d %H:%M")
             yield {
                 "key": field.label or name,
                 "name": self.add_prefix(name),

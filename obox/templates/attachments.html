@@ -29,7 +29,7 @@
   {% endif %}
   <div class="file-list">{% for file in f.files %}{{ card(f, file) }}{% endfor %}</div>
   {% if f.widget.visible_count is not none %}
-  <button type="button" class="file-more btn btn-link btn-sm" hidden data-count="{{ f.widget.visible_count }}" data-less="{{ _('Show less') }}"></button>
+  <button type="button" class="file-more btn btn-link btn-sm" hidden data-count="{{ f.widget.visible_count }}" data-more="{{ _('more') }}" data-less="{{ _('Show less') }}"></button>
   {% endif %}
 </obox-attachments>
 {% endmacro %}

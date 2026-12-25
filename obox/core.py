@@ -33,8 +33,8 @@ from .assets import route_url, static_url
 from .db import Database, Model, label
 from .i18n import Localization
 from .query import encode, field, path, where
-from .uploads import is_attachment
-from .views import AppConfig, Page, View, resolve
+from .uploads import is_attachment, remove_orphans
+from .views import AppConfig, Page, Tab, View, resolve
 
 
 class Settings(BaseSettings):
@@ -52,12 +52,13 @@ class Settings(BaseSettings):
     SUPPORTED_LOCALES: list[str] = ["en"]
     ROLES: dict[str, list[str]] = {}
     PERMISSIONS: list[str] = []
-    AUTH_USER_MODEL: str = "obox.auth.User"
     AUTH_BACKEND: str | dict[str, Any] = "obox.auth.PasswordBackend"
     PASSWORD_VALIDATORS: list[str | dict[str, Any]] = [
         {"NAME": "obox.auth.MinLength", "OPTIONS": {"min_length": 8}}
     ]
     MEDIA_ROOT: Path = Path("media")
+    MAX_REQUEST_SIZE: int = 64 * 1024 * 1024
+    FK_AUTOCOMPLETE_THRESHOLD: int = 100
     MAX_FILE_SIZE: int = 10485760
     MAX_FILES_PER_FIELD: int = 10
     ALLOWED_TYPES: list[str] = ["png", "jpg", "jpeg", "webp", "pdf", "txt"]
@@ -143,7 +144,6 @@ class Registry:
                 for pkg in modules
             )
         ]
-        self.user_model = auth.get_user_model(self.settings.AUTH_USER_MODEL)
         self.auth_backend = auth.build(self.settings.AUTH_BACKEND)
         if not isinstance(self.auth_backend, auth.AuthBackend):
             raise ValueError("AUTH_BACKEND must extend obox.auth.AuthBackend")
@@ -252,6 +252,16 @@ class Registry:
                         seen.add(spec.path)
                         self.routes[spec.name] = spec
                         self.permissions.update(codes(spec.perm))
+        for pkg in modules:
+            label = pkg.split(".")[-1]
+            if label not in self.apps:
+                tabs = [
+                    Tab(s.view.label or s.name, [s.name])
+                    for s in self.routes.values()
+                    if s.name.startswith(label + ".") and s.action == "list"
+                ]
+                if tabs:
+                    self.apps[label] = type("DefaultConfig", (AppConfig,), {"tabs": tabs})
         for config in self.apps.values():
             used: set[str] = set()
             for tab in config.tabs:
@@ -296,8 +306,10 @@ class Context:
     @property
     def app_config(self):
         spec = getattr(self, "spec", None)
-        app = spec.name.split(".", 1)[0] if spec else next(
-            (name for name in self.reg.apps if name != "auth"), "auth"
+        app = (
+            spec.name.split(".", 1)[0]
+            if spec
+            else next((name for name in self.reg.apps if name != "auth"), "auth")
         )
         return self.reg.apps.get(app)
 
@@ -395,7 +407,11 @@ class Context:
         stmt = delete(m).where(self.scope(m), compile_where(m, where, self))
         if lock:
             stmt = stmt.where(~lock.sql(m, self))
-        return await self.db.execute(stmt)
+
+        result = await self.db.execute(stmt)
+        keys = await self.db.run_sync(lambda session: list(remove_orphans(self.database, session)))
+        self.removed.extend(self.settings.MEDIA_ROOT / key for key in keys)
+        return result
 
     @contextmanager
     def system(self):

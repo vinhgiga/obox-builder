@@ -330,3 +330,31 @@ document.addEventListener("change", e => {
 })
 
 
+
+customElements.define("obox-lookup", class extends HTMLElement {
+  connectedCallback() {
+    const [id, input, list] = this.children
+    let timer
+    input.oninput = () => {
+      clearTimeout(timer)
+      const q = input.value
+      const choice = Array.from(list.options).find(o => o.value === q)
+      id.value = choice?.dataset.id || ""
+      input.setCustomValidity(q && !choice ? this.dataset.invalid : "")
+      if (choice || q.trim().length < Number(this.dataset.min)) return
+      timer = setTimeout(async () => {
+        const params = new URLSearchParams({_options: this.dataset.key, q})
+        const response = await fetch(this.dataset.url + "?" + params)
+        if (!response.ok) return
+        const options = await response.json()
+        if (input.value !== q) return
+        list.replaceChildren(...options.map(([key, label]) => {
+          const option = document.createElement("option")
+          option.value = label + " (#" + key + ")"
+          option.dataset.id = key
+          return option
+        }))
+      }, 250)
+    }
+  }
+})

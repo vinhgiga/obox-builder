@@ -36,9 +36,7 @@ class MissingValidator:
 class RemoteBackend(auth.AuthBackend):
     async def authenticate(self, ctx, username: str, password: str):
         if username == "remote" and password == "secret":
-            return await self.get_or_create(
-                ctx, username, display_name=username, is_superuser=True
-            )
+            return await self.get_or_create(ctx, username, display_name=username, is_superuser=True)
         return None
 
 
@@ -83,9 +81,7 @@ async def post_login(c, username: str, password: str):
 async def test_default_password_minimum(make_client, length, status):
     async with make_client() as c:
         await login(c, "admin")
-        response = await c.post(
-            "/auth/password", data={"old": PASSWORD, "password": "x" * length}
-        )
+        response = await c.post("/auth/password", data={"old": PASSWORD, "password": "x" * length})
         assert response.status_code == status, response.text
 
 
@@ -315,3 +311,143 @@ def test_cli_skips_password_prompt_for_remote_backend(tmp_path, monkeypatch):
     user = _cli_user(cfg, "cli-remote")
     assert user
     assert user.password_hash == auth.UNUSABLE
+
+
+class RedirectBackend(auth.PasswordBackend):
+    password_form = False
+    password_required = False
+    login_links = [("Company login", "company")]
+
+    def routes(self):
+        return [
+            auth.AuthRoute("company", self.start, "company"),
+            auth.AuthRoute("company/callback", self.callback, "callback", ("GET", "POST")),
+        ]
+
+    async def start(self, ctx):
+        from starlette.responses import RedirectResponse
+
+        ctx.request.session["example"] = True
+        return RedirectResponse(ctx.request.url_for("callback"))
+
+    async def callback(self, ctx):
+        from fastapi import HTTPException
+
+        if not ctx.request.session.pop("example", False):
+            raise HTTPException(403)
+        user = await self.get_or_create(ctx, "remote", display_name="Remote")
+        return await auth.login(ctx, user, "//example.org")
+
+
+class ConflictBackend(RedirectBackend):
+    def routes(self):
+        return [auth.AuthRoute("login", self.start, "collision")]
+
+
+async def test_redirect_flow(make_client):
+    async with make_client(AUTH_BACKEND=f"{__name__}.RedirectBackend") as c:
+        body = (await c.get("/auth/login")).text
+        assert 'href="/auth/company"' in body
+        assert 'name="password"' not in body
+        assert (await c.post("/auth/login")).status_code == 403
+        assert (await c.post("/auth/company/callback")).status_code == 403
+        start = await c.get("/auth/company")
+        response = await c.get(start.headers["location"])
+        assert response.headers["location"] == "/"
+        assert (await c.get("/auth/profile")).status_code == 200
+        assert (await c.get("/auth/password")).status_code == 404
+        async with c.reg.database.session() as db:
+            assert await c.reg.auth_backend.get_or_create(Context(c.reg, db), "admin") is None
+            assert await db.scalar(select(auth.User.last_login_at).filter_by(username="remote"))
+
+
+def test_route_collision():
+    with pytest.raises(ValueError, match="auth route"):
+        obox.create_app(config(AUTH_BACKEND=f"{__name__}.ConflictBackend"))
+
+
+def test_optional_password_cli(tmp_path, monkeypatch):
+    cfg = _cli_settings(tmp_path, AUTH_BACKEND=f"{__name__}.RedirectBackend")
+    monkeypatch.setattr("obox.cli.registry", lambda: Registry(cfg))
+    monkeypatch.setenv("OBOX_SUPERUSER_USERNAME", "owner")
+    monkeypatch.delenv("OBOX_SUPERUSER_PASSWORD", raising=False)
+    result = CliRunner().invoke(
+        cli, ["createsuperuser", "--noinput", "--email", "owner@example.org"]
+    )
+    assert result.exit_code == 0, result.output
+    user = _cli_user(cfg, "owner")
+    assert user.email == "owner@example.org"
+    assert user.is_superuser
+    assert not user.has_password
+
+
+async def test_user_grants(make_client):
+    roles = {
+        "inspector": ["auth.user.list", "auth.user.update", "auth.role.update", "auth.role.delete"],
+        "approver": ["checksheet.execution.approve"],
+    }
+    async with make_client(ROLES=roles) as c:
+        await login(c, "inspector")
+        async with c.reg.database.session() as db:
+            ids = {role.name: role.id for role in await db.scalars(select(auth.Role))}
+        base = {"username": "inspector", "display_name": "Changed", "is_active": "on"}
+        for uid, change in [
+            (2, {"roles": ids["admin"]}),
+            (2, {"is_active": ""}),
+            (1, {"username": "admin", "password": PASSWORD, "confirm_password": PASSWORD}),
+            (4, {"username": "approver", "email": "x@example.org", "roles": ids["approver"]}),
+        ]:
+            response = await c.post(f"/auth/user/{uid}/edit", data={**base, **change})
+            assert response.status_code == 403, response.text
+        url = "/auth/role/" + str(ids["approver"])
+        for action in ("edit", "delete"):
+            assert (await c.post(url + "/" + action, data={"name": "approver"})).status_code == 403
+        async with c.reg.database.session() as db:
+            assert (await db.get(auth.User, 2)).display_name == "inspector"
+            assert (await db.get(auth.User, 4)).email is None
+            assert (await db.get(auth.User, 1)).session_version == 1
+        c.reg.settings.ROLES["inspector"] = ["auth.user.list"]
+        await auth.sync(c.reg)
+        assert (await c.get("/auth/user/2/edit")).status_code == 200
+        await auth.sync(c.reg, reapply=True)
+        assert (await c.get("/auth/user/2/edit")).status_code == 403
+
+
+async def test_logout_invalidates_cookie(client):
+    cookies = dict(client.cookies)
+    assert (await client.post("/auth/logout")).status_code == 303
+    client.cookies.update(cookies)
+    assert (await client.get("/auth/profile")).status_code == 303
+
+
+async def test_session_activity(make_client, monkeypatch):
+    import time
+
+    async with make_client(SESSION_IDLE=4, SESSION_MAX=10) as c:
+        now = time.time()
+        monkeypatch.setattr(time, "time", lambda: now)
+        await login(c, "admin")
+        for _ in range(3):
+            now += 3
+            assert (await c.get("/auth/profile")).status_code == 200
+        now += 2
+        assert (await c.get("/auth/profile")).status_code == 303
+
+
+async def test_request_limits(make_client):
+    async with make_client(MAX_REQUEST_SIZE=128, AUTH_BACKEND=f"{__name__}.RemoteBackend") as c:
+
+        async def stream():
+            yield b"x" * 100
+            yield b"x" * 100
+
+        for body in [b"x" * 200, stream()]:
+            response = await c.post(
+                "/auth/login",
+                content=body,
+                headers={"content-type": "application/x-www-form-urlencoded"},
+            )
+            assert response.status_code == 413
+        for i in range(30):
+            assert (await post_login(c, str(i), "wrong")).status_code == 422
+        assert (await post_login(c, "extra", "wrong")).status_code == 429
