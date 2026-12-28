@@ -1,26 +1,67 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
-if TYPE_CHECKING:
-    from .db import Model
-    from .forms import BulkForm
-    from .views import ViewNode
+from markupsafe import Markup
 
 from .db import label
 from .query import Aggregate, Predicate, Query
+from .theme import Align, Color, Gap, Justify, Radius, Size, Variant
+
+if TYPE_CHECKING:
+    from .db import Model
+    from .views import ViewNode
+
+__all__ = [
+    "Attachments",
+    "Autocomplete",
+    "Badge",
+    "Bar",
+    "Button",
+    "Card",
+    "Col",
+    "Component",
+    "DatePickerInput",
+    "FileInput",
+    "Grid",
+    "Group",
+    "Icon",
+    "Inline",
+    "LayoutNode",
+    "Link",
+    "MultiSelect",
+    "Number",
+    "NumberInput",
+    "Partial",
+    "Pivot",
+    "RadioGroup",
+    "Save",
+    "SegmentedControl",
+    "Select",
+    "Stack",
+    "Switch",
+    "TabPanel",
+    "Table",
+    "Tabs",
+    "TextInput",
+    "Textarea",
+    "graph",
+    "paths",
+]
+
+_UNSET: Any = object()
 
 
 class Component:
     parent: Component | None = None
     template_name: str | None = None
-    size = "md"
-    radius = "sm"
-    color = "primary"
+    size: Size = "md"
+    radius: Radius = "sm"
+    color: Color = "primary"
     keys: Sequence[Component | str] = ()
     perm: Any
     required = False
@@ -31,16 +72,62 @@ class Component:
     where: Any = None
     data: type[Model] | None = None
     query: Query | None = None
-    denied = "hide"
+    denied: Literal["hide", "placeholder"] = "hide"
+    icon: str | Component | None = None
+    title: str | None = None
 
-    def __init__(self, label: str = "", **options: Any):
+    def __init__(
+        self,
+        label: str = "",
+        *,
+        size: Size = _UNSET,
+        radius: Radius = _UNSET,
+        color: Color = _UNSET,
+        keys: Sequence[Component | str] = _UNSET,
+        perm: Any = _UNSET,
+        required: bool = _UNSET,
+        lazy: bool = _UNSET,
+        refresh_every: int | None = _UNSET,
+        refresh_on: Sequence[str] = _UNSET,
+        emit: str | None = _UNSET,
+        where: Any = _UNSET,
+        data: type[Model] | Query | None = _UNSET,
+        template_name: str | None = _UNSET,
+        denied: Literal["hide", "placeholder"] = _UNSET,
+        icon: str | Component | None = _UNSET,
+        title: str | None = _UNSET,
+        **options: Any,
+    ):
         self.label = label
-        source = options.get("data")
+        attrs: dict[str, Any] = {
+            k: v
+            for k, v in (
+                ("size", size),
+                ("radius", radius),
+                ("color", color),
+                ("keys", keys),
+                ("perm", perm),
+                ("required", required),
+                ("lazy", lazy),
+                ("refresh_every", refresh_every),
+                ("refresh_on", refresh_on),
+                ("emit", emit),
+                ("where", where),
+                ("data", data),
+                ("template_name", template_name),
+                ("denied", denied),
+                ("icon", icon),
+                ("title", title),
+            )
+            if v is not _UNSET
+        }
+        attrs.update(options)
+        source = attrs.get("data")
         if isinstance(source, Query):
             self.query = source
-            options["data"] = source.model
-        vars(self).update(options)
-        self.slots = {k: v for k, v in options.items() if isinstance(v, Component)}
+            attrs["data"] = source.model
+        vars(self).update(attrs)
+        self.slots = {k: v for k, v in attrs.items() if isinstance(v, Component)}
 
     def __set_name__(self, owner: type, name: str):
         self.name = name
@@ -60,6 +147,41 @@ class TextInput(Component):
     placeholder = ""
     description = ""
     show_label = False
+    debounce: int | None = None
+    rows: int | None = None
+    maxlength: int | None = None
+
+    def __init__(
+        self,
+        label: str = "",
+        *,
+        kind: str = _UNSET,
+        field_name: str | None = _UNSET,
+        placeholder: str = _UNSET,
+        description: str = _UNSET,
+        show_label: bool = _UNSET,
+        debounce: int | None = _UNSET,
+        rows: int | None = _UNSET,
+        maxlength: int | None = _UNSET,
+        **options: Any,
+    ):
+        options.update(
+            {
+                key: value
+                for key, value in (
+                    ("kind", kind),
+                    ("field_name", field_name),
+                    ("placeholder", placeholder),
+                    ("description", description),
+                    ("show_label", show_label),
+                    ("debounce", debounce),
+                    ("rows", rows),
+                    ("maxlength", maxlength),
+                )
+                if value is not _UNSET
+            }
+        )
+        super().__init__(label, **options)
 
     def value_from_data(self, data: Mapping[str, Any], name: str) -> Any:
         return data.get(name)
@@ -75,7 +197,7 @@ class FileInput(TextInput):
 
 class DatePickerInput(TextInput):
     kind = "date"
-    mode = "single"
+    mode: Literal["single", "range"] = "single"
     presets: Sequence[str] = ()
 
 
@@ -86,11 +208,12 @@ class Switch(TextInput):
 class Select(TextInput):
     kind = "select"
     value = "id"
+    option_label: str | None = None
     options: Sequence[Any] | Mapping[str, str] = ()
 
     def option_columns(self) -> list[str]:
-        label = getattr(self, "option_label", self.label)
-        return list(dict.fromkeys([self.value, label or self.value]))
+        col = self.option_label if self.option_label is not None else self.label
+        return list(dict.fromkeys([self.value, col or self.value]))
 
 
 class RadioGroup(Select):
@@ -120,23 +243,69 @@ class Icon(Component):
 
 
 class Badge(Component):
-    variant = "light"
+    variant: Variant = "light"
     drilldown = False
+
+    def __init__(
+        self,
+        label: str = "",
+        *,
+        variant: Variant = _UNSET,
+        drilldown: bool = _UNSET,
+        **options: Any,
+    ):
+        if variant is not _UNSET:
+            options["variant"] = variant
+        if drilldown is not _UNSET:
+            options["drilldown"] = drilldown
+        super().__init__(label, **options)
 
 
 class Button(Component):
     when: Predicate | None = None
     fill: tuple[str, str] | None = None
-    variant = "filled"
-    client = None
+    variant: Variant = "filled"
+    client: str | None = None
     onclick: Any = None
     selection = False
-    form: type[BulkForm] | None = None
-    type = "button"
+    form: type[ViewNode] | None = None
+    type: Literal["button", "submit", "reset"] = "button"
+
+    def __init__(
+        self,
+        label: str = "",
+        *,
+        variant: Variant = _UNSET,
+        type: Literal["button", "submit", "reset"] = _UNSET,  # noqa: A002
+        when: Predicate | None = _UNSET,
+        fill: tuple[str, str] | None = _UNSET,
+        client: str | None = _UNSET,
+        onclick: Any = _UNSET,
+        selection: bool = _UNSET,
+        form: type[ViewNode] | None = _UNSET,
+        **options: Any,
+    ):
+        options.update(
+            {
+                key: value
+                for key, value in (
+                    ("variant", variant),
+                    ("type", type),
+                    ("when", when),
+                    ("fill", fill),
+                    ("client", client),
+                    ("onclick", onclick),
+                    ("selection", selection),
+                    ("form", form),
+                )
+                if value is not _UNSET
+            }
+        )
+        super().__init__(label, **options)
 
 
 class Save(Button):
-    type = "submit"
+    type: Literal["button", "submit", "reset"] = "submit"
     destination: str = ""
 
 
@@ -150,7 +319,8 @@ class Link(Button):
 
 class Table(Component):
     fields: Sequence[str | Pivot | Col] = ()
-    row_actions = ()
+    sortable: Sequence[str] = ()
+    row_actions: Sequence[Any] = ()
     page_size = 25
 
 
@@ -166,10 +336,6 @@ class Col:
     predicate: Predicate
     label: str
     labels: tuple[str, str]
-
-
-class PivotTable(Table):
-    pass
 
 
 def paths(component: Table):
@@ -191,12 +357,8 @@ class Number(Component):
 class Bar(Number):
     x: Any
     y: Aggregate | Mapping[str, Aggregate]
-    order = None
+    order: str | None = None
     summary = False
-
-
-class Card(Component):
-    content = ""
 
 
 class Inline(Component):
@@ -225,6 +387,143 @@ class SegmentedControl(Select):
 
 class Textarea(TextInput):
     kind = "textarea"
+
+
+type LayoutChild = LayoutNode | Component | Markup | str | None
+
+
+class LayoutNode:
+    def __init__(self, *children: LayoutChild, class_: str = ""):
+        self.children: tuple[LayoutNode | Component | Markup | str, ...] = tuple(
+            child for child in children if child is not None
+        )
+        self.class_ = class_
+
+    def iter_components(self) -> Iterator[Component]:
+        for child in self.children:
+            if isinstance(child, Component):
+                yield child
+            elif isinstance(child, LayoutNode):
+                yield from child.iter_components()
+
+    def has_partial(self) -> bool:
+        return any(child.has_partial() for child in self.children if isinstance(child, LayoutNode))
+
+
+class Stack(LayoutNode):
+    def __init__(
+        self,
+        *children: LayoutChild,
+        gap: Gap = "md",
+        align: Align | None = None,
+        justify: Justify | None = None,
+        class_: str = "",
+    ):
+        super().__init__(*children, class_=class_)
+        self.gap: Gap = gap
+        self.align: Align | None = align
+        self.justify: Justify | None = justify
+
+
+class Group(LayoutNode):
+    def __init__(
+        self,
+        *children: LayoutChild,
+        gap: Gap = "sm",
+        align: Align | None = "center",
+        justify: Justify | None = None,
+        wrap: bool = True,
+        class_: str = "",
+    ):
+        super().__init__(*children, class_=class_)
+        self.gap: Gap = gap
+        self.align: Align | None = align
+        self.justify: Justify | None = justify
+        self.wrap = wrap
+
+
+class Grid(LayoutNode):
+    def __init__(
+        self,
+        *children: LayoutChild,
+        cols: int = 2,
+        gap: Gap = "md",
+        class_: str = "",
+    ):
+        super().__init__(*children, class_=class_)
+        if cols < 1:
+            raise ValueError("Grid cols must be at least 1")
+        self.cols = cols
+        self.gap: Gap = gap
+
+
+class Card(LayoutNode):
+    def __init__(
+        self,
+        *children: LayoutChild,
+        title: str = "",
+        subtitle: str = "",
+        footer: LayoutChild = None,
+        size: Literal["sm", "md", "lg"] | None = None,
+        class_: str = "",
+    ):
+        super().__init__(*children, class_=class_)
+        self.title = title
+        self.subtitle = subtitle
+        self.footer = footer
+        self.size = size
+
+    def iter_components(self) -> Iterator[Component]:
+        yield from super().iter_components()
+        if isinstance(self.footer, Component):
+            yield self.footer
+        elif isinstance(self.footer, LayoutNode):
+            yield from self.footer.iter_components()
+
+    def has_partial(self) -> bool:
+        return super().has_partial() or (
+            isinstance(self.footer, LayoutNode) and self.footer.has_partial()
+        )
+
+
+class TabPanel(LayoutNode):
+    def __init__(
+        self,
+        title: str,
+        *children: LayoutChild,
+        value: str = "",
+        icon: str = "",
+        class_: str = "",
+    ):
+        super().__init__(*children, class_=class_)
+        self.title = title
+        self.value = value or title.lower().replace(" ", "-")
+        self.icon = icon
+
+
+class Tabs(LayoutNode):
+    def __init__(
+        self,
+        *panels: TabPanel | None,
+        default: str = "",
+        variant: Literal["tabs", "pills"] = "tabs",
+        class_: str = "",
+    ):
+        valid = [panel for panel in panels if panel is not None]
+        super().__init__(*valid, class_=class_)
+        self.panels: tuple[TabPanel, ...] = tuple(valid)
+        self.default = default
+        self.variant = variant
+
+
+class Partial(LayoutNode):
+    def __init__(self, template_name: str, **context: Any):
+        super().__init__()
+        self.template_name = template_name
+        self.context = context
+
+    def has_partial(self) -> bool:
+        return True
 
 
 def graph(*views: type[ViewNode]) -> dict[str, Component]:

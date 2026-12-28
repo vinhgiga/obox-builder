@@ -1,1 +1,1 @@
-{% extends "base.html" %}{% block content %}{% include "components.html" %}{% endblock %}
+{% extends "base.html" %}{% block content %}{% if layout_html is defined %}{{ layout_html }}{% else %}{% include "components.html" %}{% endif %}{% endblock %}

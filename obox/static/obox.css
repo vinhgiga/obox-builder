@@ -48,6 +48,9 @@ dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backd
 .day-events{margin:auto;width:min(22rem,92vw);max-height:70dvh;overflow:auto;padding:12px;border:1px solid var(--tblr-border-color);border-radius:12px;box-shadow:var(--tblr-box-shadow-lg);background:white;color:var(--tblr-body-color)}
 .day-events::backdrop{background:#172b441a}
 .component{padding:16px;background:white;border:1px solid #e2e7ec;border-radius:10px;margin-bottom:12px}
+.obox-layout .component{margin-bottom:0}
+.obox-layout .card .component,.obox-group .component,.obox-tabs .component,.bulk-field .component{padding:0;margin:0;border:0;background:transparent}
+.obox-grid .component{height:100%}
 .component-slot{display:contents}
 .obox-xs{font-size:10px}.obox-sm{font-size:11px}.obox-md{font-size:12px}.obox-lg{font-size:14px}.obox-xl{font-size:16px}
 .radius-xs{border-radius:2px}.radius-sm{border-radius:4px}.radius-md{border-radius:8px}.radius-lg{border-radius:12px}.radius-xl{border-radius:99px}
@@ -58,7 +61,10 @@ dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backd
 .checkrow-header{padding:0 0 .25rem;border:0;color:var(--tblr-secondary);font-weight:600}
 @media(max-width:720px){.checkrow-header{display:none}}
 .stamp{float:right;border:3px double #bd2138;color:#bd2138;transform:rotate(-6deg);text-align:center;padding:.65rem;border-radius:6px;font-weight:bold}
-#notice:not(:empty){position:fixed;bottom:20px;right:20px;background:#a42e39;color:white;padding:16px;z-index:9999}
+#notice:not(:empty){position:fixed;bottom:20px;right:20px;background:#a42e39;color:white;padding:12px 16px;border-radius:8px;box-shadow:0 8px 24px #12253928;z-index:9999}
+#notice[data-color=success]{background:#176757}
+#notice[data-color=primary],#notice[data-color=info],#notice[data-color=blue]{background:#206bc4}
+#notice[data-color=warning]{background:#d97706}
 @media(max-width:720px){.metrics,.checkrow{grid-template-columns:1fr}.month>*{padding:3px}main{overflow:auto}}
 
 obox-view{display:flex;flex-direction:column;height:100%;--grid-line:#dce2e8;background:white;font-size:13px}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from .core import Context
@@ -16,12 +16,12 @@ from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import false, func, inspect, select
 
-from .core import call
-from .fields import ValidationError
+from . import ui
+from .core import ValidationError, call
 from .i18n import gettext_noop
-from .query import Count, FilterError, Query, Search, loaders, path, where
+from .query import Count, FilterError, Query, Search, coerce, field, loaders, path, where
 from .uploads import is_attachment
-from .views import CalendarEvent, CalendarView, CrudView
+from .views import CalendarEvent, CalendarView, CrudView, uses_layout
 
 CLIENT_MESSAGES = [
     gettext_noop("Drag to reorder or use ↑ ↓"),
@@ -162,17 +162,19 @@ async def render(ctx: Context, template: str, **data: Any):
 
 
 async def bulk(ctx: Context, action: Button):
+    from .components import data, part, read, render_layout
+
     view = ctx.spec.view
     model = view.model
-    form = action.form() if action.form else None
+    form_cls = action.form
     available = ctx.base_queryset
     apply = ctx.text("_apply") == "1"
     across = not apply and ctx.text("_all") == "1"
     raw: list[Any]
     if apply:
-        if form is None:
+        if form_cls is None:
             raise HTTPException(422, gettext_noop("Invalid item"))
-        raw = ctx.form.getlist(form.selection_name)
+        raw = ctx.form.getlist(form_cls.selection_name)
     else:
         try:
             raw = json.loads(ctx.text("_ids"))
@@ -191,14 +193,127 @@ async def bulk(ctx: Context, action: Button):
     if not selected or (not across and ids != selected.keys()):
         raise HTTPException(422, gettext_noop("Invalid item"))
     rows = list(selected.values())
-    if form and not apply:
-        context = await form.context(ctx, rows, available)
-        return HTMLResponse(ctx.render(form.template_name, action=action, rows=rows, **context))
+    form_nodes: dict[str, ui.Component] = (
+        (ctx.reg.nodes[form_cls] if form_cls in ctx.reg.nodes else ui.graph(form_cls))
+        if form_cls is not None
+        else {}
+    )
+    if form_cls and not apply:
+        choices = await ctx.db.scalars(available.order_by(model.id))
+        extra: dict[str, Any] = {
+            "picker": {
+                "name": form_cls.selection_name,
+                "label": view.label or model.__name__,
+                "value": {str(row.id): row for row in rows},
+            },
+            "options": [(str(row.id), str(row)) for row in choices],
+            "submit_label": form_cls.submit_label,
+        }
+        if hook := getattr(form_cls, "context", None):
+            extra.update(await call(hook, ctx, rows, available) or {})
+        if uses_layout(form_cls):
+            form_html, form_parts = await render_layout(
+                ctx, form_cls, form_nodes, extra_context=extra
+            )
+            extra["form_html"] = form_html
+        else:
+            form_parts = {
+                k: await part(ctx, c, form_nodes)
+                for k, c in form_nodes.items()
+                if c.parent is None
+            }
+        return HTMLResponse(
+            ctx.render(
+                form_cls.template_name or "bulk.html",
+                action=action,
+                rows=rows,
+                c=SimpleNamespace(**form_parts),
+                parts=[html for html in form_parts.values() if html],
+                **extra,
+            )
+        )
 
     lock = getattr(getattr(model, "_policy", None), "lock_when", None)
     if lock and await ctx.db.scalar(stmt.where(lock.sql(model, ctx))):
         raise HTTPException(409)
-    values = await form.clean(ctx, rows) if form else {}
+    values: dict[str, Any] = {}
+    if form_cls:
+        for name, node in form_nodes.items():
+            if node.parent is not None or not isinstance(node, ui.TextInput):
+                continue
+            field_name = node.field_name or name
+            label = node.label or name
+            try:
+                val = read(ctx, node)
+            except ValueError as exc:
+                raise HTTPException(
+                    422,
+                    {
+                        "field": field_name,
+                        "message": ctx.locale.gettext(
+                            gettext_noop("{field} is invalid"),
+                            field=ctx.locale.gettext(label),
+                        ),
+                    },
+                ) from exc
+            empty = (
+                val in (None, "", [])
+                or val is False
+                or (isinstance(val, str) and not val.strip())
+            )
+            if node.required and empty:
+                raise HTTPException(
+                    422,
+                    {
+                        "field": field_name,
+                        "message": ctx.locale.gettext(
+                            gettext_noop("{field} is required"),
+                            field=ctx.locale.gettext(label),
+                        ),
+                    },
+                )
+            if isinstance(val, str):
+                if node.maxlength is not None and len(val) > node.maxlength:
+                    raise HTTPException(422, {"field": field_name, "message": label})
+                val = val.strip()
+            if isinstance(node, ui.Select) and not empty:
+                opts = (await data(ctx, node, False)).get("options", [])
+                allowed = {str(k) for k, _ in opts}
+                if isinstance(node, ui.MultiSelect):
+                    selected_items = cast("list[Any]", val) if isinstance(val, list) else []
+                    if any(str(item) not in allowed for item in selected_items):
+                        raise HTTPException(
+                            422,
+                            {
+                                "field": field_name,
+                                "message": ctx.locale.gettext(
+                                    gettext_noop("Invalid value for {field}"),
+                                    field=ctx.locale.gettext(label),
+                                ),
+                            },
+                        )
+                    if node.data is not None:
+                        col = field(node.data, node.value)
+                        val = [coerce(col, str(item), ctx) for item in selected_items]
+                else:
+                    if str(val) not in allowed:
+                        raise HTTPException(
+                            422,
+                            {
+                                "field": field_name,
+                                "message": ctx.locale.gettext(
+                                    gettext_noop("Invalid value for {field}"),
+                                    field=ctx.locale.gettext(label),
+                                ),
+                            },
+                        )
+                    if node.data is not None:
+                        val = coerce(field(node.data, node.value), str(val), ctx)
+            values[name] = val
+        if clean_hook := getattr(form_cls, "clean", None):
+            cleaned = await call(clean_hook, ctx, rows)
+            if cleaned:
+                values.update(cleaned)
     ctx.values = SimpleNamespace(**values)
     ctx.queryset = stmt
     response = await call(action.onclick, ctx, stmt)

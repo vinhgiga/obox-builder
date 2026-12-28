@@ -12,10 +12,30 @@ from dataclasses import dataclass
 
 
 class ViewNode:
-    """Components rendered as c.<name> in a shared Jinja layout."""
+    """Components rendered via layout(self, ctx) or template_name."""
 
     template_name: str | None = None
     context: Any
+    selection_name: str = "_selected"
+    submit_label: str | None = None
+
+    def layout(self, ctx: Any) -> Any:
+        return None
+
+
+def uses_layout(cls: type[ViewNode]) -> bool:
+    for base in cls.__mro__:
+        if base is ViewNode:
+            break
+        has_tpl = "template_name" in vars(base) and vars(base)["template_name"] is not None
+        has_lay = "layout" in vars(base)
+        if has_tpl and has_lay:
+            raise ValueError(f"{base.__name__}: set either layout() or template_name, not both")
+        if has_lay:
+            return True
+        if has_tpl:
+            return False
+    return False
 
 
 class View(ViewNode):

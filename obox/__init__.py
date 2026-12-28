@@ -1,7 +1,7 @@
 from types import ModuleType
 
 from .auth import LOGIN, AllOf, AnyOf, AuthBackend, PasswordError, PasswordValidator, policy
-from .core import Settings, on, url_for
+from .core import Settings, ValidationError, on, url_for
 from .views import (
     AppConfig,
     CalendarEvent,
@@ -37,6 +37,7 @@ __all__ = [
     "Settings",
     "Tab",
     "UpdateView",
+    "ValidationError",
     "ViewNode",
     "create_app",
     "on",

@@ -6,19 +6,22 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .core import Context
     from .ui import Component
+    from .views import ViewNode
 import json
+import re
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, Response
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
-from . import ui
+from . import theme, ui
 from .core import call
 from .i18n import gettext_noop
 from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
 from .screens import bulk, link, value
+from .views import Page, uses_layout
 
 
 def dependencies(c: Component):
@@ -239,11 +242,25 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
             }
         paths = list(ui.paths(c))
         flags = [key for key in c.fields if isinstance(key, ui.Col)]
+        sort = ctx.params.get(c.name + "_sort", "")
+        if sort:
+            sort_col = sort.removeprefix("-")
+            if sort_col not in c.sortable:
+                raise HTTPException(
+                    422,
+                    ctx.locale.gettext(
+                        gettext_noop("Invalid or duplicate field '{field}' in '{param}'."),
+                        field=sort_col,
+                        param=c.name + "_sort",
+                    ),
+                )
+            base_stmt = c.query.compile(ctx) if c.query else None
+            stmt = Query(m, order_by=[sort, "id"]).compile(ctx, base=base_stmt)
+        else:
+            stmt = (c.query.compile(ctx) if c.query else ctx.q(m)).order_by(m.id)
         stmt = (
-            (c.query.compile(ctx) if c.query else ctx.q(m))
-            .where(where(m, condition, ctx))
+            stmt.where(where(m, condition, ctx))
             .options(*loaders(m, paths))
-            .order_by(m.id)
             .offset((page - 1) * c.page_size)
             .limit(c.page_size + 1)
         )
@@ -285,7 +302,18 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
             (link(ctx, m, "read", row[0].id), values)
             for row, values in zip(records, cells, strict=True)
         ]
-        return {"rows": result, "headers": headers, "page": page, "more": more}
+        sort_urls = {
+            col: ctx.component_url(c.name, page=1, sort=f"-{col}" if sort == col else col)
+            for col in c.sortable
+        }
+        return {
+            "rows": result,
+            "headers": headers,
+            "page": page,
+            "more": more,
+            "sort": sort,
+            "sort_urls": sort_urls,
+        }
     if handler := getattr(c, "render", None):
         return {"custom": await call(handler, ctx, ctx.queryset)}
     return {}
@@ -295,7 +323,11 @@ async def component(
     ctx: Context, c: Component, nodes: dict[str, Component], partial: bool, options: bool = False
 ):
     post = ctx.request.method == "POST"
-    if post and (not isinstance(c, ui.Button) or isinstance(c, ui.Save) or not c.onclick):
+    if (
+        post
+        and partial
+        and (not isinstance(c, ui.Button) or isinstance(c, ui.Save) or not c.onclick)
+    ):
         raise HTTPException(405)
     keys = dependencies(c)
     buttons = [k for k in keys if isinstance(nodes[k], ui.Button)]
@@ -312,7 +344,7 @@ async def component(
         html = ctx.render("errors.html", missing=missing)
         return HTMLResponse(html, 422, headers={"HX-Reswap": "none"})
     ctx.values = values
-    if post and isinstance(c, ui.Button):
+    if post and partial and isinstance(c, ui.Button):
         if ctx.locked:
             raise HTTPException(409)
         if c.selection:
@@ -385,6 +417,199 @@ async def part(ctx: Context, c: Component, nodes: dict[str, Component]) -> str:
     return result
 
 
+def _slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "tab"
+
+
+def _render_node(
+    node: ui.LayoutNode | Component | Markup | str,
+    ctx: Context,
+    parts: dict[str, str],
+    extra: dict[str, Any],
+    counter: list[int],
+) -> Markup:
+    if isinstance(node, ui.Component):
+        return Markup(parts.get(node.name, ""))  # noqa: S704 - already autoescaped component HTML
+    if isinstance(node, ui.Partial):
+        return Markup(  # noqa: S704 - autoescaped Jinja template
+            ctx.render(node.template_name, c=SimpleNamespace(**parts), **extra, **node.context)
+        )
+    if isinstance(node, ui.Stack):
+        cls = theme.join_classes(
+            "obox-layout",
+            "obox-stack",
+            "d-flex",
+            "flex-column",
+            theme.gap_class(node.gap),
+            theme.align_class(node.align),
+            theme.justify_class(node.justify),
+            node.class_,
+        )
+        inner = Markup("").join(
+            _render_node(ch, ctx, parts, extra, counter) for ch in node.children
+        )
+        return Markup('<div class="{}">{}</div>').format(cls, inner)
+    if isinstance(node, ui.Group):
+        cls = theme.join_classes(
+            "obox-layout",
+            "obox-group",
+            "d-flex",
+            "flex-wrap" if node.wrap else "flex-nowrap",
+            theme.gap_class(node.gap),
+            theme.align_class(node.align),
+            theme.justify_class(node.justify),
+            node.class_,
+        )
+        inner = Markup("").join(
+            _render_node(ch, ctx, parts, extra, counter) for ch in node.children
+        )
+        return Markup('<div class="{}">{}</div>').format(cls, inner)
+    if isinstance(node, ui.Grid):
+        cls = theme.join_classes(
+            "obox-layout",
+            "obox-grid",
+            "row",
+            "row-cols-1",
+            f"row-cols-md-{node.cols}",
+            theme.grid_gap_class(node.gap),
+            node.class_,
+        )
+        cols: list[Markup] = []
+        for ch in node.children:
+            rendered = _render_node(ch, ctx, parts, extra, counter)
+            if rendered:
+                cols.append(Markup('<div class="col">{}</div>').format(rendered))
+        return Markup('<div class="{}">{}</div>').format(cls, Markup("").join(cols))
+    if isinstance(node, ui.Card):
+        cls = theme.join_classes(
+            "obox-layout",
+            "card",
+            f"card-{node.size}" if node.size in ("sm", "lg") else "",
+            node.class_,
+        )
+        sections: list[Markup] = []
+        if node.title or node.subtitle:
+            header_parts: list[Markup] = []
+            if node.title:
+                header_parts.append(
+                    Markup('<h3 class="card-title">{}</h3>').format(ctx.locale.gettext(node.title))
+                )
+            if node.subtitle:
+                header_parts.append(
+                    Markup('<div class="card-subtitle">{}</div>').format(
+                        ctx.locale.gettext(node.subtitle)
+                    )
+                )
+            sections.append(
+                Markup('<div class="card-header"><div>{}</div></div>').format(
+                    Markup("").join(header_parts)
+                )
+            )
+        body = Markup("").join(_render_node(ch, ctx, parts, extra, counter) for ch in node.children)
+        sections.append(Markup('<div class="card-body">{}</div>').format(body))
+        if node.footer is not None:
+            footer_html = _render_node(node.footer, ctx, parts, extra, counter)
+            if footer_html:
+                sections.append(Markup('<div class="card-footer">{}</div>').format(footer_html))
+        return Markup('<div class="{}">{}</div>').format(cls, Markup("").join(sections))
+    if isinstance(node, ui.Tabs):
+        counter[0] += 1
+        prefix = f"tabs-{counter[0]}"
+        cls = theme.join_classes("obox-layout", "obox-tabs", node.class_)
+        nav_cls = f"nav nav-{node.variant}"
+        active_val = node.default or (node.panels[0].value if node.panels else "")
+        nav_items: list[Markup] = []
+        panes: list[Markup] = []
+        for idx, panel in enumerate(node.panels):
+            pane_id = f"{prefix}-{idx}-{_slug(panel.value)}"
+            active = panel.value == active_val
+            icon_html = (
+                Markup('<i class="{}" aria-hidden="true"></i> ').format(
+                    theme.icon_class(panel.icon)
+                )
+                if panel.icon
+                else Markup("")
+            )
+            nav_items.append(
+                Markup(
+                    '<li class="nav-item" role="presentation">'
+                    '<button type="button" class="nav-link{}" data-bs-toggle="tab" '
+                    'data-bs-target="#{}" role="tab" aria-selected="{}">{}{}</button></li>'
+                ).format(
+                    " active" if active else "",
+                    pane_id,
+                    "true" if active else "false",
+                    icon_html,
+                    ctx.locale.gettext(panel.title),
+                )
+            )
+            pane_body = Markup("").join(
+                _render_node(ch, ctx, parts, extra, counter) for ch in panel.children
+            )
+            pane_cls = theme.join_classes(
+                "tab-pane",
+                "active show" if active else "",
+                panel.class_,
+            )
+            panes.append(
+                Markup('<div class="{}" id="{}" role="tabpanel">{}</div>').format(
+                    pane_cls, pane_id, pane_body
+                )
+            )
+        return Markup(
+            '<div class="{}"><ul class="{}" role="tablist">{}</ul>'
+            '<div class="tab-content pt-3">{}</div></div>'
+        ).format(cls, nav_cls, Markup("").join(nav_items), Markup("").join(panes))
+    if isinstance(node, ui.LayoutNode):
+        inner = Markup("").join(
+            _render_node(ch, ctx, parts, extra, counter) for ch in node.children
+        )
+        return Markup('<div class="{}">{}</div>').format(
+            theme.join_classes("obox-layout", node.class_), inner
+        )
+    return escape(node)
+
+
+async def render_layout(
+    ctx: Context,
+    owner: type[ViewNode],
+    nodes: dict[str, Component],
+    *,
+    extra_context: dict[str, Any] | None = None,
+) -> tuple[Markup, dict[str, str]]:
+    tree = await call(owner().layout, ctx)
+    if tree is None:
+        return Markup(""), {}
+    if not isinstance(tree, (ui.LayoutNode, ui.Component, Markup, str)):
+        raise TypeError(f"{owner.__name__}.layout() must return a LayoutNode, Component, or None")
+    leaves = [tree] if isinstance(tree, ui.Component) else (
+        list(tree.iter_components()) if isinstance(tree, ui.LayoutNode) else []
+    )
+    needed: list[str] = []
+    for comp in leaves:
+        name = getattr(comp, "name", None)
+        if not name or nodes.get(name) is not comp:
+            raise ValueError(
+                f"{owner.__name__}: leaf components inside layout() "
+                "must be declared as class attributes"
+            )
+        if name not in needed:
+            needed.append(name)
+    has_partial = isinstance(tree, ui.LayoutNode) and tree.has_partial()
+    to_render = (
+        [
+            k
+            for k, c in nodes.items()
+            if c.parent is None and not (isinstance(c, ui.Button) and c.selection)
+        ]
+        if has_partial
+        else needed
+    )
+    parts = {k: await part(ctx, nodes[k], nodes) for k in to_render}
+    html = _render_node(tree, ctx, parts, extra_context or {}, [0])
+    return html, parts
+
+
 async def node_context(ctx: Context) -> dict[str, Any]:
     view = ctx.spec.view
     nodes = ctx.reg.nodes[view]
@@ -392,7 +617,25 @@ async def node_context(ctx: Context) -> dict[str, Any]:
     for node in (view, view.toolbar):
         if hook := getattr(node, "context", None):
             extra.update(await call(hook, ctx, ctx.queryset) or {})
-    parts = {k: await part(ctx, c, nodes) for k, c in nodes.items() if c.parent is None}
+    if issubclass(view, Page) and uses_layout(view):
+        layout_html, parts = await render_layout(ctx, view, nodes, extra_context=extra)
+        extra["layout_html"] = layout_html
+    elif view.toolbar and uses_layout(view.toolbar):
+        toolbar_html, toolbar_parts = await render_layout(
+            ctx, view.toolbar, nodes, extra_context=extra
+        )
+        extra["toolbar_html"] = toolbar_html
+        toolbar_keys = set(ui.graph(view.toolbar))
+        parts = {
+            **toolbar_parts,
+            **{
+                k: await part(ctx, c, nodes)
+                for k, c in nodes.items()
+                if c.parent is None and k not in toolbar_keys
+            },
+        }
+    else:
+        parts = {k: await part(ctx, c, nodes) for k, c in nodes.items() if c.parent is None}
     selection = [
         k for k, c in nodes.items() if isinstance(c, ui.Button) and c.selection and parts.get(k)
     ]

@@ -318,6 +318,29 @@ document.addEventListener("click", e => {
   inputs.forEach(input => input.dispatchEvent(new Event("input", { bubbles:true })))
   inputs.forEach(input => input.dispatchEvent(new Event("change", { bubbles:true })))
 })
+document.addEventListener("obox:toast", e => {
+  const { message, color = "success" } = e.detail || {}
+  if (!message) return
+  const notice = document.querySelector("#notice")
+  if (!notice) return
+  clearTimeout(notice._timer)
+  notice.dataset.color = color
+  notice.textContent = message
+  notice._timer = setTimeout(() => {
+    notice.textContent = ""
+    delete notice.dataset.color
+  }, 4000)
+})
+const debounceTimers = new WeakMap()
+document.addEventListener("input", e => {
+  const component = e.target.closest(".component[data-debounce]")
+  if (!component) return
+  const delay = Number(component.dataset.debounce) || 300
+  clearTimeout(debounceTimers.get(component))
+  debounceTimers.set(component, setTimeout(() => {
+    htmx.trigger(document.body, "obox:change-" + component.id.slice(2))
+  }, delay))
+})
 document.addEventListener("change", e => {
   const component = e.target.closest(".component")
   if (!component) return

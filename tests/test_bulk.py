@@ -2,7 +2,7 @@ from checksheet import services
 from checksheet.models import Execution, ExecutionItem, Item, Schedule
 from checksheet.views import ItemCrud
 from fastapi import HTTPException
-from obox.forms import BulkForm
+from obox import ViewNode
 from obox.ui import Button
 from sqlalchemy import select
 from test_app import login
@@ -94,7 +94,7 @@ async def test_custom_bulk_action(client, monkeypatch):
     assert (await client.post(url, data={"_ids": "[1]"})).status_code == 204
     assert "Renamed" in (await client.get(GRID)).text
 
-    action.form = BulkForm
+    action.form = ViewNode
     assert "Renamed" in (await client.post(url, data={"_ids": "[1]"})).text
     assert (await client.post(url, data={"_apply": "1", "_selected": [1]})).status_code == 204
     assert "Renamed" in (await client.get(GRID)).text

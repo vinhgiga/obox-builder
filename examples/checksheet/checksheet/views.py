@@ -8,29 +8,32 @@ from obox import (
     Page,
     UpdateView,
     ViewNode,
-    agg,
-    chart,
     route,
 )
 from obox import ui as c
 from obox.query import Count, Month
 from obox.ui import (
     Autocomplete,
+    Bar,
     Button,
+    Card,
     Col,
     DatePickerInput,
+    Grid,
+    Group,
     Inline,
     Link,
     MultiSelect,
+    Number,
     Pivot,
-    PivotTable,
     Save,
     SegmentedControl,
     Select,
+    Stack,
+    Table,
     Textarea,
 )
 
-from .forms import ScheduleForm
 from .models import Execution, Item, Schedule, Survey, Template, TemplateItem
 from .rules import ALL_OK, APPROVABLE, DUE_TODAY, OVERDUE, PENDING
 from .services import (
@@ -44,6 +47,21 @@ from .services import (
 )
 
 
+class ScheduleModal(ViewNode):
+    selection_name = "items"
+    submit_label = "Lưu lịch"
+    template_id = Select(
+        "Biểu mẫu", data=Template, option_label="name", required=True, show_label=True
+    )
+    interval_pattern = Textarea(
+        "Chu kỳ",
+        required=True,
+        show_label=True,
+        rows=3,
+        maxlength=512,
+    )
+
+
 @route()
 class ItemCrud(CrudView):
     label = "Thiết bị"
@@ -53,7 +71,7 @@ class ItemCrud(CrudView):
         "Thêm lịch",
         perm="checksheet.schedule.create",
         selection=True,
-        form=ScheduleForm,
+        form=ScheduleModal,
         onclick=add_schedules,
     )
     search = ["code", "name"]
@@ -209,24 +227,23 @@ class ExecutionCalendar(CalendarView):
 @route()
 class Dashboard(Page):
     label = "Tổng quan"
-    template_name = "checksheet/dashboard.html"
-    overdue = agg.Number(title="Quá hạn thực hiện", data=Execution, where=OVERDUE, drilldown=True)
-    due = agg.Number(title="Đến hạn thực hiện", data=Execution, where=DUE_TODAY, drilldown=True)
-    pending = agg.Number(
+    overdue = Number(title="Quá hạn thực hiện", data=Execution, where=OVERDUE, drilldown=True)
+    due = Number(title="Đến hạn thực hiện", data=Execution, where=DUE_TODAY, drilldown=True)
+    pending = Number(
         title="Chờ phê duyệt",
         data=Execution,
         where=PENDING,
         drilldown=True,
         refresh_on=["checksheet.execution.*"],
     )
-    monthly = chart.Bar(
+    monthly = Bar(
         title="Phiếu kiểm tra theo tháng",
         data=Execution,
         x=Month("planned_date"),
         y=Count(),
         drilldown=True,
     )
-    categories = chart.Bar(
+    categories = Bar(
         title="Thiết bị theo nhóm",
         data=Item,
         x="category",
@@ -235,6 +252,15 @@ class Dashboard(Page):
         drilldown=True,
         refresh_every=300,
     )
+
+    def layout(self, ctx):
+        v = self
+        return Stack(
+            Grid(v.overdue, v.due, v.pending, cols=3, gap="md"),
+            v.monthly,
+            v.categories,
+            gap="md",
+        )
 
 
 def search(ctx, queryset):
@@ -259,7 +285,7 @@ class QueryPage(Page):
         where=lambda ctx, queryset: {"category": ctx.values.category},
     )
     submit = Button("Tìm kiếm", icon="search")
-    results = PivotTable(
+    results = Table(
         data=Execution,
         fields=[
             "item.code",
@@ -272,6 +298,14 @@ class QueryPage(Page):
         keys=[period, category, devices, submit],
         where=search,
     )
+
+    def layout(self, ctx):
+        v = self
+        return Stack(
+            Card(Group(v.period, v.category, v.devices, v.submit, gap="sm")),
+            v.results,
+            gap="md",
+        )
 
 
 @route()

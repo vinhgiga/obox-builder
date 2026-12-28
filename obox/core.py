@@ -28,13 +28,27 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import with_loader_criteria
 from starlette.datastructures import FormData, QueryParams
 
-from . import auth, ui
+from . import auth, theme, ui
 from .assets import route_url, static_url
 from .db import Database, Model, label
 from .i18n import Localization
 from .query import encode, field, path, where
 from .uploads import is_attachment, remove_orphans
-from .views import AppConfig, Page, Tab, View, resolve
+from .views import AppConfig, Page, Tab, View, ViewNode, resolve, uses_layout
+
+
+class ValidationError(ValueError):
+    """A user-facing validation failure."""
+
+    def __init__(self, message: str, **params: object):
+        ctx = current.get(None)
+        super().__init__(
+            ctx.locale.gettext(message, **params)
+            if ctx
+            else message.format(**params)
+            if params
+            else message
+        )
 
 
 class Settings(BaseSettings):
@@ -116,7 +130,7 @@ class Registry:
         self.permissions: set[str] = set()
         for code in self.settings.PERMISSIONS:
             self.permissions.update(codes(code))
-        self.nodes: dict[type[View], dict[str, ui.Component]] = {}
+        self.nodes: dict[type[ViewNode], dict[str, ui.Component]] = {}
         modules: dict[str, list[ModuleType | None]] = {}
         dirs = [Path("templates")]
         locale_dirs = [Path("locale")]
@@ -186,28 +200,15 @@ class Registry:
                         self.apps[app] = obj
                     if not issubclass(obj, View) or "route_options" not in vars(obj):
                         continue
-                    if obj.toolbar and obj.toolbar.template_name:
-                        self.env.get_template(obj.toolbar.template_name)
+                    if obj.toolbar:
+                        uses_layout(obj.toolbar)
+                        if obj.toolbar.template_name:
+                            self.env.get_template(obj.toolbar.template_name)
+                    uses_layout(obj)
                     self.nodes[obj] = nodes = (
                         ui.graph(obj, obj.toolbar) if obj.toolbar else ui.graph(obj)
                     )
-                    for c in nodes.values():
-                        self.permissions.update(codes(c.permission()))
-                        if c.template_name:
-                            self.env.get_template(c.template_name)
-                        if c.query:
-                            c.query.compile()
-                        if c.data:
-                            if not callable(c.where):
-                                where(c.data, c.where)
-                            if isinstance(c, ui.Select):
-                                for column in c.option_columns():
-                                    field(c.data, column)
-                            if isinstance(c, ui.Table):
-                                for key in ui.paths(c):
-                                    path(c.data, key)
-                            if isinstance(c, ui.Bar):
-                                path(c.data, getattr(c.x, "field", c.x))
+                    self._validate_nodes(nodes)
                     if obj.template_name:
                         self.env.get_template(obj.template_name)
                     if hasattr(obj, "model"):
@@ -269,6 +270,37 @@ class Registry:
                     if name not in self.routes or name in used:
                         raise ValueError(f"Invalid tab route {name}")
                     used.add(name)
+
+    def _validate_nodes(self, nodes: dict[str, ui.Component]) -> None:
+        for c in nodes.values():
+            self.permissions.update(codes(c.permission()))
+            if c.template_name:
+                self.env.get_template(c.template_name)
+            if c.query:
+                c.query.compile()
+            if c.data:
+                if not callable(c.where):
+                    where(c.data, c.where)
+                if isinstance(c, ui.Select):
+                    for column in c.option_columns():
+                        field(c.data, column)
+                if isinstance(c, ui.Table):
+                    for key in ui.paths(c):
+                        path(c.data, key)
+                    for key in c.sortable:
+                        path(c.data, key)
+                if isinstance(c, ui.Bar):
+                    path(c.data, getattr(c.x, "field", c.x))
+            if isinstance(c, ui.Button) and c.form is not None:
+                form_cls: Any = c.form
+                if not isinstance(form_cls, type) or not issubclass(form_cls, ViewNode):
+                    raise TypeError(f"{c.name}: form must be a ViewNode subclass")
+                uses_layout(form_cls)
+                if form_cls.template_name:
+                    self.env.get_template(form_cls.template_name)
+                if form_cls not in self.nodes:
+                    self.nodes[form_cls] = form_nodes = ui.graph(form_cls)
+                    self._validate_nodes(form_nodes)
 
     def find(self, m: type[Model], action: str):
         return next(
@@ -447,6 +479,11 @@ class Context:
                     topics[name] = {
                         k: payload[k] for k in ("next_url", "next_list") if payload.get(k)
                     }
+                elif name == "obox:toast":
+                    topics[name] = {
+                        "message": payload.get("message", ""),
+                        "color": payload.get("color", "success"),
+                    }
                 for handler in self.reg.handlers.get(name, []):
                     start = len(self.events)
                     try:
@@ -467,13 +504,28 @@ class Context:
     def emit(self, name: str, **payload: Any):
         self.events.append((name, payload))
 
-    def component_url(self, name: str, *, options: bool = False, page: int | None = None):
+    def toast(self, message: str, *, color: theme.Color = "success") -> None:
+        self.emit("obox:toast", message=self.locale.gettext(message), color=color)
+
+    def component_url(
+        self,
+        name: str,
+        *,
+        options: bool = False,
+        page: int | None = None,
+        sort: str | None = None,
+    ):
         url = self.request.url
         path = url.path.split("/_c/")[0] + "/_c/" + name
         if options:
             path += "/options"
+        updates: dict[str, Any] = {}
         if page is not None:
-            url = url.include_query_params(**{name + "_page": page})
+            updates[name + "_page"] = page
+        if sort is not None:
+            updates[name + "_sort"] = sort
+        if updates:
+            url = url.include_query_params(**updates)
         return path + ("?" + url.query if url.query else "")
 
     def url(self, name: str, **kw: Any):
@@ -499,5 +551,8 @@ class Context:
             pgettext=self.locale.pgettext,
             ngettext=self.locale.ngettext,
             localize=self.locale.format,
+            button_classes=theme.button_classes,
+            badge_classes=theme.badge_classes,
+            input_classes=theme.input_classes,
             **kw,
         )
