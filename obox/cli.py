@@ -66,8 +66,6 @@ def startapp(label: str):
         "models",
         "views",
         "services",
-        "policies",
-        "rules",
         "commands/__init__",
     ):
         (root / (f + ".py")).touch()

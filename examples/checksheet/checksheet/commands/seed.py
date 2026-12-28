@@ -4,7 +4,7 @@ import asyncio
 from datetime import timedelta
 
 from checksheet.models import Execution, Item, Template, TemplateItem
-from checksheet.services import create_items
+from checksheet.services import ExecutionService
 from obox.auth import User
 from obox.cli import registry
 from obox.core import Context
@@ -46,7 +46,7 @@ async def seed():
                     )
                 )
                 await db.flush()
-                await create_items(ctx, obj)
+                await ExecutionService.create_items(ctx, obj)
     finally:
         await reg.database.dispose()
 

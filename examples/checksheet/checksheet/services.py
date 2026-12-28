@@ -2,133 +2,158 @@ from datetime import UTC, datetime, time, timedelta
 
 from dateutil.rrule import rrulestr
 from fastapi import HTTPException
+from obox import policy
+from obox.query import Predicate, Today
 from obox.uploads import purge
 from sqlalchemy import inspect
 
 from .models import Execution, ExecutionItem, Schedule, TemplateItem
 
 
-async def prepare_orders(ctx, template):
-    # Free occupied positions before swapping rows or reusing a deleted position.
-    removed = inspect(template).attrs["items"].history.deleted
-    changed = [item for item in template.items if inspect(item).attrs.order.history.has_changes()]
-    if not changed or (not removed and all(item.id is None for item in changed)):
-        return
-    used = {item.order for item in [*template.items, *removed]}
-    for item in changed:
-        used.update(inspect(item).attrs.order.history.deleted)
-    orders = [item.order for item in changed]
-    temporary = min(used)
-    for item in changed:
-        temporary -= 1
-        item.order = temporary
-    await ctx.db.flush()
-    for item, order in zip(changed, orders, strict=True):
-        item.order = order
-
-
-async def create_items(ctx, execution):
-    ids = list(
-        await ctx.db.scalars(
-            ctx.q(TemplateItem)
-            .where(TemplateItem.template_id == execution.template_id)
-            .order_by(TemplateItem.order)
-            .with_only_columns(TemplateItem.id)
-        )
-    )
-    if not ids:
-        raise HTTPException(422, "Biểu mẫu chưa có hạng mục")
-    for key in ids:
-        ctx.add(ExecutionItem(execution_id=execution.id, template_item_id=key))
-
-
-async def add_schedules(ctx, queryset):
-    for item in await ctx.db.scalars(queryset):
-        schedule = ctx.add(
-            Schedule(
-                item_id=item.id,
-                template_id=ctx.values.template_id,
-                interval_pattern=ctx.values.interval_pattern,
-                created_by_id=ctx.user.id,
-            )
-        )
+class TemplateService:
+    @staticmethod
+    async def prepare_orders(ctx, template):
+        # Free occupied positions before swapping rows or reusing a deleted position.
+        removed = inspect(template).attrs["items"].history.deleted
+        changed = [
+            item for item in template.items if inspect(item).attrs.order.history.has_changes()
+        ]
+        if not changed or (not removed and all(item.id is None for item in changed)):
+            return
+        used = {item.order for item in [*template.items, *removed]}
+        for item in changed:
+            used.update(inspect(item).attrs.order.history.deleted)
+        orders = [item.order for item in changed]
+        temporary = min(used)
+        for item in changed:
+            temporary -= 1
+            item.order = temporary
         await ctx.db.flush()
-        await generate(ctx, schedule)
+        for item, order in zip(changed, orders, strict=True):
+            item.order = order
 
 
-async def generate(ctx, schedule):
-    pattern = schedule.interval_pattern.replace("\r", "")
-    if not pattern.startswith("DTSTART:") or not any(
-        "FREQ=" + f in pattern for f in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY")
-    ):
-        raise HTTPException(422, "Cần DTSTART và RRULE theo ngày, tuần, tháng hoặc năm")
-    lines = pattern.strip().splitlines()
-    if len(lines) != 2 or not lines[1].startswith("RRULE:") or len(pattern) > 512:
-        raise HTTPException(422, "Lịch không hợp lệ")
-    parts = lines[1][6:].split(";")
-    fields = dict(x.split("=", 1) for x in parts)
-    if (
-        len(parts) != len(fields)
-        or fields.get("FREQ") not in {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
-        or int(fields.get("INTERVAL", 1)) < 1
-        or fields.keys() & {"BYSECOND", "BYMINUTE", "BYHOUR"}
-    ):
-        raise HTTPException(422, "Lịch không hợp lệ")
-    rule = rrulestr(pattern, ignoretz=True)
-    start = datetime.combine(ctx.today(), time.min)
-    dates = {
-        d.date()
-        for d in rule.between(start, start + timedelta(days=ctx.settings.HORIZON), inc=True)
-    }
-    with ctx.system():
-        dates.difference_update(
+@policy(Execution)
+class ExecutionService:
+    ALL_OK = Predicate({"items": {"some": {}, "every": {"status": "OK"}}})
+    OVERDUE = Predicate({"planned_date": {"lt": Today()}, "check_date": None})
+    DUE_TODAY = Predicate({"planned_date": Today(), "check_date": None})
+    PENDING = Predicate({"check_date": {"not": None}, "approved_at": None})
+    APPROVED = Predicate({"approved_at": {"not": None}})
+    APPROVABLE = PENDING & Predicate({"items": {"some": {}, "every": {"status": {"not": None}}}})
+
+    lock_when = APPROVED
+
+    def scope(self, ctx):
+        if not ctx.has_perm("checksheet.execution.all"):
+            return {"created_by_id": ctx.user.id}
+        return None
+
+    @staticmethod
+    async def create_items(ctx, execution):
+        ids = list(
             await ctx.db.scalars(
-                ctx.q(Execution)
-                .where(Execution.schedule_id == schedule.id)
-                .with_only_columns(Execution.planned_date)
+                ctx.q(TemplateItem)
+                .where(TemplateItem.template_id == execution.template_id)
+                .order_by(TemplateItem.order)
+                .with_only_columns(TemplateItem.id)
             )
         )
-        for day in sorted(dates):
-            execution = ctx.add(
-                Execution(
-                    schedule_id=schedule.id,
-                    template_id=schedule.template_id,
-                    item_id=schedule.item_id,
-                    planned_date=day,
-                    created_by_id=schedule.created_by_id,
+        if not ids:
+            raise HTTPException(422, "Biểu mẫu chưa có hạng mục")
+        for key in ids:
+            ctx.add(ExecutionItem(execution_id=execution.id, template_item_id=key))
+
+    @staticmethod
+    def approve(ctx, queryset):
+        obj = ctx.obj
+        obj.approved_by_id = ctx.user.id
+        obj.approved_at = ctx.now().astimezone(UTC)
+        ctx.emit("checksheet.execution.approved", obj=obj)
+
+    @staticmethod
+    def smart_fill(ctx, queryset):
+        obj = ctx.obj
+        return {
+            "check_date": ctx.today().isoformat(),
+            **{f"items-{i}-status": row.status or "OK" for i, row in enumerate(obj.items)},
+        }
+
+
+class ScheduleService:
+    @staticmethod
+    async def add_schedules(ctx, queryset):
+        for item in await ctx.db.scalars(queryset):
+            schedule = ctx.add(
+                Schedule(
+                    item_id=item.id,
+                    template_id=ctx.values.template_id,
+                    interval_pattern=ctx.values.interval_pattern,
+                    created_by_id=ctx.user.id,
                 )
             )
             await ctx.db.flush()
-            await create_items(ctx, execution)
+            await ScheduleService.generate(ctx, schedule)
 
-
-async def purge_future(ctx, schedule):
-    with ctx.system():
-        stmt = (
-            ctx.q(Execution)
-            .where(
-                Execution.schedule_id == schedule.id,
-                Execution.planned_date >= ctx.today(),
-                Execution.check_date.is_(None),
-                Execution.approved_at.is_(None),
+    @staticmethod
+    async def generate(ctx, schedule):
+        pattern = schedule.interval_pattern.replace("\r", "")
+        if not pattern.startswith("DTSTART:") or not any(
+            "FREQ=" + f in pattern for f in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY")
+        ):
+            raise HTTPException(422, "Cần DTSTART và RRULE theo ngày, tuần, tháng hoặc năm")
+        lines = pattern.strip().splitlines()
+        if len(lines) != 2 or not lines[1].startswith("RRULE:") or len(pattern) > 512:
+            raise HTTPException(422, "Lịch không hợp lệ")
+        parts = lines[1][6:].split(";")
+        fields = dict(x.split("=", 1) for x in parts)
+        if (
+            len(parts) != len(fields)
+            or fields.get("FREQ") not in {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
+            or int(fields.get("INTERVAL", 1)) < 1
+            or fields.keys() & {"BYSECOND", "BYMINUTE", "BYHOUR"}
+        ):
+            raise HTTPException(422, "Lịch không hợp lệ")
+        rule = rrulestr(pattern, ignoretz=True)
+        start = datetime.combine(ctx.today(), time.min)
+        dates = {
+            d.date()
+            for d in rule.between(start, start + timedelta(days=ctx.settings.HORIZON), inc=True)
+        }
+        with ctx.system():
+            dates.difference_update(
+                await ctx.db.scalars(
+                    ctx.q(Execution)
+                    .where(Execution.schedule_id == schedule.id)
+                    .with_only_columns(Execution.planned_date)
+                )
             )
-            .with_for_update()
-        )
-        for row in await ctx.db.scalars(stmt):
-            await purge(ctx, row)
-            await ctx.db.delete(row)
+            for day in sorted(dates):
+                execution = ctx.add(
+                    Execution(
+                        schedule_id=schedule.id,
+                        template_id=schedule.template_id,
+                        item_id=schedule.item_id,
+                        planned_date=day,
+                        created_by_id=schedule.created_by_id,
+                    )
+                )
+                await ctx.db.flush()
+                await ExecutionService.create_items(ctx, execution)
 
-
-def approve(ctx, queryset):
-    obj = ctx.obj
-    obj.approved_by_id = ctx.user.id
-    obj.approved_at = ctx.now().astimezone(UTC)
-    ctx.emit("checksheet.execution.approved", obj=obj)
-
-
-def smart_fill(ctx, queryset):
-    obj = ctx.obj
-    return {
-        "check_date": ctx.today().isoformat(),
-        **{f"items-{i}-status": row.status or "OK" for i, row in enumerate(obj.items)},
-    }
+    @staticmethod
+    async def purge_future(ctx, schedule):
+        with ctx.system():
+            stmt = (
+                ctx.q(Execution)
+                .where(
+                    Execution.schedule_id == schedule.id,
+                    Execution.planned_date >= ctx.today(),
+                    Execution.check_date.is_(None),
+                    Execution.approved_at.is_(None),
+                )
+                .with_for_update()
+            )
+            for row in await ctx.db.scalars(stmt):
+                await purge(ctx, row)
+                await ctx.db.delete(row)

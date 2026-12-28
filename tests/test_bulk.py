@@ -1,5 +1,5 @@
-from checksheet import services
 from checksheet.models import Execution, ExecutionItem, Item, Schedule
+from checksheet.services import ScheduleService
 from checksheet.views import ItemCrud
 from fastapi import HTTPException
 from obox import ViewNode
@@ -59,9 +59,9 @@ async def test_bulk_schedule(client, monkeypatch):
             raise HTTPException(422, "second")
         await generate(ctx, schedule)
 
-    generate = services.generate
+    generate = ScheduleService.generate
     with monkeypatch.context() as patch:
-        patch.setattr(services, "generate", fail_second)
+        patch.setattr(ScheduleService, "generate", fail_second)
         response = await client.post(BULK, data=data)
         assert response.status_code == 422
         assert "second" in response.text

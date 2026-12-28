@@ -35,16 +35,7 @@ from obox.ui import (
 )
 
 from .models import Execution, Item, Schedule, Survey, Template, TemplateItem
-from .rules import ALL_OK, APPROVABLE, DUE_TODAY, OVERDUE, PENDING
-from .services import (
-    add_schedules,
-    approve,
-    create_items,
-    generate,
-    prepare_orders,
-    purge_future,
-    smart_fill,
-)
+from .services import ExecutionService, ScheduleService, TemplateService
 
 
 class ScheduleModal(ViewNode):
@@ -72,7 +63,7 @@ class ItemCrud(CrudView):
         perm="checksheet.schedule.create",
         selection=True,
         form=ScheduleModal,
-        onclick=add_schedules,
+        onclick=ScheduleService.add_schedules,
     )
     search = ["code", "name"]
 
@@ -83,7 +74,7 @@ class TemplateCrud(CrudView):
     model = Template
     save_options = True
     inlines = [Inline("items", title="Hạng mục", fields=["order", "name"], dynamic=True)]
-    before_update = prepare_orders
+    before_update = TemplateService.prepare_orders
 
 
 @route()
@@ -98,15 +89,15 @@ class ScheduleCrud(CrudView):
     model = Schedule
     actions = ("list", "create", "read", "delete")
     form_overrides = {"interval_pattern": Textarea()}
-    after_create = generate
-    before_delete = purge_future
+    after_create = ScheduleService.generate
+    before_delete = ScheduleService.purge_future
 
 
 @route()
 class ExecutionCreate(CreateView):
     model = Execution
     fields = ["item_id", "template_id", "planned_date"]
-    after_create = create_items
+    after_create = ExecutionService.create_items
 
 
 @route()
@@ -139,13 +130,13 @@ class ExecutionRead(Sheet, DetailView):
 @route()
 class ExecutionUpdate(Sheet, UpdateView):
     all_ok = Button("Tất cả OK", fill=("[name$=-status]", "OK"))
-    smart_fill = Button("Điền gợi ý", onclick=smart_fill, variant="outline")
+    smart_fill = Button("Điền gợi ý", onclick=ExecutionService.smart_fill, variant="outline")
     save = Save()
     approve = Save(
         "Phê duyệt",
         perm="checksheet.execution.approve",
-        when=APPROVABLE,
-        onclick=approve,
+        when=ExecutionService.APPROVABLE,
+        onclick=ExecutionService.approve,
         message="Cần ngày kiểm tra và trạng thái cho mọi hạng mục",
     )
 
@@ -197,7 +188,7 @@ class ExecutionGrid(GridView):
             "checksheet.execution.update",
             label="Phê duyệt",
             perm="checksheet.execution.approve",
-            when=APPROVABLE,
+            when=ExecutionService.APPROVABLE,
         )
     ]
 
@@ -205,7 +196,7 @@ class ExecutionGrid(GridView):
 @route(path="/checksheet/execution/overdue", name="checksheet.execution.overdue")
 class OverdueGrid(ExecutionGrid):
     label = "Quá hạn"
-    where = OVERDUE
+    where = ExecutionService.OVERDUE
 
 
 @route()
@@ -227,12 +218,16 @@ class ExecutionCalendar(CalendarView):
 @route()
 class Dashboard(Page):
     label = "Tổng quan"
-    overdue = Number(title="Quá hạn thực hiện", data=Execution, where=OVERDUE, drilldown=True)
-    due = Number(title="Đến hạn thực hiện", data=Execution, where=DUE_TODAY, drilldown=True)
+    overdue = Number(
+        title="Quá hạn thực hiện", data=Execution, where=ExecutionService.OVERDUE, drilldown=True
+    )
+    due = Number(
+        title="Đến hạn thực hiện", data=Execution, where=ExecutionService.DUE_TODAY, drilldown=True
+    )
     pending = Number(
         title="Chờ phê duyệt",
         data=Execution,
-        where=PENDING,
+        where=ExecutionService.PENDING,
         drilldown=True,
         refresh_on=["checksheet.execution.*"],
     )
@@ -292,7 +287,7 @@ class QueryPage(Page):
             Pivot(
                 "items.template_item.name", cell="items.status", order="items.template_item.order"
             ),
-            Col(ALL_OK, label="Overall", labels=("OK", "NG")),
+            Col(ExecutionService.ALL_OK, label="Overall", labels=("OK", "NG")),
             "approved_by.display_name",
         ],
         keys=[period, category, devices, submit],

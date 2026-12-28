@@ -186,7 +186,7 @@ class Registry:
             if pkg not in ("obox.auth", "obox.files"):
                 mods.extend(
                     optional(pkg + "." + k)
-                    for k in ("policies", "rules", "views", "events", "apps")
+                    for k in ("services", "policies", "views", "events", "apps")
                 )
             for mod in filter(None, mods):
                 for obj in list(vars(mod).values()):
