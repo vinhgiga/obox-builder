@@ -47,7 +47,8 @@ class View(ViewNode):
     label: str | None = None
     labels: dict[str, str] = {}
     toolbar: type[ViewNode] | None = None
-    fields: Sequence[str] | None = None
+    fields: Sequence[FieldItem] | None = None
+    fieldsets: Sequence[Fieldset] = ()
     filters: Sequence[str] = ()
     ordering: Sequence[str] = ()
     grouping: Sequence[str] = ()
@@ -60,6 +61,95 @@ class View(ViewNode):
     form_overrides: dict[str, Any] = {}
     date_field: str
     day_actions: Sequence[Link] = ()
+
+
+type FieldItem = str | tuple[str, ...]
+type Fieldset = tuple[str | None, dict[str, Any]]
+type FieldSection = tuple[str | None, str, list[tuple[str, ...]]]
+
+
+def _normalize_rows(items: Sequence[Any], owner: str) -> list[tuple[str, ...]]:
+    rows: list[tuple[str, ...]] = []
+    seen: set[str] = set()
+    for item in items:
+        if isinstance(item, tuple):
+            raw_row = cast("tuple[Any, ...]", item)
+            if not raw_row or not all(isinstance(k, str) for k in raw_row):
+                raise ValueError(f"{owner}: invalid field row {item!r}")
+            row = cast("tuple[str, ...]", raw_row)
+        elif isinstance(item, str):
+            row = (item,)
+        else:
+            raise TypeError(f"{owner}: invalid field entry {item!r}")
+        for key in row:
+            if key in seen:
+                raise ValueError(f"{owner}: duplicate field {key!r}")
+            seen.add(key)
+        rows.append(row)
+    return rows
+
+
+def flatten_fields(items: Sequence[FieldItem] | None, owner: str = "View") -> list[str]:
+    if items is None:
+        return []
+    return [key for row in _normalize_rows(items, owner) for key in row]
+
+
+def list_field_names(view: type[View]) -> list[str] | None:
+    raw: Any = getattr(view, "list_fields", None)
+    if raw is not None:
+        if isinstance(raw, str) or not isinstance(raw, Sequence):
+            raise TypeError(f"{view.__name__}.list_fields must be a sequence of field names")
+        raw_seq = cast("Sequence[Any]", raw)
+        if not all(isinstance(k, str) for k in raw_seq):
+            raise TypeError(f"{view.__name__}.list_fields must be a sequence of field names")
+        return list(cast("Sequence[str]", raw_seq))
+    return flatten_fields(view.fields, view.__name__) if view.fields is not None else None
+
+
+def record_field_sections(view: type[View]) -> list[FieldSection] | None:
+    if view.fieldsets:
+        if getattr(view, "form_fields", None) is not None:
+            raise ValueError(f"{view.__name__}: set either fieldsets or form_fields, not both")
+        sections: list[FieldSection] = []
+        seen: set[str] = set()
+        raw_fieldsets: Sequence[Any] = view.fieldsets
+        for entry in raw_fieldsets:
+            if not isinstance(entry, tuple) or len(cast("tuple[object, ...]", entry)) != 2:
+                raise ValueError(f"{view.__name__}: invalid fieldset {entry!r}")
+            title, options_obj = cast("tuple[object, object]", entry)
+            if not isinstance(options_obj, dict) or "fields" not in options_obj:
+                raise ValueError(f"{view.__name__}: invalid fieldset {entry!r}")
+            options = cast("dict[str, Any]", options_obj)
+            if title is not None and not isinstance(title, str):
+                raise TypeError(
+                    f"{view.__name__}: fieldset title must be str or None, "
+                    f"got {type(title).__name__}"
+                )
+            raw_fields: Any = options["fields"]
+            if isinstance(raw_fields, str) or not isinstance(raw_fields, Sequence):
+                raise TypeError(f"{view.__name__}: fieldset 'fields' must be a sequence")
+            rows = _normalize_rows(cast("Sequence[Any]", raw_fields), view.__name__)
+            for row in rows:
+                for key in row:
+                    if key in seen:
+                        raise ValueError(f"{view.__name__}: duplicate field {key!r}")
+                    seen.add(key)
+            sections.append((title, str(options.get("description", "")), rows))
+        return sections
+    raw: Sequence[FieldItem] | None = getattr(view, "form_fields", None)
+    if raw is None:
+        raw = view.fields
+    if raw is None:
+        return None
+    return [(None, "", _normalize_rows(raw, view.__name__))]
+
+
+def record_field_names(view: type[View]) -> list[str] | None:
+    sections = record_field_sections(view)
+    if sections is None:
+        return None
+    return [key for _, _, rows in sections for row in rows for key in row]
 
 
 class Page(View):
@@ -108,6 +198,8 @@ class DeleteView(View):
 class CrudView(View):
     save_options = True
     actions = ("list", "read", "create", "update", "delete")
+    list_fields: Sequence[str] | None = None
+    form_fields: Sequence[FieldItem] | None = None
 
 
 class AppConfig:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass
+from enum import Enum
 from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
@@ -209,7 +210,7 @@ class Select(TextInput):
     kind = "select"
     value = "id"
     option_label: str | None = None
-    options: Sequence[Any] | Mapping[str, str] = ()
+    options: Sequence[Any] | Mapping[str, str] | type[Enum] = ()
 
     def option_columns(self) -> list[str]:
         col = self.option_label if self.option_label is not None else self.label

@@ -237,20 +237,22 @@ document.addEventListener("htmx:after:request", e => {
   if (response.status < 400 || (response.status === 422 && text.includes("hx-swap-oob"))) return
   e.preventDefault()
   const result = new DOMParser().parseFromString(text, "text/html")
-  const fieldError = result.querySelector("[data-field-error]")
+  const fieldErrors = [...result.querySelectorAll("[data-field-error]")]
   const form = e.target.closest("form")
-  if (fieldError && form) {
+  if (fieldErrors.length && form) {
     form.querySelectorAll("[data-field-feedback]").forEach(feedback => feedback.remove())
     form.querySelectorAll(".is-invalid[aria-errormessage]").forEach(control => {
       control.classList.remove("is-invalid")
       control.removeAttribute("aria-invalid")
       control.removeAttribute("aria-errormessage")
     })
-    const controls = Array.from(form.elements).filter(
-      control => control.name === fieldError.dataset.fieldError
-    )
-    const control = controls[0]
-    if (control) {
+    let firstControl = null
+    for (const fieldError of fieldErrors) {
+      const controls = Array.from(form.elements).filter(
+        control => control.name === fieldError.dataset.fieldError
+      )
+      const control = controls[0]
+      if (!control) continue
       const feedback = document.createElement("small")
       feedback.className = "text-danger d-block"
       feedback.dataset.fieldFeedback = ""
@@ -263,8 +265,11 @@ document.addEventListener("htmx:after:request", e => {
       })
       const target = control.type === "radio" ? control.closest("[data-radio-group], .btn-group") || control : control
       target.insertAdjacentElement("afterend", feedback)
-      control.scrollIntoView({block: "nearest"})
-      control.focus({preventScroll: true})
+      firstControl ??= control
+    }
+    if (firstControl) {
+      firstControl.scrollIntoView({block: "nearest"})
+      firstControl.focus({preventScroll: true})
       return
     }
   }

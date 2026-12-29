@@ -7,6 +7,7 @@
 {% if ctx.settings.FAVICON %}<link rel="icon" href="{{ static_url(ctx.settings.FAVICON) }}">{% endif %}
 {% for file in ['vendor/tabler.min.css','vendor/tabler-icons/tabler-icons.min.css','obox.css'] %}<link rel="stylesheet" href="{{ url_for('static',path=file) }}">{% endfor %}
 {% for file in ['vendor/htmx.min.js','vendor/vanilla-calendar-pro/index.js','vendor/tabler.min.js','obox-datepicker.js','selects.js','vendor/chart.umd.min.js','obox.js','attachments.js','grid.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
+{% block head %}{% endblock %}
 </head><body hx-headers:inherited='{{ {"X-CSRF-Token":csrf}|tojson }}'>
 <header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}" aria-label="{{ app_name }}">
 {% if ctx.settings.LOGO %}<img src="{{ static_url(ctx.settings.LOGO) }}" alt="" width="104" height="34">{% else %}{{ icon("ti-apps") }}{% endif %}<span>{{ app_name }}</span></a>
@@ -63,4 +64,4 @@
   <button type="button" class="btn btn-icon" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
   <img width="600" height="500" alt=""><div class="p-2 text-center text-break"></div>
 </dialog>
-<div id="notice" role="alert"></div></body></html>{% endif %}
+<div id="notice" role="alert"></div>{% block scripts %}{% endblock %}</body></html>{% endif %}

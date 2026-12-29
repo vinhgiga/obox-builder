@@ -17,11 +17,12 @@ from sqlalchemy.orm import selectinload
 
 from . import ui
 from .core import call
-from .db import Stamped
+from .db import Choices, Stamped
 from .i18n import gettext_noop
 from .query import coerce, field, loaders, path
 from .screens import fields, foreign_labels, link, render, value
 from .uploads import files, is_attachment, purge
+from .views import record_field_sections
 from .web import redirect
 
 
@@ -82,6 +83,16 @@ async def choices(
     return None
 
 
+def _choice_meta(typ: Any) -> tuple[list[tuple[str, str]], dict[str, str], dict[str, str]]:
+    if isinstance(typ, type) and issubclass(typ, Choices):
+        opts = typ.options()
+        return opts, dict(opts), dict(typ.colors())
+    if isinstance(typ, type) and issubclass(typ, enum.Enum):
+        opts = [(str(e.value), str(e.value)) for e in typ]
+        return opts, {}, {}
+    return [], {}, {}
+
+
 async def inputs(
     ctx: Context,
     obj: Model,
@@ -99,16 +110,19 @@ async def inputs(
         name = prefix + key
         widget = (widgets or {}).get(key)
         if key in readonly_fields and not is_attachment(m, key):
-            label = ctx.spec.view.labels.get(key) or path(m, key)[1].info.get("label") or key
+            col_obj = path(m, key)[1]
+            label = ctx.spec.view.labels.get(key) or col_obj.info.get("label") or key
+            _, option_labels, default_colors = _choice_meta(col_obj.type.python_type)
             result.append(
                 {
                     "key": label,
                     "name": name,
                     "kind": "text",
                     "val": value(obj, key),
-                    "column": path(m, key)[1],
+                    "column": col_obj,
                     "widget": widget,
-                    "option_colors": getattr(widget, "option_colors", {}),
+                    "option_colors": {**default_colors, **getattr(widget, "option_colors", {})},
+                    "option_labels": option_labels,
                     "readonly": True,
                     "required": False,
                 }
@@ -144,6 +158,7 @@ async def inputs(
             bool: "checkbox",
         }.get(typ, "text")
         options: list[tuple[str, str]] = []
+        enum_options, option_labels, default_colors = _choice_meta(typ)
         remote = False
         lookup = prefix.split("-", 1)[0] + "." + key if prefix else key
         locked = readonly or c.primary_key or c.info.get("readonly")
@@ -151,8 +166,8 @@ async def inputs(
             available = await choices(ctx, c, name, lookup, widget, save)
             remote = available is None
             options = available or []
-        elif issubclass(typ, enum.Enum):
-            options = [(e.value, e.value) for e in typ]
+        elif enum_options:
+            options = enum_options
         elif c.info.get("choices"):
             options = [(str(x), str(x)) for x in c.info["choices"]]
         if options or c.foreign_keys:
@@ -226,7 +241,8 @@ async def inputs(
                 "kind": kind,
                 "options": options,
                 "widget": widget,
-                "option_colors": getattr(widget, "option_colors", {}),
+                "option_colors": {**default_colors, **getattr(widget, "option_colors", {})},
+                "option_labels": option_labels,
                 "val": initial,
                 "column": c,
                 "lookup": lookup,
@@ -258,10 +274,16 @@ async def record(ctx: Context):
     lock = getattr(getattr(m, "_policy", None), "lock_when", None)
     locked = False
     obj: Model = m()
+    sections = record_field_sections(v)
+    declared_names = (
+        [key for _, _, section_rows in sections for row in section_rows for key in row]
+        if sections is not None
+        else None
+    )
     if pk is not None:
         ctx.queryset = ctx.queryset.where(m.id == pk)
         stmt = ctx.queryset.options(*loaders(m, v.readonly_fields))
-        for key in v.fields or ():
+        for key in declared_names or ():
             if is_attachment(m, key):
                 stmt = stmt.options(selectinload(getattr(m, key)))
         for inline in v.inlines:
@@ -305,7 +327,7 @@ async def record(ctx: Context):
             spec = ctx.reg.find(m, destination)
             if spec and spec.view is v and ctx.has_perm(spec.perm):
                 destinations[destination] = spec.name
-    names = v.fields
+    names = declared_names
     if names is None:
         names = [*v.readonly_fields]
         names.extend(
@@ -315,6 +337,7 @@ async def record(ctx: Context):
             and k not in v.readonly_fields
             and not inspect(m).columns[k].info.get("readonly")
         )
+        sections = [(None, "", [(k,) for k in names])]
     form = await inputs(
         ctx, obj, names, readonly, save, widgets=v.form_overrides, readonly_fields=v.readonly_fields
     )
@@ -440,11 +463,23 @@ async def record(ctx: Context):
             if "column" in f and (f["readonly"] or f["kind"] == "autocomplete")
         ],
     )
+    record_form = RecordForm(form)
+    field_sections = [
+        {
+            "title": title,
+            "description": description,
+            "rows": [[record_form[k] for k in row] for row in section_rows],
+        }
+        for title, description, section_rows in (sections or ())
+    ]
+    has_save_actions = any(isinstance(c, ui.Save) and c.parent is None for c in nodes.values())
     return await render(
         ctx,
         "record.html",
         obj=obj,
-        form=RecordForm(form),
+        form=record_form,
+        field_sections=field_sections,
+        has_save_actions=has_save_actions,
         groups=groups,
         readonly=readonly,
         locked=locked,

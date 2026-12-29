@@ -18,6 +18,7 @@ from markupsafe import Markup, escape
 
 from . import theme, ui
 from .core import call
+from .db import Choices
 from .i18n import gettext_noop
 from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
 from .screens import bulk, link, value
@@ -119,6 +120,13 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
         condition = {"AND": [c.query.where, condition]}
     if isinstance(c, ui.Select):
         if not m:
+            if isinstance(c.options, type):
+                if issubclass(c.options, Choices):
+                    payload: dict[str, Any] = {"options": c.options.options()}
+                    if isinstance(c, ui.SegmentedControl):
+                        payload["option_colors"] = {**c.options.colors(), **c.option_colors}
+                    return payload
+                return {"options": [(str(member.value), str(member.value)) for member in c.options]}
             return {
                 "options": c.options.items()
                 if isinstance(c.options, Mapping)

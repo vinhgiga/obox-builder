@@ -12,7 +12,7 @@ import importlib
 import inspect
 import logging
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -35,21 +35,66 @@ from .db import Database, Model, label
 from .i18n import Localization
 from .query import encode, field, path, where
 from .uploads import is_attachment, remove_orphans
-from .views import AppConfig, Page, Tab, View, ViewNode, resolve, uses_layout
+from .views import (
+    AppConfig,
+    Page,
+    Tab,
+    View,
+    ViewNode,
+    list_field_names,
+    record_field_names,
+    resolve,
+    uses_layout,
+)
 
 
 class ValidationError(ValueError):
-    """A user-facing validation failure."""
+    """A user-facing validation failure (overall, single field, or field mapping)."""
+
+    def __init__(
+        self,
+        message: str | Mapping[str, str],
+        *,
+        field: str | None = None,
+        **params: object,
+    ):
+        ctx = current.get(None)
+
+        def translate(text: str) -> str:
+            if ctx:
+                return ctx.locale.gettext(text, **params)
+            return text.format(**params) if params else text
+
+        if isinstance(message, Mapping):
+            if field is not None:
+                raise TypeError("Cannot pass both a field mapping and field=")
+            if not message:
+                raise ValueError("ValidationError mapping cannot be empty")
+            self.errors: dict[str, str] = {
+                str(key): translate(str(text)) for key, text in message.items()
+            }
+            self.field: str | None = next(iter(self.errors))
+            self.message: str = self.errors[self.field]
+        else:
+            self.message = translate(message)
+            self.field = field
+            self.errors = {field: self.message} if field is not None else {}
+        super().__init__(self.message)
+
+
+class ConflictError(ValueError):
+    """A user-facing conflict failure (HTTP 409)."""
 
     def __init__(self, message: str, **params: object):
         ctx = current.get(None)
-        super().__init__(
+        self.message = (
             ctx.locale.gettext(message, **params)
             if ctx
             else message.format(**params)
             if params
             else message
         )
+        super().__init__(self.message)
 
 
 class Settings(BaseSettings):
@@ -218,8 +263,11 @@ class Registry:
                     if obj.template_name:
                         self.env.get_template(obj.template_name)
                     if hasattr(obj, "model"):
+                        listed = list_field_names(obj)
+                        recorded = record_field_names(obj)
                         for key in [
-                            *(obj.fields or []),
+                            *(listed or ()),
+                            *(recorded or ()),
                             *obj.filters,
                             *obj.search,
                             *obj.ordering,
@@ -250,7 +298,12 @@ class Registry:
                                 )
                                 or spec.perm
                             )
-                        if spec.perm is None and hasattr(obj, "model") and obj.fields is None:
+                        explicit_fields = (
+                            list_field_names(obj)
+                            if spec.action in ("list", "calendar")
+                            else record_field_names(obj)
+                        )
+                        if spec.perm is None and hasattr(obj, "model") and explicit_fields is None:
                             raise ValueError(f"{obj}: public views require explicit fields")
                         self._register_route(spec, obj, seen)
         for pkg in modules:
@@ -421,6 +474,11 @@ class Context:
     def require(self, p: Any):
         if not self.has_perm(p):
             raise HTTPException(403)
+
+    def require_user(self) -> auth.User:
+        if not isinstance(self.user, auth.User) or not self.user.id:
+            raise HTTPException(403)
+        return self.user
 
     def scope(self, m: type[Model]):
         fn = getattr(getattr(m, "_policy", None), "scope", None)

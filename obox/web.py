@@ -28,10 +28,10 @@ from starlette.responses import Response
 
 from .assets import Assets, mount_assets, route_url, static_url
 from .auth import LOGIN, AuthRoute, Permission, RolePermission, User, UserRole, login
-from .core import Context, Registry, ValidationError, call, current
+from .core import ConflictError, Context, Registry, ValidationError, call, current
 from .files import Attachment
 from .i18n import gettext_noop
-from .views import SAFE_METHODS
+from .views import SAFE_METHODS, record_field_names
 
 FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
 
@@ -208,7 +208,11 @@ async def download(ctx: Context):
             or not ctx.has_perm(spec.perm)
         ):
             continue
-        if owner is model and file.owner_id == file.root_id and file.field in (view.fields or ()):
+        if (
+            owner is model
+            and file.owner_id == file.root_id
+            and file.field in (record_field_names(view) or ())
+        ):
             test = model.id == file.owner_id
         else:
             relations = [
@@ -300,10 +304,7 @@ async def dispatch(ctx: Context, name: str, spec: RouteSpec | None, route: AuthR
     if spec:
         ctx.spec = spec
         if spec.handler is not None:
-            try:
-                return _coerce_response(await call(spec.handler, ctx))
-            except ValidationError as exc:
-                raise HTTPException(422, str(exc)) from exc
+            return _coerce_response(await call(spec.handler, ctx))
         if perm is None and ctx.form:
             throttle(ctx, spec.name, getattr(spec.view, "rate_limit", 5))
             if ctx.form.get("website"):
@@ -397,7 +398,7 @@ def create_app(settings: Settings | ModuleType):
                         return response
                     await db.commit()
                     committed = True
-                except (HTTPException, IntegrityError):
+                except (HTTPException, IntegrityError, ValidationError, ConflictError):
                     raise
                 except Exception:
                     logging.getLogger(__name__).exception("Request failed for %s", name)
@@ -467,6 +468,40 @@ def create_app(settings: Settings | ModuleType):
             raise ValueError(f"Invalid or conflicting auth route: {path}")
         mount(path, route.name, route.methods, route=route)
 
+    def _render_error(
+        request: Request,
+        status_code: int,
+        message: str,
+        *,
+        field: str | None = None,
+        errors: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Response:
+        locale = getattr(request.state, "obox_locale", reg.localization.default)
+        if _wants_json(request):
+            payload: dict[str, Any] = {"detail": message}
+            if field is not None:
+                payload["field"] = field
+            if errors:
+                payload["errors"] = errors
+            return JSONResponse(payload, status_code, headers=headers)
+
+        def url_for(name: str, **kw: str):
+            return route_url(request, name, str(app.url_path_for(name, **kw)))
+
+        html = reg.env.get_template("error.html").render(
+            locale=locale,
+            _=locale.gettext,
+            status=status_code,
+            message=message,
+            field=field,
+            errors=errors or {},
+            fragment=request.headers.get("HX-Request"),
+            favicon=static_url(request, reg.settings.FAVICON or ""),
+            url_for=url_for,
+        )
+        return HTMLResponse(html, status_code, headers=headers)
+
     @app.exception_handler(HTTPException)
     async def error(request: Request, exc: HTTPException):
         if isinstance(request.scope.get("endpoint"), Assets) or request.url.path.startswith(
@@ -482,27 +517,27 @@ def create_app(settings: Settings | ModuleType):
             field, message = str(detail["field"]), str(detail["message"])
         else:
             message = locale.gettext(str(detail))
-
-        if _wants_json(request):
-            payload: dict[str, str] = {"detail": message}
-            if field is not None:
-                payload["field"] = field
-            return JSONResponse(payload, exc.status_code, headers=exc.headers)
-
-        def url_for(name: str, **kw: str):
-            return route_url(request, name, str(app.url_path_for(name, **kw)))
-
-        html = reg.env.get_template("error.html").render(
-            locale=locale,
-            _=locale.gettext,
-            status=exc.status_code,
-            message=message,
+        return _render_error(
+            request,
+            exc.status_code,
+            message,
             field=field,
-            fragment=request.headers.get("HX-Request"),
-            favicon=static_url(request, reg.settings.FAVICON or ""),
-            url_for=url_for,
+            headers=dict(exc.headers) if exc.headers else None,
         )
-        return HTMLResponse(html, exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(ValidationError)
+    async def validation_error(request: Request, exc: ValidationError):
+        return _render_error(
+            request,
+            422,
+            exc.message,
+            field=exc.field,
+            errors=exc.errors if len(exc.errors) > 1 else None,
+        )
+
+    @app.exception_handler(ConflictError)
+    async def conflict_error(request: Request, exc: ConflictError):
+        return _render_error(request, 409, exc.message)
 
     @app.exception_handler(IntegrityError)
     async def conflict(request: Request, exc: IntegrityError):

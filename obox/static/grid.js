@@ -450,13 +450,15 @@ function setupGrid(grid) {
           let input
           function update() {
             const kind = filters[field.value]
+            const choiceOpts = config.choices?.[field.value]
             const tests = {equals:t("is"),not:t("is not")}
-            if (kind === "str") Object.assign(tests,{contains:t("Contains"), startsWith:t("Starts with"), endsWith:t("Ends with"),empty:t("Empty"),filled:t("Has value")})
-            if (kind !== "bool") Object.assign(tests,{lt:"<",lte:"≤",gt:">",gte:"≥"})
+            if (!choiceOpts && kind === "str") Object.assign(tests,{contains:t("Contains"), startsWith:t("Starts with"), endsWith:t("Ends with"),empty:t("Empty"),filled:t("Has value")})
+            if (!choiceOpts && kind !== "bool") Object.assign(tests,{lt:"<",lte:"≤",gt:">",gte:"≥"})
             Object.assign(tests,{null:t("Is null"),present:t("Is not null")})
             op.replaceChildren(...Object.entries(tests).map(([k,v]) => new Option(v,k)))
             input?.remove()
-            input = kind === "bool" ? select({true:t("Yes"),false:t("No")},null,t("Value")) :
+            input = choiceOpts ? select(choiceOpts, null, t("Value")) :
+              kind === "bool" ? select({true:t("Yes"),false:t("No")},null,t("Value")) :
               ["date","datetime"].includes(kind) ? datepicker(kind) :
               Object.assign(el("input","form-control form-control-sm"),{type:({int:"number",float:"number",Decimal:"number"})[kind] || "text",step:kind === "int" ? "1" : "any",placeholder:t("Value")})
             op.after(input)
@@ -587,6 +589,7 @@ function setupGrid(grid) {
           const record = cells[0].querySelector(".grid-record-link")
           row = {id:row.querySelector("[data-select-row]")?.value, actions:row.cells[0].innerHTML,
             url:record?.getAttribute("href"), modal:record?.hasAttribute("hx-get"),
+            badges:Object.fromEntries(cells.filter(c => c.dataset.badge).map(c => [c.dataset.field, c.dataset.badge])),
             values:Object.fromEntries(cells.map(cell => [cell.dataset.field, cell.textContent]))}
         }
         row.parents = parents.slice()
@@ -655,20 +658,29 @@ function setupGrid(grid) {
     if (row.id) actions.querySelector("input").checked = across !== selected.has(row.id)
     order.forEach(key => {
       const value = row.values[key]
+      const badge = row.badges?.[key]
       const cell = node.insertCell()
       cell.dataset.field = key
       cell.title = value
+      if (badge) cell.dataset.badge = badge
       if (key === fields[0] && row.url) cell.append(recordLink(row, key))
+      else if (badge) cell.append(badgeNode(value, badge))
       else cell.textContent = value
       if (term && termOf(value).includes(term)) cell.classList.add("grid-match")
     })
     mounted.set(row,node)
     return node
   }
+  function badgeNode(text, color) {
+    const span = el("span", "badge rounded-pill bg-" + color + " text-white")
+    span.textContent = text
+    return span
+  }
   function recordLink(row, key) {
-    const record = Object.assign(el("a", "grid-record-link"), {
-      href:row.url, textContent:row.values[key],
-    })
+    const record = Object.assign(el("a", "grid-record-link"), {href:row.url})
+    const badge = row.badges?.[key]
+    if (badge) record.append(badgeNode(row.values[key], badge))
+    else record.textContent = row.values[key]
     if (row.modal) {
       record.setAttribute("hx-get", row.url)
       record.setAttribute("hx-target", "#modal")

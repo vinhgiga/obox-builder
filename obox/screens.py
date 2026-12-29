@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from .db import Model
     from .ui import Button
 import calendar
+import enum
 import json
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -16,11 +17,12 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import false, func, inspect, select
 
 from . import ui
-from .core import ValidationError, call
+from .core import call
+from .db import Choices
 from .i18n import gettext_noop
 from .query import Count, FilterError, Query, Search, coerce, field, loaders, path, where
 from .uploads import is_attachment
-from .views import CalendarEvent, CalendarView, CrudView, uses_layout
+from .views import CalendarEvent, CalendarView, CrudView, list_field_names, uses_layout
 
 CLIENT_MESSAGES = [
     gettext_noop("Drag to reorder or use ↑ ↓"),
@@ -313,8 +315,11 @@ async def grid(ctx: Context):
     v = ctx.spec.view
     m = v.model
     p = ctx.params
+    explicit = list_field_names(v)
     names = [
-        k for k in v.fields or fields(m) if not is_attachment(m, k) and (k != "id" or v.fields)
+        k
+        for k in (explicit if explicit is not None else fields(m))
+        if not is_attachment(m, k) and (k != "id" or explicit is not None)
     ]
     allowed = set(v.filters)
     try:
@@ -472,11 +477,29 @@ async def grid(ctx: Context):
             parts.pop(index)
         return change(sort=",".join(parts) or None, page=1)
 
+    choice_labels: dict[str, dict[str, str]] = {}
+    choice_colors: dict[str, dict[str, str]] = {}
+    filter_choices: dict[str, dict[str, str]] = {}
+    for k in group_fields:
+        col_typ = path(m, k)[1].type.python_type
+        if isinstance(col_typ, type) and issubclass(col_typ, Choices):
+            choice_labels[k] = {
+                member.value: ctx.locale.gettext(member.label) for member in col_typ
+            }
+            if colors := col_typ.colors():
+                choice_colors[k] = dict(colors)
+            if k in allowed:
+                filter_choices[k] = choice_labels[k]
+        elif k in allowed and isinstance(col_typ, type) and issubclass(col_typ, enum.Enum):
+            filter_choices[k] = {str(member.value): str(member.value) for member in col_typ}
+
     return await render(
         ctx,
         "grid.html",
         groups=[k.removeprefix("-") for k in grouping],
         kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
+        choice_labels=choice_labels,
+        choice_colors=choice_colors,
         config={
             "fields": names,
             "labels": {
@@ -485,6 +508,7 @@ async def grid(ctx: Context):
             },
             "messages": {message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},
             "filters": {k: path(m, k)[1].type.python_type.__name__ for k in v.filters},
+            "choices": filter_choices,
             "group": grouping,
             "sort": sorts,
             "where": conditions,
@@ -515,14 +539,15 @@ async def month(ctx: Context):
     ctx.queryset = ctx.queryset.where(day.between(weeks[0][0], weeks[-1][-1])).order_by(day)
     if "component" in ctx.request.path_params:
         return await partial(ctx)
-    stmt = ctx.queryset.options(*loaders(m, v.fields or ()))
+    cal_fields = list_field_names(v) or ()
+    stmt = ctx.queryset.options(*loaders(m, cal_fields))
     format_event = v.event if issubclass(v, CalendarView) else None
     events: dict[date, list[tuple[str | CalendarEvent, str | None]]] = {}
     for obj in await ctx.db.scalars(stmt):
         event = format_event(obj) if format_event else None
         events.setdefault(getattr(obj, v.date_field), []).append(
             (
-                event or " · ".join(str(ctx.locale.format(value(obj, f))) for f in v.fields or ()),
+                event or " · ".join(str(ctx.locale.format(value(obj, f))) for f in cal_fields),
                 link(ctx, m, "update", obj.id) or link(ctx, m, "read", obj.id),
             )
         )
@@ -567,18 +592,15 @@ async def screen(ctx: Context):
     from .components import partial
     from .records import record
 
-    try:
-        await prepare_queryset(ctx)
-        match ctx.spec.action:
-            case "list":
-                return await grid(ctx)
-            case "calendar":
-                return await month(ctx)
-            case "view":
-                if "component" in ctx.request.path_params:
-                    return await partial(ctx)
-                return await render(ctx, "page.html")
-            case _:
-                return await record(ctx)
-    except ValidationError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    await prepare_queryset(ctx)
+    match ctx.spec.action:
+        case "list":
+            return await grid(ctx)
+        case "calendar":
+            return await month(ctx)
+        case "view":
+            if "component" in ctx.request.path_params:
+                return await partial(ctx)
+            return await render(ctx, "page.html")
+        case _:
+            return await record(ctx)

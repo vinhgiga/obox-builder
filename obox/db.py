@@ -8,10 +8,12 @@ if TYPE_CHECKING:
     from .core import Settings
 import re
 from datetime import UTC, datetime
+from enum import StrEnum
 from importlib import import_module
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import DateTime, ForeignKey, MetaData, Table, TypeDecorator, event
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -22,6 +24,8 @@ from sqlalchemy.orm import (
     relationship,
 )
 from sqlalchemy.sql import visitors
+
+from .theme import Color
 
 
 def snake(name: str):
@@ -47,9 +51,38 @@ class UTCDateTime(TypeDecorator[datetime]):
         return value.replace(tzinfo=UTC) if value and not value.tzinfo else value
 
 
+class Choices(StrEnum):
+    """String enum carrying UI display labels and optional theme colors."""
+
+    label: str
+    color: Color | None
+
+    def __new__(cls, value: str, label: str = "", color: Color | None = None):
+        obj = str.__new__(cls, value)
+        obj._value_ = value
+        obj.label = label or value
+        obj.color = color
+        return obj
+
+    @classmethod
+    def options(cls) -> list[tuple[str, str]]:
+        return [(member.value, member.label) for member in cls]
+
+    @classmethod
+    def colors(cls) -> dict[str, Color]:
+        return {member.value: member.color for member in cls if member.color is not None}
+
+
+def _choice_values(enum_cls: type[Choices]) -> list[str]:
+    return [member.value for member in enum_cls]
+
+
 class Model(DeclarativeBase):
     __source__: ClassVar[str]
-    type_annotation_map = {datetime: UTCDateTime()}
+    type_annotation_map = {
+        datetime: UTCDateTime(),
+        Choices: SAEnum(native_enum=False, values_callable=_choice_values),
+    }
     metadata = MetaData(
         naming_convention={
             "ix": "ix_%(column_0_label)s",

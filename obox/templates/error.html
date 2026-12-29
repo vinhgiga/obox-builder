@@ -1,6 +1,7 @@
 {% from "icons.html" import icon with context %}
 {% if fragment -%}
-  {% if field is not none %}<span data-field-error="{{ field }}">{{ message }}</span>
+  {% if errors|default({}) %}{% for name, text in errors.items() %}<span data-field-error="{{ name }}">{{ text }}</span>{% endfor %}
+  {% elif field is not none %}<span data-field-error="{{ field }}">{{ message }}</span>
   {%- else %}<div class="alert alert-danger">{{ message }}</div>{% endif %}
 {%- else -%}
 <!doctype html>

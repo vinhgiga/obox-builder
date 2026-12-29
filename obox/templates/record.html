@@ -23,7 +23,18 @@
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}
 {% block fields %}
+{% if field_sections is defined %}
+{% for section in field_sections %}
+{% if section.title %}<fieldset class="mb-3"><legend class="h4 mb-2">{{ _(section.title) }}</legend>{% if section.description %}<p class="text-secondary small mb-3">{{ _(section.description) }}</p>{% endif %}{% endif %}
+{% for row in section.rows %}
+{% if row|length > 1 %}<div class="row g-3">{% for f in row %}<div class="col-md">{{ render_field(f) }}</div>{% endfor %}</div>
+{% else %}{{ render_field(row[0]) }}{% endif %}
+{% endfor %}
+{% if section.title %}</fieldset>{% endif %}
+{% endfor %}
+{% else %}
 {% for f in form %}{{ render_field(f) }}{% endfor %}
+{% endif %}
 {% endblock %}
 {% block extra_fields %}{% endblock %}
 {% for inline,rows in groups %}
@@ -61,7 +72,7 @@
 <div class="d-flex flex-wrap gap-2 mt-3{% if navigation %} record-actions{% endif %}">{% if not readonly %}
 {% block actions %}
 {% for part in parts %}{{ part }}{% endfor %}
-{% if not parts %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}
+{% if not parts and not has_save_actions|default(false) %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}
 {% endblock %}
 {% if 'create' in destinations %}<button type="submit" class="btn" name="_save" value="create">{{ _('Save and add another') }}</button>{% endif %}
 {% if 'update' in destinations %}<button type="submit" class="btn" name="_save" value="update">{{ _('Save and continue editing') }}</button>{% endif %}

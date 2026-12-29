@@ -34,7 +34,7 @@
   {% if c.label %}<span>{{ _(c.label) }}</span>{% endif %}
   <div class="btn-group">{% for k,l in options %}
     <input class="btn-check" id="{{ c.name }}-{{ loop.index }}" name="{{ name }}" type="radio" value="{{ k }}" {% if ctx.params.get(name, '') == k|string %}checked{% endif %}>
-    <label class="btn btn-{{ c.size }} btn-outline-{{ c.option_colors.get(k, 'primary') }}" for="{{ c.name }}-{{ loop.index }}">{{ _(l) }}</label>
+    <label class="btn btn-{{ c.size }} btn-outline-{{ (option_colors|default(c.option_colors)).get(k, 'primary') }}" for="{{ c.name }}-{{ loop.index }}">{{ _(l) }}</label>
   {% endfor %}</div>
 </div>
 {% elif kind=='Save' %}
