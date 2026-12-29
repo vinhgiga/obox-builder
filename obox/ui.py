@@ -50,6 +50,7 @@ __all__ = [
     "Tabs",
     "TextInput",
     "Textarea",
+    "TreeSelect",
     "graph",
     "paths",
 ]
@@ -232,6 +233,21 @@ class MultiSelect(Select):
         if getlist := getattr(data, "getlist", None):
             return getlist(name)
         return data.get(name, [])
+
+
+class TreeSelect(MultiSelect):
+    kind = "tree"
+    group_by: str | Sequence[str] = ()
+    nodes: Any = ()
+    searchable = True
+
+    def group_columns(self) -> list[str]:
+        if isinstance(self.group_by, str):
+            return [self.group_by]
+        return list(self.group_by)
+
+    def option_columns(self) -> list[str]:
+        return list(dict.fromkeys([*self.group_columns(), *super().option_columns()]))
 
 
 class Autocomplete(Select):

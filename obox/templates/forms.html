@@ -1,4 +1,5 @@
 {% from "datepicker.html" import datepicker with context %}
+{% from "selects.html" import multi_select, tree_select with context %}
 {% macro _caption(label, required) -%}
 {{ _(label) }}{% if required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}
 {%- endmacro %}
@@ -70,18 +71,24 @@
 <input class="form-control" type="search" autocomplete="off" id="{{ id }}" list="opts-{{ id }}" value="{{ f.label_value|default('') }}" {{ 'required' if f.required }}>
 <datalist id="opts-{{ id }}"></datalist>
 </obox-lookup>
+{% elif f.kind=='tree' %}
+{{ tree_select({"name": f.name, "label": f.key, "value": f.val, "required": f.required}, f.nodes, f.widget.placeholder|default(""), f.widget.searchable|default(true), show_label=show_label) }}
+{{ _help(id, description, error) }}
+{% elif f.kind=='multiple' %}
+{{ multi_select({"name": f.name, "label": f.key, "value": f.val, "required": f.required}, f.options, f.widget.placeholder|default(""), show_label=show_label) }}
+{{ _help(id, description, error) }}
 {% elif f.kind=='radio' and not f.widget.segmented|default(false) %}
 {{ radio_group(f.name, f.options, label=f.key, value=f.val, description=description, error=error,
                option_descriptions=f.widget.option_descriptions|default({}), required=f.required, show_label=show_label) }}
-{% elif f.kind not in ['multiple','select','radio','date','datetime-local','textarea','checkbox'] %}
+{% elif f.kind not in ['select','radio','date','datetime-local','textarea','checkbox'] %}
 {{ text_input(f.name, label=f.key, value=f.val, placeholder=f.widget.placeholder|default(""), description=description,
               error=error, required=f.required, type=f.kind, show_label=show_label) }}
 {% else %}
 {% if show_label and f.kind!='radio' %}<label class="form-label" for="{{ id }}">{{ _caption(f.key, f.required) }}</label>{% endif %}
-{% if f.kind in ['multiple','select'] %}
-<select id="{{ id }}" class="form-select" name="{{ f.name }}" {{ 'multiple' if f.kind=='multiple' }} {{ 'required' if f.required }} {{ _aria(id, description, error) }}>
-{% if f.kind=='select' %}<option></option>{% endif %}
-{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if (k in f.val|map('string') if f.kind=='multiple' else f.val|string==k) }}>{{ _(l) }}</option>{% endfor %}</select>
+{% if f.kind=='select' %}
+<select id="{{ id }}" class="form-select" name="{{ f.name }}" {{ 'required' if f.required }} {{ _aria(id, description, error) }}>
+<option></option>
+{% for k,l in f.options %}<option value="{{ k }}" {{ 'selected' if f.val|string==k }}>{{ _(l) }}</option>{% endfor %}</select>
 {% elif f.kind=='radio' %}
 <fieldset data-radio-group {{ _aria(id, description, error) }}>
 <legend class="{{ 'form-label' if show_label else 'visually-hidden' }}">{{ _caption(f.key, f.required) }}</legend>

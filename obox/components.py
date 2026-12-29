@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -113,11 +113,94 @@ def date_labels(ctx: Context, model: Any, key: Bucket, condition: Any) -> list[s
     return labels
 
 
+def _choice_text(raw: Any) -> str:
+    if raw is None:
+        return ""
+    return str(getattr(raw, "label", raw))
+
+
+def build_tree(items: Sequence[tuple[tuple[str, ...], str, str]]) -> list[dict[str, Any]]:
+    root: list[dict[str, Any]] = []
+    branches: dict[tuple[str, ...], list[dict[str, Any]]] = {(): root}
+    for groups, val, text in items:
+        path_parts: list[str] = []
+        container = root
+        for part in groups:
+            if not part:
+                continue
+            path_parts.append(part)
+            prefix = tuple(path_parts)
+            children = branches.get(prefix)
+            if children is None:
+                children = []
+                branches[prefix] = children
+                container.append({"label": part, "children": children})
+            container = children
+        container.append({"value": val, "label": text})
+    return root
+
+
+def tree_values(nodes: Sequence[Mapping[str, Any]]) -> set[str]:
+    values: set[str] = set()
+    for node in nodes:
+        if children := node.get("children"):
+            values.update(tree_values(children))
+        elif "value" in node:
+            values.add(str(node["value"]))
+    return values
+
+
 async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
     m = c.data
     condition = await call(c.where, ctx, ctx.queryset) if callable(c.where) else c.where
     if c.query and c.query.where:
         condition = {"AND": [c.query.where, condition]}
+    if isinstance(c, ui.TreeSelect):
+        if c.nodes:
+            resolved: Sequence[Mapping[str, Any]] = (
+                (await call(c.nodes, ctx, ctx.queryset) if callable(c.nodes) else c.nodes) or ()
+            )
+            return {"nodes": list(resolved)}
+        if not m:
+            if isinstance(c.options, type):
+                if issubclass(c.options, Choices):
+                    opts = c.options.options()
+                else:
+                    opts = [(str(member.value), str(member.value)) for member in c.options]
+            else:
+                opts = (
+                    list(c.options.items())
+                    if isinstance(c.options, Mapping)
+                    else [(x, x) for x in c.options]
+                )
+            return {"nodes": [{"value": str(k), "label": str(v)} for k, v in opts]}
+        groups = c.group_columns()
+        label_col = c.option_label if c.option_label is not None else (c.label or c.value)
+        cols = list(dict.fromkeys([*groups, label_col, c.value]))
+        stmt = (
+            Query(
+                m,
+                select=cols,
+                where=condition,
+                order_by=cols,
+                search=c.query.search if c.query else None,
+            )
+            .compile(ctx)
+            .distinct()
+        )
+        tree_rows = (await ctx.db.execute(stmt)).mappings()
+        return {
+            "nodes": build_tree(
+                [
+                    (
+                        tuple(_choice_text(row[g]) for g in groups),
+                        str(row[c.value]),
+                        _choice_text(row[label_col]),
+                    )
+                    for row in tree_rows
+                ]
+            )
+        }
     if isinstance(c, ui.Select):
         if not m:
             if isinstance(c.options, type):

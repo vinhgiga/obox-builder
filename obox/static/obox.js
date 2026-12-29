@@ -261,24 +261,35 @@ document.addEventListener("htmx:after:request", e => {
     })
     let firstControl = null
     for (const fieldError of fieldErrors) {
+      const name = fieldError.dataset.fieldError
+      const picker = form.querySelector(`obox-picker[data-field="${CSS.escape(name)}"]`)
       const controls = Array.from(form.elements).filter(
-        control => control.name === fieldError.dataset.fieldError
+        control => control.name === name
       )
       const control = controls[0]
-      if (!control) continue
+      if (!control && !picker) continue
       const feedback = document.createElement("small")
       feedback.className = "text-danger d-block"
       feedback.dataset.fieldFeedback = ""
       feedback.textContent = fieldError.textContent
-      feedback.id = (control.id || control.name) + "-feedback"
-      controls.forEach(input => {
-        input.classList.add("is-invalid")
-        input.setAttribute("aria-invalid", "true")
-        input.setAttribute("aria-errormessage", feedback.id)
-      })
-      const target = control.type === "radio" ? control.closest("[data-radio-group], .btn-group") || control : control
-      target.insertAdjacentElement("afterend", feedback)
-      firstControl ??= control
+      feedback.id = (control?.id || name) + "-feedback"
+      if (picker) {
+        const box = picker.querySelector(".obox-picker-control") || picker
+        box.classList.add("is-invalid")
+        box.setAttribute("aria-invalid", "true")
+        box.setAttribute("aria-errormessage", feedback.id)
+        box.insertAdjacentElement("afterend", feedback)
+        firstControl ??= picker.querySelector("summary") || box
+      } else {
+        controls.forEach(input => {
+          input.classList.add("is-invalid")
+          input.setAttribute("aria-invalid", "true")
+          input.setAttribute("aria-errormessage", feedback.id)
+        })
+        const target = control.type === "radio" ? control.closest("[data-radio-group], .btn-group") || control : control
+        target.insertAdjacentElement("afterend", feedback)
+        firstControl ??= control
+      }
     }
     if (firstControl) {
       firstControl.scrollIntoView({block: "nearest"})
@@ -306,9 +317,21 @@ document.addEventListener("htmx:after:request", e => {
 document.addEventListener("input", clearFieldFeedback)
 document.addEventListener("change", clearFieldFeedback)
 function clearFieldFeedback(e) {
+  const picker = e.target.closest?.("obox-picker")
+  if (picker) {
+    const box = picker.querySelector(".obox-picker-control") || picker
+    const feedback = box.nextElementSibling
+    if (!feedback?.hasAttribute("data-field-feedback")) return
+    feedback.remove()
+    box.classList.remove("is-invalid")
+    box.removeAttribute("aria-invalid")
+    box.removeAttribute("aria-errormessage")
+    return
+  }
   const fields = e.target.form?.elements.namedItem(e.target.name)
   const control = fields instanceof RadioNodeList ? fields[0] : fields
-  const feedback = control?.nextElementSibling
+  const target = control?.type === "radio" ? control.closest("[data-radio-group], .btn-group") || control : control
+  const feedback = target?.nextElementSibling
   if (!feedback?.hasAttribute("data-field-feedback")) return
   feedback.remove()
   control.classList.remove("is-invalid")

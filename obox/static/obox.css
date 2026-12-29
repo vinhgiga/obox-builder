@@ -324,7 +324,7 @@ obox-picker{display:block}
 .obox-picker-menu{position:absolute;z-index:20;inset-inline:-1px;inset-block-start:calc(100% + .25rem);max-block-size:16rem;overflow:auto;padding:.375rem;border:var(--tblr-border-width) solid var(--tblr-border-color);border-radius:var(--tblr-border-radius);background:var(--tblr-bg-surface);box-shadow:var(--tblr-box-shadow)}
 .obox-picker-menu>input{margin-block-end:.25rem}
 .obox-picker-option{display:flex;align-items:center;gap:.4rem;margin:0;padding:.25rem .4rem;border-radius:.25rem;cursor:pointer}
-.obox-picker-option[hidden],.obox-picker-tree[hidden]{display:none}
+.obox-picker-option[hidden],.obox-picker-tree[hidden],.obox-picker-tree li[hidden]{display:none}
 .obox-picker-option:hover{background:var(--tblr-bg-surface-secondary)}
 .obox-picker-option input{margin:0;accent-color:var(--tblr-primary)}
 .obox-picker-tree{margin:0;padding:0;list-style:none}

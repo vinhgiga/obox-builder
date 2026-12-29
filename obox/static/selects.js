@@ -36,7 +36,9 @@ class OboxPicker extends HTMLElement {
         event.preventDefault();
       } else if (event.key === "ArrowDown" && event.target === this.search) {
         event.preventDefault();
-        this.choices.find((choice) => !choice.closest("label").hidden)?.focus();
+        this.choices.find(
+          (choice) => !choice.closest("label").hidden && !choice.closest("li")?.hidden
+        )?.focus();
       }
     });
     this.addEventListener("focusout", (event) => {
@@ -44,10 +46,42 @@ class OboxPicker extends HTMLElement {
     });
     this.search?.addEventListener("input", () => {
       const query = this.search.value.trim().toLocaleLowerCase();
-      for (const choice of this.choices) {
-        const label = choice.closest("label");
-        label.hidden = !label.textContent.toLocaleLowerCase().includes(query);
+      const tree = this.querySelector(".obox-picker-tree");
+      if (!tree) {
+        for (const choice of this.choices) {
+          const label = choice.closest("label");
+          label.hidden = !label.textContent.toLocaleLowerCase().includes(query);
+        }
+        return;
       }
+      const filterList = (ul, forceShow) => {
+        let any = false;
+        for (const li of ul.children) {
+          const childList = li.querySelector(":scope > ul");
+          if (childList) {
+            const heading = li.querySelector(":scope > .obox-picker-branch label");
+            const selfMatch =
+              !query || forceShow || heading.textContent.toLocaleLowerCase().includes(query);
+            const childMatch = filterList(childList, selfMatch);
+            const show = selfMatch || childMatch;
+            li.hidden = !show;
+            if (query && show) {
+              childList.hidden = false;
+              li.querySelector(":scope > .obox-picker-branch [data-picker-toggle]")?.setAttribute(
+                "aria-expanded",
+                "true"
+              );
+            }
+            any = any || show;
+          } else {
+            const show = !query || forceShow || li.textContent.toLocaleLowerCase().includes(query);
+            li.hidden = !show;
+            any = any || show;
+          }
+        }
+        return any;
+      };
+      filterList(tree, false);
     });
     this.dropdown.addEventListener("toggle", () => {
       if (this.dropdown.open) this.search?.focus();
@@ -55,7 +89,8 @@ class OboxPicker extends HTMLElement {
     this.clear.addEventListener("click", () => {
       for (const choice of this.choices) choice.checked = false;
       this.trigger.focus();
-      this.sync();
+      if (this.choices[0]) this.choices[0].dispatchEvent(new Event("change", { bubbles: true }));
+      else this.sync();
     });
     this.sync();
   }
@@ -81,7 +116,7 @@ class OboxPicker extends HTMLElement {
       pill.append(label, icon);
       pill.addEventListener("click", () => {
         choice.checked = false;
-        this.sync();
+        choice.dispatchEvent(new Event("change", { bubbles: true }));
         this.trigger.focus();
       });
       this.pills.append(pill);

@@ -1,7 +1,7 @@
-{% macro _picker(field, placeholder, searchable=false) %}
-<obox-picker>
+{% macro _picker(field, placeholder, searchable=false, show_label=true) %}
+<obox-picker data-field="{{ field.name }}">
   <fieldset class="obox-picker">
-    <legend class="form-label">{{ _(field.label) }}</legend>
+    <legend class="{{ 'form-label' if show_label else 'visually-hidden' }}">{{ _(field.label) }}{% if field.required|default(false) %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</legend>
     <div class="form-control obox-picker-control">
       <span class="obox-picker-pills" data-picker-pills></span>
       <details>
@@ -29,9 +29,9 @@
 </label>
 {% endmacro %}
 
-{% macro multi_select(field, options, placeholder="") %}
+{% macro multi_select(field, options, placeholder="", show_label=true) %}
 {% set selected = field.value if field.value is mapping else (field.value or [])|map('string')|list %}
-{% call _picker(field, placeholder, true) %}
+{% call _picker(field, placeholder, true, show_label) %}
 {% for value, label in options %}{{ _choice(field.name, value, label, selected) }}{% endfor %}
 {% endcall %}
 {% endmacro %}
@@ -39,8 +39,9 @@
 {% macro _tree(name, nodes, selected) %}
 <ul class="obox-picker-tree">
   {% for node in nodes %}
-  <li {% if node.children %}data-picker-branch{% endif %}>
-    {% if node.children %}
+  {% set children = node.children|default([]) %}
+  <li {% if children %}data-picker-branch{% endif %}>
+    {% if children %}
     <div class="obox-picker-branch">
       <button type="button" data-picker-toggle aria-expanded="true" aria-label="{{ _('Toggle {field}', field=_(node.label)) }}">
         <i class="ti ti-chevron-down" aria-hidden="true"></i>
@@ -49,7 +50,7 @@
         <input type="checkbox" data-picker-group><span>{{ _(node.label) }}</span>
       </label>
     </div>
-    {{ _tree(name, node.children, selected) }}
+    {{ _tree(name, children, selected) }}
     {% else %}
     {{ _choice(name, node.value, node.label, selected, node.selected_label|default('')) }}
     {% endif %}
@@ -58,7 +59,7 @@
 </ul>
 {% endmacro %}
 
-{% macro tree_select(field, nodes, placeholder="") %}
-{% set selected = (field.value or [])|map('string')|list %}
-{% call _picker(field, placeholder) %}{{ _tree(field.name, nodes, selected) }}{% endcall %}
+{% macro tree_select(field, nodes, placeholder="", searchable=true, show_label=true) %}
+{% set selected = field.value if field.value is mapping else (field.value or [])|map('string')|list %}
+{% call _picker(field, placeholder, searchable, show_label) %}{{ _tree(field.name, nodes, selected) }}{% endcall %}
 {% endmacro %}

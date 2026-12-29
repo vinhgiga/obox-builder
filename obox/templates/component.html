@@ -1,7 +1,7 @@
 {% from "icons.html" import icon with context %}
 {% from "forms.html" import text_input, radio_group with context %}
 {% from "datepicker.html" import datepicker with context %}
-{% from "selects.html" import multi_select with context %}
+{% from "selects.html" import multi_select, tree_select with context %}
 {% set name=c.field_name|default(none) or c.name %}
 {% macro choices() %}{% for k,l in options %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}{% endmacro %}
 {% macro leading() -%}
@@ -48,7 +48,8 @@
 {% elif kind=='DatePickerInput' and c.mode=='single' %}{{ datepicker('date', c.label or c.name, name=name, required=c.required) }}
 {% elif kind=='DatePickerInput' %}<div class="d-flex flex-wrap gap-1" data-date-range>{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
 {% elif kind=='Autocomplete' %}<input class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}" list="opts-{{ c.name }}" hx-get="{{ ctx.component_url(c.name,options=true) }}" hx-trigger="input changed delay:300ms" hx-target="#opts-{{ c.name }}" hx-swap="innerHTML"><datalist id="opts-{{ c.name }}"></datalist>
-{% elif kind=='MultiSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":ctx.params.getlist(name)} %}{{ multi_select(field, options, _('All')) }}
+{% elif kind=='TreeSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":ctx.params.getlist(name),"required":c.required} %}{{ tree_select(field, nodes, c.placeholder or _('All'), c.searchable) }}
+{% elif kind=='MultiSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":ctx.params.getlist(name),"required":c.required} %}{{ multi_select(field, options, c.placeholder or _('All')) }}
 {% elif kind=='Select' %}
 {% if c.label and c.show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
 <select id="input-{{ c.name }}" class="form-select" name="{{ name }}" {{ 'required' if c.required }}><option selected value="">{{ _('Select {field}', field=_(c.label or c.name)) }}</option>{{ choices() }}</select>

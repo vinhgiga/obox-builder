@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from .core import Context
     from .db import Model
 import enum
+import itertools
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -16,10 +17,11 @@ from sqlalchemy import Text, inspect, update
 from sqlalchemy.orm import selectinload
 
 from . import ui
+from .components import build_tree, tree_values
 from .core import call
 from .db import Choices, Stamped
 from .i18n import gettext_noop
-from .query import coerce, field, loaders, path
+from .query import Query, coerce, field, loaders, path, where
 from .screens import fields, foreign_labels, link, render, value
 from .uploads import files, is_attachment, purge
 from .views import record_field_sections
@@ -37,27 +39,72 @@ class RecordForm:
         return self._fields[name]
 
 
-async def choices(
-    ctx: Context, column: Any, name: str, lookup: str, widget: Any, save: bool
-) -> list[tuple[str, str]] | None:
+def _raw_value(obj: Any, dotted: str) -> Any:
+    for part in dotted.split("."):
+        if obj is None:
+            return None
+        obj = getattr(obj, part)
+    return obj
+
+
+def _label_text(raw: Any) -> str:
+    if raw is None:
+        return ""
+    return str(getattr(raw, "label", raw))
+
+
+def _valid_int_id(raw: str) -> int | None:
+    if not raw.isdecimal() or len(raw) > 10:
+        return None
+    parsed = int(raw)
+    return parsed if parsed <= 2**31 - 1 else None
+
+
+async def _fk_target_stmt(ctx: Context, column: Any, widget: Any):
     target = ctx.database.models[next(iter(column.foreign_keys)).column.table.name]
     if getattr(ctx.spec.view, "options_perm", None) == "strict":
         spec = ctx.reg.find(target, "list")
         if not spec:
             raise HTTPException(403)
         ctx.require(spec.perm)
-    stmt = ctx.q(target).order_by(target.id)
+    stmt = ctx.q(target)
+    widget_where = getattr(widget, "where", None)
+    if widget_where:
+        condition = (
+            await call(widget_where, ctx, stmt) if callable(widget_where) else widget_where
+        )
+        stmt = stmt.where(where(target, condition, ctx))
+    return target, stmt
+
+
+async def choices(
+    ctx: Context, column: Any, name: str, lookup: str, widget: Any, save: bool
+) -> list[tuple[str, str]] | None:
+    target, base_stmt = await _fk_target_stmt(ctx, column, widget)
+    stmt = base_stmt.order_by(target.id)
     if save:
-        raw = ctx.text(name)
-        if not raw.isdecimal() or len(raw) > 10 or int(raw) > 2**31 - 1:
+        parsed = _valid_int_id(ctx.text(name))
+        if parsed is None:
             return []
         with ctx.db.no_autoflush:
-            return [(raw, "")] if await ctx.db.scalar(stmt.where(target.id == int(raw))) else []
+            return (
+                [(str(parsed), "")]
+                if await ctx.db.scalar(stmt.where(target.id == parsed))
+                else []
+            )
 
     limit = ctx.settings.FK_AUTOCOMPLETE_THRESHOLD
-    cache = ("choices", target)
+    option_label = getattr(widget, "option_label", None)
+    widget_where = getattr(widget, "where", None)
+    cache: Any = ("choices", target, id(widget) if (widget_where or option_label) else None)
     if cache not in ctx.memo:
-        ctx.memo[cache] = [(str(x.id), str(x)) for x in await ctx.db.scalars(stmt.limit(limit + 1))]
+        load_stmt = stmt.limit(limit + 1)
+        if option_label:
+            load_stmt = load_stmt.options(*loaders(target, [option_label]))
+        ctx.memo[cache] = [
+            (str(x.id), _label_text(_raw_value(x, option_label)) if option_label else str(x))
+            for x in await ctx.db.scalars(load_stmt)
+        ]
     options: list[tuple[str, str]] = ctx.memo[cache]
     if (
         len(options) <= limit
@@ -69,18 +116,102 @@ async def choices(
         term = ctx.params.get("q", "").strip()
         ctx.memo["matches"] = []
         if len(term) >= getattr(widget, "min_chars", ui.Autocomplete.min_chars):
-            label = getattr(widget, "option_label", None) or next(
+            label = option_label or next(
                 (k for k in ("name", "display_name", "title", "code") if k in fields(target)), None
             )
             if label:
                 stmt = stmt.where(field(target, label).icontains(term, autoescape=True))
-            elif term.isdecimal() and len(term) <= 10 and int(term) <= 2**31 - 1:
-                stmt = stmt.where(target.id == int(term))
+            elif (parsed := _valid_int_id(term)) is not None:
+                stmt = stmt.where(target.id == parsed)
             else:
                 return None
             stmt = stmt.limit(getattr(widget, "limit", ui.Autocomplete.limit))
             ctx.memo["matches"] = [(x.id, str(x)) for x in await ctx.db.scalars(stmt)]
     return None
+
+
+async def multi_choices(
+    ctx: Context,
+    column: Any,
+    widget: ui.MultiSelect,
+    enum_options: list[tuple[str, str]],
+    save: bool,
+    raw_values: list[str],
+) -> tuple[list[tuple[str, str]], list[dict[str, Any]], set[str]]:
+    if isinstance(widget, ui.TreeSelect) and widget.nodes:
+        resolved: Sequence[dict[str, Any]] = (
+            await call(widget.nodes, ctx, ctx.queryset)
+            if callable(widget.nodes)
+            else widget.nodes
+        ) or ()
+        nodes = list(resolved)
+        return [], nodes, tree_values(nodes)
+    if column.foreign_keys:
+        target, base_stmt = await _fk_target_stmt(ctx, column, widget)
+        if save:
+            parsed_ids: list[int] = []
+            for raw in raw_values:
+                parsed = _valid_int_id(raw)
+                if parsed is None:
+                    return [], [], set()
+                parsed_ids.append(parsed)
+            if not parsed_ids:
+                return [], [], set()
+            with ctx.db.no_autoflush:
+                valid = set(
+                    await ctx.db.scalars(
+                        base_stmt.with_only_columns(target.id).where(target.id.in_(parsed_ids))
+                    )
+                )
+            return [], [], {str(pk) for pk in valid}
+        option_label = widget.option_label
+        if isinstance(widget, ui.TreeSelect):
+            groups = widget.group_columns()
+            if option_label:
+                cols = list(dict.fromkeys([*groups, option_label, "id"]))
+                q = Query(target, select=cols, order_by=cols).compile(ctx, base=base_stmt)
+                rows = (await ctx.db.execute(q)).mappings()
+                nodes = build_tree(
+                    [
+                        (
+                            tuple(_label_text(row[g]) for g in groups),
+                            str(row["id"]),
+                            _label_text(row[option_label]),
+                        )
+                        for row in rows
+                    ]
+                )
+            else:
+                q = (
+                    Query(target, order_by=[*groups, "id"])
+                    .compile(ctx, base=base_stmt)
+                    .options(*loaders(target, groups))
+                )
+                nodes = build_tree(
+                    [
+                        (
+                            tuple(_label_text(_raw_value(row, g)) for g in groups),
+                            str(row.id),
+                            str(row),
+                        )
+                        for row in await ctx.db.scalars(q)
+                    ]
+                )
+            return [], nodes, set()
+        order = [option_label, "id"] if option_label else ["id"]
+        q = Query(target, order_by=order).compile(ctx, base=base_stmt)
+        if option_label:
+            q = q.options(*loaders(target, [option_label]))
+        opts = [
+            (str(x.id), _label_text(_raw_value(x, option_label)) if option_label else str(x))
+            for x in await ctx.db.scalars(q)
+        ]
+        return opts, [], {k for k, _ in opts}
+    base_options = enum_options or [(str(x), str(x)) for x in column.info.get("choices") or ()]
+    if isinstance(widget, ui.TreeSelect):
+        nodes = [{"value": k, "label": v} for k, v in base_options]
+        return [], nodes, {k for k, _ in base_options}
+    return base_options, [], {k for k, _ in base_options}
 
 
 def _choice_meta(typ: Any) -> tuple[list[tuple[str, str]], dict[str, str], dict[str, str]]:
@@ -103,6 +234,7 @@ async def inputs(
     widgets: dict[str, Any] | None = None,
     root: Any = None,
     readonly_fields: Sequence[str] = (),
+    multi_allowed: bool = False,
 ):
     result: list[dict[str, Any]] = []
     m = type(obj)
@@ -158,10 +290,85 @@ async def inputs(
             bool: "checkbox",
         }.get(typ, "text")
         options: list[tuple[str, str]] = []
+        nodes: list[dict[str, Any]] = []
         enum_options, option_labels, default_colors = _choice_meta(typ)
         remote = False
         lookup = prefix.split("-", 1)[0] + "." + key if prefix else key
         locked = readonly or c.primary_key or c.info.get("readonly")
+        if multi_allowed and not locked and isinstance(widget, ui.MultiSelect):
+            kind = "tree" if isinstance(widget, ui.TreeSelect) else "multiple"
+            initial_values: list[str] = (
+                [v for v in ctx.params.getlist("initial." + key) if v] if not obj.id else []
+            )
+            multi_values: list[Any] = []
+            if save:
+                raw_list = list(
+                    dict.fromkeys(
+                        v for v in ctx.form.getlist(name) if isinstance(v, str) and v != ""
+                    )
+                )
+                label = ctx.spec.view.labels.get(key) or c.info.get("label") or key
+                default = getattr(c.default, "arg", None)
+                if not raw_list and not c.nullable and default is None:
+                    raise HTTPException(
+                        422,
+                        {
+                            "field": name,
+                            "message": ctx.locale.gettext(
+                                gettext_noop("{field} is required"),
+                                field=ctx.locale.gettext(str(label)),
+                            ),
+                        },
+                    )
+                options, nodes, allowed = await multi_choices(
+                    ctx, c, widget, enum_options, True, raw_list
+                )
+                if raw_list and any(raw not in allowed for raw in raw_list):
+                    raise HTTPException(
+                        422,
+                        {
+                            "field": name,
+                            "message": ctx.locale.gettext(
+                                gettext_noop("Invalid value for {field}"),
+                                field=ctx.locale.gettext(key),
+                            ),
+                        },
+                    )
+                try:
+                    multi_values = [coerce(attr, raw, ctx) for raw in raw_list]
+                except (ValueError, OverflowError, InvalidOperation) as exc:
+                    raise HTTPException(
+                        422,
+                        {
+                            "field": name,
+                            "message": ctx.locale.gettext(
+                                gettext_noop("{field} is invalid"),
+                                field=ctx.locale.gettext(str(label)),
+                            ),
+                        },
+                    ) from exc
+                setattr(obj, key, multi_values[0] if multi_values else default)
+            else:
+                options, nodes, _ = await multi_choices(ctx, c, widget, enum_options, False, [])
+            result.append(
+                {
+                    "key": ctx.spec.view.labels.get(key) or c.info.get("label") or key,
+                    "name": name,
+                    "kind": kind,
+                    "options": options,
+                    "nodes": nodes,
+                    "multi_values": multi_values,
+                    "widget": widget,
+                    "option_colors": {**default_colors, **getattr(widget, "option_colors", {})},
+                    "option_labels": option_labels,
+                    "val": initial_values,
+                    "column": c,
+                    "lookup": lookup,
+                    "readonly": locked,
+                    "required": not c.nullable and c.default is None and typ is not bool,
+                }
+            )
+            continue
         if c.foreign_keys and not locked:
             available = await choices(ctx, c, name, lookup, widget, save)
             remote = available is None
@@ -339,7 +546,14 @@ async def record(ctx: Context):
         )
         sections = [(None, "", [(k,) for k in names])]
     form = await inputs(
-        ctx, obj, names, readonly, save, widgets=v.form_overrides, readonly_fields=v.readonly_fields
+        ctx,
+        obj,
+        names,
+        readonly,
+        save,
+        widgets=v.form_overrides,
+        readonly_fields=v.readonly_fields,
+        multi_allowed=(mode == "create"),
     )
     groups: list[Any] = []
     for inline in v.inlines:
@@ -387,58 +601,97 @@ async def record(ctx: Context):
             raise HTTPException(422, gettext_noop("Invalid item"))
         groups.append((inline, rows))
     if post:
-        await call(getattr(v, "before_" + mode, None), ctx, obj)
+        objs: list[Model] = [obj]
+        if mode == "create":
+            fanout = [
+                (f["column"].key, f["multi_values"])
+                for f in form
+                if f.get("multi_values") and len(f["multi_values"]) > 1
+            ]
+            if fanout:
+                base_keys = [
+                    f["column"].key
+                    for f in form
+                    if "column" in f and not f["readonly"] and f["column"].key in obj.__dict__
+                ]
+                base_values = {k: getattr(obj, k) for k in base_keys}
+                fan_keys = [k for k, _ in fanout]
+                objs = []
+                for idx, combo in enumerate(itertools.product(*(vals for _, vals in fanout))):
+                    target_obj = obj if idx == 0 else m()
+                    if idx > 0:
+                        for k, val in base_values.items():
+                            setattr(target_obj, k, val)
+                    for k, val in zip(fan_keys, combo, strict=True):
+                        setattr(target_obj, k, val)
+                    objs.append(target_obj)
         if mode == "delete":
+            await call(getattr(v, "before_" + mode, None), ctx, obj)
             await purge(ctx, obj)
             await ctx.db.delete(obj)
+            await ctx.db.flush()
+            await call(getattr(v, "after_" + mode, None), ctx, obj)
+            await ctx.db.flush()
         else:
-            if mode == "create":
-                if isinstance(obj, Stamped):
-                    if not ctx.user.id:
-                        raise HTTPException(403)
-                    obj.created_by_id = ctx.user.id
-                ctx.add(obj)
-            await call(getattr(v, "clean", None), ctx, obj)
-        await ctx.db.flush()
-        if save:
-            for row, controls in [
-                (obj, form),
-                *((r, controls) for _, rows in groups for r, _, controls in rows),
-            ]:
-                for control in controls:
-                    if control.get("pending"):
-                        key = control["key"]
-                        await ctx.db.refresh(row, [key])
-                        await files(ctx, obj, row, key, control["name"], True)
-        if isinstance(button, ui.Save):
-            if button.when and not await button.when.check(ctx, m, obj.id):
-                raise HTTPException(
-                    422,
-                    ctx.locale.gettext(
-                        getattr(button, "message", gettext_noop("Condition not met"))
-                    ),
+            for item in objs:
+                ctx.obj = item
+                await call(getattr(v, "before_" + mode, None), ctx, item)
+                if mode == "create":
+                    if isinstance(item, Stamped):
+                        if not ctx.user.id:
+                            raise HTTPException(403)
+                        item.created_by_id = ctx.user.id
+                    ctx.add(item)
+                await call(getattr(v, "clean", None), ctx, item)
+            await ctx.db.flush()
+            if save:
+                for row, controls in [
+                    (obj, form),
+                    *((r, controls) for _, rows in groups for r, _, controls in rows),
+                ]:
+                    for control in controls:
+                        if control.get("pending"):
+                            key = control["key"]
+                            await ctx.db.refresh(row, [key])
+                            await files(ctx, obj, row, key, control["name"], True)
+            if isinstance(button, ui.Save):
+                for item in objs:
+                    if button.when and not await button.when.check(ctx, m, item.id):
+                        raise HTTPException(
+                            422,
+                            ctx.locale.gettext(
+                                getattr(button, "message", gettext_noop("Condition not met"))
+                            ),
+                        )
+                if mode == "create":
+                    ctx.queryset = ctx.queryset.where(m.id.in_([item.id for item in objs]))
+                await call(button.onclick, ctx, ctx.queryset)
+            for item in objs:
+                ctx.obj = item
+                await call(getattr(v, "after_" + mode, None), ctx, item)
+            await ctx.db.flush()
+
+            if save:
+                ids = [item.id for item in objs]
+                visible_ids = set(
+                    await ctx.db.scalars(ctx.q(m).with_only_columns(m.id).where(m.id.in_(ids)))
                 )
-            if mode == "create":
-                ctx.queryset = ctx.queryset.where(m.id == obj.id)
-            await call(button.onclick, ctx, ctx.queryset)
-        await call(getattr(v, "after_" + mode, None), ctx, obj)
-        await ctx.db.flush()
+                if visible_ids != set(ids):
+                    raise HTTPException(403)
 
-        if save and not await ctx.db.scalar(ctx.q(m).where(m.id == obj.id)):
-            raise HTTPException(403)
-
+        last_obj = objs[-1]
         destination = button.destination if isinstance(button, ui.Save) else ctx.text("_save")
         next_url = next_list = None
-        if destination in destinations:
-            params = {"id": obj.id} if destination == "update" else {}
+        if destination in destinations and not (destination == "update" and len(objs) > 1):
+            params = {"id": last_obj.id} if destination == "update" else {}
             next_url = ctx.url(destinations[destination], **params)
         elif isinstance(button, ui.Save) and mode == "update":
             if destination == "update":
-                next_url = ctx.url(ctx.spec.name, id=obj.id)
+                next_url = ctx.url(ctx.spec.name, id=last_obj.id)
             elif destination == "next":
                 next_list = link(ctx, m, "list")
         if ctx.fragment or (ctx.hx and next_list):
-            ctx.emit("obox:saved", id=obj.id, next_url=next_url, next_list=next_list)
+            ctx.emit("obox:saved", id=last_obj.id, next_url=next_url, next_list=next_list)
             return HTMLResponse("", 204)
         if next_url:
             return redirect(ctx, next_url)

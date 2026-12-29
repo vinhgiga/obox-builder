@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from .views import RouteSpec
+import enum
 import importlib
 import inspect
 import logging
@@ -26,6 +27,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import delete, select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import with_loader_criteria
 from starlette.datastructures import FormData, QueryParams
 
@@ -33,10 +35,11 @@ from . import auth, theme, ui
 from .assets import route_url, static_url
 from .db import Database, Model, label
 from .i18n import Localization
-from .query import encode, field, path, where
+from .query import encode, path, where
 from .uploads import is_attachment, remove_orphans
 from .views import (
     AppConfig,
+    CrudView,
     Page,
     Tab,
     View,
@@ -285,6 +288,7 @@ class Registry:
                                 if not is_attachment(child, key):
                                     path(child, key)
                         where(obj.model, obj.where)
+                        self._validate_form_overrides(obj, recorded)
                     for spec in resolve(obj, app):
                         if issubclass(obj, Page) and nodes and "perm" not in obj.route_options:
                             spec.perm = (
@@ -331,6 +335,48 @@ class Registry:
         self.routes[spec.name] = spec
         self.permissions.update(codes(spec.perm))
 
+    def _validate_form_overrides(self, view: type[View], recorded: list[str] | None) -> None:
+        if not view.form_overrides:
+            return
+        columns = sa_inspect(view.model).columns
+        can_create = (
+            "create" in view.actions if issubclass(view, CrudView) else view.action == "create"
+        )
+        has_attachments = any(is_attachment(view.model, k) for k in (recorded or ()))
+        for key, widget in view.form_overrides.items():
+            if not isinstance(widget, ui.Select):
+                continue
+            col = columns.get(key)
+            if col is None:
+                continue
+            if col.foreign_keys:
+                target = self.database.models[next(iter(col.foreign_keys)).column.table.name]
+                if widget.where and not callable(widget.where):
+                    where(target, widget.where)
+                if widget.option_label:
+                    path(target, widget.option_label)
+                if isinstance(widget, ui.TreeSelect):
+                    for group_col in widget.group_columns():
+                        path(target, group_col)
+            if isinstance(widget, ui.MultiSelect) and can_create:
+                if view.inlines or has_attachments:
+                    raise ValueError(
+                        f"{view.__name__}: MultiSelect in form_overrides cannot be combined "
+                        "with inlines or attachments"
+                    )
+                typ = col.type.python_type
+                has_choices = bool(
+                    col.foreign_keys
+                    or col.info.get("choices")
+                    or issubclass(typ, enum.Enum)
+                    or (isinstance(widget, ui.TreeSelect) and widget.nodes)
+                )
+                if not has_choices:
+                    raise ValueError(
+                        f"{view.__name__}: MultiSelect override on '{key}' requires a foreign key "
+                        "or choice column"
+                    )
+
     def _validate_nodes(self, nodes: dict[str, ui.Component]) -> None:
         for c in nodes.values():
             self.permissions.update(codes(c.permission()))
@@ -343,7 +389,7 @@ class Registry:
                     where(c.data, c.where)
                 if isinstance(c, ui.Select):
                     for column in c.option_columns():
-                        field(c.data, column)
+                        path(c.data, column)
                 if isinstance(c, ui.Table):
                     for key in ui.paths(c):
                         path(c.data, key)

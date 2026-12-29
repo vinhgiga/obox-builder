@@ -148,7 +148,7 @@ async def render(ctx: Context, template: str, **data: Any):
 
 
 async def bulk(ctx: Context, action: Button):
-    from .components import data, part, read, render_layout
+    from .components import data, part, read, render_layout, tree_values
 
     view = ctx.spec.view
     model = view.model
@@ -263,8 +263,11 @@ async def bulk(ctx: Context, action: Button):
                     raise HTTPException(422, {"field": field_name, "message": label})
                 val = val.strip()
             if isinstance(node, ui.Select) and not empty:
-                opts = (await data(ctx, node, False)).get("options", [])
-                allowed = {str(k) for k, _ in opts}
+                payload = await data(ctx, node, False)
+                if isinstance(node, ui.TreeSelect):
+                    allowed = tree_values(payload.get("nodes", []))
+                else:
+                    allowed = {str(k) for k, _ in payload.get("options", [])}
                 if isinstance(node, ui.MultiSelect):
                     selected_items = cast("list[Any]", val) if isinstance(val, list) else []
                     if any(str(item) not in allowed for item in selected_items):
