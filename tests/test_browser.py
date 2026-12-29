@@ -260,6 +260,38 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             assert not await page.locator("#grid-views").is_visible()
             await page.click(".grid-toggle")
             assert await page.locator("#grid-views").is_visible()
+            name_head = page.locator('th[data-field="name"]')
+            cat_head = page.locator('th[data-field="category"]')
+            assert await name_head.evaluate("el => el.getBoundingClientRect().width") == 185
+            assert await cat_head.evaluate("el => el.getBoundingClientRect().width") == 185
+            name_handle = name_head.locator(".grid-resize")
+            assert await name_handle.evaluate("el => getComputedStyle(el).cursor") == "col-resize"
+            before_url = page.url
+            box = await name_handle.bounding_box()
+            assert box is not None
+            await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            await page.mouse.down()
+            await page.mouse.move(box["x"] + box["width"] / 2 + 100, box["y"] + box["height"] / 2)
+            await page.mouse.up()
+            assert page.url == before_url
+            assert await name_head.evaluate("el => el.getBoundingClientRect().width") == 285
+            assert (
+                await page.locator('td[data-field="name"]')
+                .first.evaluate("el => el.getBoundingClientRect().width")
+                == 285
+            )
+            assert await cat_head.evaluate("el => el.getBoundingClientRect().width") == 185
+            cat_box = await cat_head.locator(".grid-resize").bounding_box()
+            assert cat_box is not None
+            await page.mouse.move(
+                cat_box["x"] + cat_box["width"] / 2, cat_box["y"] + cat_box["height"] / 2
+            )
+            await page.mouse.down()
+            await page.mouse.move(
+                cat_box["x"] + cat_box["width"] / 2 - 300, cat_box["y"] + cat_box["height"] / 2
+            )
+            await page.mouse.up()
+            assert await cat_head.evaluate("el => el.getBoundingClientRect().width") == 60
             await page.click("[data-menu=fields] summary")
             await page.wait_for_selector("[data-menu=fields] input[type=search]:focus")
             await page.locator("[data-menu=fields] .grid-grip").first.press("ArrowDown")
@@ -309,6 +341,10 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
                 await page.locator("thead [data-field]").first.get_attribute("data-field") == "code"
             )
             assert not await page.locator('th[data-field="code"]').is_visible()
+            assert await name_head.evaluate("el => el.getBoundingClientRect().width") == 285
+            assert await cat_head.evaluate("el => el.getBoundingClientRect().width") == 60
+            await name_head.locator(".grid-resize").dblclick()
+            assert await name_head.evaluate("el => el.getBoundingClientRect().width") == 185
             for _ in range(4):
                 await create(client)
             await page.goto(calendar)

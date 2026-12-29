@@ -216,15 +216,17 @@ obox-view .icon{font-size:16px}
   .grid-conditions .filter-line>select:nth-child(2){grid-column:2/-1}
 }
 .grid-scroll{overflow:auto;flex:1;min-height:0;background:#f6f8fa;overflow-anchor:none}
-.grid-scroll table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;min-width:max-content}
-.grid-scroll thead{position:sticky;top:0;z-index:1}
+.grid-scroll table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:0}
+.grid-scroll thead{position:sticky;top:0;z-index:2}
 .grid-scroll :is(td,th){white-space:nowrap;padding:0 10px;height:34px;border-right:1px solid var(--grid-line);vertical-align:middle}
 .grid-scroll .table thead th{background:#fff;text-transform:none;letter-spacing:normal;font-size:13px;font-weight:600;color:inherit}
-.grid-scroll thead th a{display:inline-flex;align-items:center;gap:6px;color:inherit}
+.grid-scroll thead th a{display:inline-flex;align-items:center;gap:6px;max-width:100%;overflow:hidden;color:inherit}
+.grid-scroll thead th a span{overflow:hidden;text-overflow:ellipsis}
 .grid-scroll thead th a .icon{font-size:15px;width:15px;height:15px;color:#566679}
 .grid-scroll td{background:white}
 .grid-scroll tr:hover td{background:#f6faff}
-.grid-scroll .table .grid-actions{width:52px;padding:0 5px;position:sticky;left:0;color:#687890}
+.grid-scroll .table .grid-actions{width:52px;padding:0 5px;position:sticky;left:0;z-index:1;color:#687890}
+.grid-scroll .table thead .grid-actions{z-index:2}
 .grid-scroll .table .grid-actions.has-row-actions{width:135px}
 .grid-add{flex:none;min-height:34px;display:flex;align-items:center;padding:2px 8px;background:white;border-top:1px solid var(--grid-line)}
 [data-bulk]:not([hidden]){display:flex;align-items:center;gap:10px}
@@ -242,7 +244,14 @@ obox-view .icon{font-size:16px}
 .grid-action:hover,.grid-scroll th .grid-action{color:#1264b5}
 .grid-record-link{display:block;overflow:hidden;color:#1264b5;text-decoration:underline;text-overflow:ellipsis}
 .grid-record-link:hover{color:#0b4f93}
-.grid-scroll [data-field]{width:185px;max-width:185px;overflow:hidden;text-overflow:ellipsis}
+.grid-scroll [data-field]{overflow:hidden;text-overflow:ellipsis}
+.grid-scroll thead [data-field]{position:relative;width:185px;overflow:visible}
+.grid-resize{position:absolute;inset-block:0;inset-inline-end:-4px;width:7px;z-index:1;cursor:col-resize;touch-action:none}
+.grid-resize::after{content:"";position:absolute;inset-block:0;inset-inline-end:2px;width:2px;background:transparent;transition:background-color .1s}
+.grid-resize:hover::after,.grid-resize[data-resizing]::after{background:#1675e8}
+.grid-scroll thead th:nth-last-child(1 of :not([hidden])) .grid-resize{inset-inline-end:-1px;width:6px}
+.grid-scroll thead th:nth-last-child(1 of :not([hidden])) .grid-resize::after{inset-inline-end:0}
+.grid-resizing,.grid-resizing *{cursor:col-resize!important;user-select:none!important}
 .grid-scroll [data-level] td{padding:0;background:#edf4f7}
 .grid-scroll [data-level] button{background:none;border:none;font-weight:600;color:#284556}
 .grid-scroll [aria-expanded]::before{content:"▾  "}

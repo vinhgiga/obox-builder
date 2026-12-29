@@ -191,16 +191,86 @@ function setupGrid(grid) {
 
   const pref = "obox.fields:" + location.pathname
   const orderPref = "obox.order:" + location.pathname
+  const widthPref = "obox.widths:" + location.pathname
+  const minWidth = 60
   const choices = editor("fields")
   const fieldList = el("div")
   const heads = new Map([...grid.querySelectorAll("thead [data-field]")].map(th => [th.dataset.field,th]))
   const hidden = new Set()
+  const widths = {}
   let order = fields
+  function setWidth(key, width) {
+    const head = heads.get(key)
+    if (!head) return
+    if (width == null) {
+      head.style.width = ""
+      delete widths[key]
+    } else {
+      const size = Math.max(minWidth, Math.round(width))
+      head.style.width = size + "px"
+      widths[key] = size
+    }
+  }
+  function saveWidths() {
+    try {
+      if (Object.keys(widths).length) localStorage.setItem(widthPref, JSON.stringify(widths))
+      else localStorage.removeItem(widthPref)
+    } catch {}
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(orderPref) || "[]")
     order = [...new Set([...saved, ...fields])].filter(key => fields.includes(key))
     for (const key of JSON.parse(localStorage.getItem(pref) || "[]")) if (fields.includes(key)) hidden.add(key)
+    const savedWidths = JSON.parse(localStorage.getItem(widthPref) || "{}")
+    if (savedWidths && typeof savedWidths === "object") {
+      for (const key of fields) {
+        const size = Number(savedWidths[key])
+        if (Number.isFinite(size) && size > 0) setWidth(key, size)
+      }
+    }
   } catch {}
+  for (const [key, head] of heads) {
+    const handle = el("span", "grid-resize")
+    handle.setAttribute("aria-hidden", "true")
+    handle.onpointerdown = e => {
+      if (e.pointerType === "mouse" && e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      const dir = getComputedStyle(grid).direction === "rtl" ? -1 : 1
+      const startX = e.clientX
+      const startWidth = head.getBoundingClientRect().width
+      let changed = false
+      try { handle.setPointerCapture(e.pointerId) } catch {}
+      handle.dataset.resizing = ""
+      document.documentElement.classList.add("grid-resizing")
+      const move = event => {
+        if (event.pointerId !== e.pointerId) return
+        if (!grid.isConnected) return stop(event)
+        changed = true
+        setWidth(key, startWidth + (event.clientX - startX) * dir)
+      }
+      const stop = event => {
+        if (event.pointerId !== e.pointerId) return
+        window.removeEventListener("pointermove", move)
+        window.removeEventListener("pointerup", stop)
+        window.removeEventListener("pointercancel", stop)
+        try { if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId) } catch {}
+        delete handle.dataset.resizing
+        document.documentElement.classList.remove("grid-resizing")
+        if (changed) saveWidths()
+      }
+      window.addEventListener("pointermove", move)
+      window.addEventListener("pointerup", stop)
+      window.addEventListener("pointercancel", stop)
+    }
+    handle.ondblclick = e => {
+      e.preventDefault()
+      e.stopPropagation()
+      setWidth(key, null)
+      saveWidths()
+    }
+    head.append(handle)
+  }
   function arrange() {
     grid.querySelector("thead tr").append(...order.map(k => heads.get(k)))
   }
