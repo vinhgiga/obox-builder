@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
+from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import delete, select
@@ -192,8 +193,13 @@ class Registry:
                 for obj in list(vars(mod).values()):
                     if getattr(obj, "__module__", None) != mod.__name__:
                         continue
-                    if inspect.isfunction(obj) and hasattr(obj, "_event"):
-                        self.handlers.setdefault(vars(obj)["_event"], []).append(obj)
+                    if inspect.isfunction(obj):
+                        if hasattr(obj, "_event"):
+                            self.handlers.setdefault(vars(obj)["_event"], []).append(obj)
+                        if "route_options" in vars(obj):
+                            for spec in resolve(obj, app):
+                                self._register_route(spec, obj, seen)
+                        continue
                     if not inspect.isclass(obj):
                         continue
                     if issubclass(obj, AppConfig):
@@ -246,18 +252,12 @@ class Registry:
                             )
                         if spec.perm is None and hasattr(obj, "model") and obj.fields is None:
                             raise ValueError(f"{obj}: public views require explicit fields")
-                        if spec.name in self.routes or spec.path in seen or "/_" in spec.path:
-                            raise ValueError(
-                                f"Route collision {obj}: {spec.name} {spec.path}, set path/name"
-                            )
-                        seen.add(spec.path)
-                        self.routes[spec.name] = spec
-                        self.permissions.update(codes(spec.perm))
+                        self._register_route(spec, obj, seen)
         for pkg in modules:
             label = pkg.split(".")[-1]
             if label not in self.apps:
                 tabs = [
-                    Tab(s.view.label or s.name, [s.name])
+                    Tab(s.title or s.name, [s.name])
                     for s in self.routes.values()
                     if s.name.startswith(label + ".") and s.action == "list"
                 ]
@@ -270,6 +270,13 @@ class Registry:
                     if name not in self.routes or name in used:
                         raise ValueError(f"Invalid tab route {name}")
                     used.add(name)
+
+    def _register_route(self, spec: RouteSpec, owner: Any, seen: set[str]) -> None:
+        if spec.name in self.routes or spec.path in seen or "/_" in spec.path:
+            raise ValueError(f"Route collision {owner}: {spec.name} {spec.path}, set path/name")
+        seen.add(spec.path)
+        self.routes[spec.name] = spec
+        self.permissions.update(codes(spec.perm))
 
     def _validate_nodes(self, nodes: dict[str, ui.Component]) -> None:
         for c in nodes.values():
@@ -529,7 +536,20 @@ class Context:
         return path + ("?" + url.query if url.query else "")
 
     def url(self, name: str, **kw: Any):
-        params = {k: kw.pop(k) for k in ["id", "path"] if k in kw}
+        route_params: dict[str, tuple[str, ...]] = getattr(
+            self.request.app.state, "route_params", {}
+        )
+        if name not in route_params:
+            for r in self.request.app.routes:
+                if getattr(r, "name", None) == name:
+                    convertors = cast("dict[str, Any]", getattr(r, "param_convertors", {}))
+                    keys = tuple(convertors)
+                    if hasattr(r, "app") and "path" not in keys:
+                        keys = (*keys, "path")
+                    route_params[name] = keys
+                    break
+        names = route_params.get(name, ("id", "path"))
+        params = {k: kw.pop(k) for k in names if k in kw}
         if params:
             route = str(self.request.app.url_path_for(name, **params))
         else:
@@ -540,6 +560,48 @@ class Context:
             kw["where"] = encode(kw["where"])
         url = route + ("?" + urlencode(kw, doseq=True) if kw else "")
         return route_url(self.request, name, url)
+
+    def redirect(self, url: str) -> HTMLResponse | RedirectResponse:
+        if self.hx and not self.request.headers.get("HX-Boosted"):
+            return HTMLResponse("", headers={"HX-Redirect": url})
+        return RedirectResponse(url, 303)
+
+    def page_navigation(self) -> tuple[list[tuple[str, list[RouteSpec]]], list[RouteSpec]]:
+        spec = self.spec
+        v = spec.view
+        empty: list[RouteSpec] = []
+        empty_tabs: list[tuple[str, list[RouteSpec]]] = []
+        tabs = next(
+            (tabs for tabs in self.tabs.values() if any(spec in links for _, links in tabs)),
+            self.tabs.get(spec.name.split(".")[0], empty_tabs),
+        )
+        sidebar = next((links for _, links in tabs if spec in links), empty)
+        if not sidebar and hasattr(v, "model"):
+            sidebar = next(
+                (
+                    links
+                    for _, links in tabs
+                    if any(getattr(s.view, "model", None) == v.model for s in links)
+                ),
+                empty,
+            )
+        return tabs, sidebar
+
+    def render_page(self, template: str, *, status_code: int = 200, **kw: Any) -> HTMLResponse:
+        tabs, sidebar = self.page_navigation()
+        return HTMLResponse(
+            self.render(
+                template,
+                spec=self.spec,
+                view=self.spec.view,
+                tabs=tabs,
+                sidebar=sidebar,
+                fragment=self.fragment,
+                parts=[],
+                **kw,
+            ),
+            status_code=status_code,
+        )
 
     def render(self, template: str, **kw: Any):
         return self.reg.env.get_template(template).render(

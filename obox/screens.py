@@ -6,7 +6,6 @@ if TYPE_CHECKING:
     from .core import Context
     from .db import Model
     from .ui import Button
-    from .views import RouteSpec
 import calendar
 import json
 from datetime import date, timedelta
@@ -131,22 +130,7 @@ async def render(ctx: Context, template: str, **data: Any):
     data.update(await node_context(ctx))
     spec = ctx.spec
     v = spec.view
-    empty: list[RouteSpec] = []
-    empty_tabs: list[tuple[str, list[RouteSpec]]] = []
-    tabs = next(
-        (tabs for tabs in ctx.tabs.values() if any(spec in links for _, links in tabs)),
-        ctx.tabs.get(spec.name.split(".")[0], empty_tabs),
-    )
-    sidebar = next((links for _, links in tabs if spec in links), empty)
-    if not sidebar and hasattr(v, "model"):
-        sidebar = next(
-            (
-                links
-                for _, links in tabs
-                if any(getattr(s.view, "model", None) == v.model for s in links)
-            ),
-            empty,
-        )
+    tabs, sidebar = ctx.page_navigation()
     return HTMLResponse(
         ctx.render(
             v.template_name or template,

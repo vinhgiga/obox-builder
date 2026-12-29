@@ -3,7 +3,7 @@
 <!doctype html><html lang="{{ ctx.locale.language }}" dir="{{ ctx.locale.direction }}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 {% set app_name = ctx.app_config.name if ctx.app_config and ctx.app_config.name else "obox" %}
-<title>{{ (view.label or app_name) if spec is defined else app_name }}</title>
+<title>{{ (spec.title or app_name) if spec is defined else app_name }}</title>
 {% if ctx.settings.FAVICON %}<link rel="icon" href="{{ static_url(ctx.settings.FAVICON) }}">{% endif %}
 {% for file in ['vendor/tabler.min.css','vendor/tabler-icons/tabler-icons.min.css','obox.css'] %}<link rel="stylesheet" href="{{ url_for('static',path=file) }}">{% endfor %}
 {% for file in ['vendor/htmx.min.js','vendor/vanilla-calendar-pro/index.js','vendor/tabler.min.js','obox-datepicker.js','selects.js','vendor/chart.umd.min.js','obox.js','attachments.js','grid.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
@@ -17,14 +17,14 @@
 </nav>
 {% endif %}
 <main id="main">{% endif %}
-{% set workspace = spec is defined and (not fragment or spec.action in ["list","calendar","view"]) %}
+{% set workspace = spec is defined and (not fragment or spec.action in ["list","calendar","view","custom"]) %}
 {% if workspace %}
 {% set glyphs={"calendar":"ti-calendar","list":"ti-table"} %}
 <obox-view hx-sync="replace" {% block view_attrs %}{% endblock %}>
 <div class="grid-tools">
   {% block tools %}
   {% if sidebar %}<button type="button" class="grid-toggle" aria-label="{{ _('List views') }}" aria-controls="grid-views" aria-expanded="true">{{ icon("ti-menu-2") }}</button>{% endif %}
-  <h2>{{ icon(glyphs.get(spec.action,"ti-layout-list")) }}{{ _(view.label or spec.name) }}</h2>
+  <h2>{{ icon(glyphs.get(spec.action,"ti-layout-list")) }}{{ _(spec.title or spec.name) }}</h2>
   {% if toolbar_html is defined %}
   <div class="grid-custom">{{ toolbar_html }}</div>
   {% elif parts and spec.action in ["list","calendar","read","delete"] and not view.toolbar %}
@@ -40,7 +40,7 @@
 <aside id="grid-views" hx-boost:inherited="true">
   <label>{{ icon("ti-search") }}<input type="search" placeholder="{{ _('Search views') }}" aria-label="{{ _('Search views') }}"></label>
   {% for s in sidebar %}
-  <a href="{{ url_for(s.name) }}" {% if s==spec %}aria-current="page"{% endif %}>{{ icon(glyphs.get(s.action,"ti-layout-list")) }}{{ _(s.view.label or s.name) }}</a>
+  <a href="{{ url_for(s.name) }}" {% if s==spec %}aria-current="page"{% endif %}>{{ icon(glyphs.get(s.action,"ti-layout-list")) }}{{ _(s.title or s.name) }}</a>
   {% endfor %}
 </aside>
 {% endif %}

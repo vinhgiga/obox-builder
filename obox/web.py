@@ -18,24 +18,43 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi import HTTPException as APIException
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from sqlalchemy import Index, Table, UniqueConstraint, event, or_, select
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.responses import Response
 
 from .assets import Assets, mount_assets, route_url, static_url
 from .auth import LOGIN, AuthRoute, Permission, RolePermission, User, UserRole, login
-from .core import Context, Registry, current
+from .core import Context, Registry, ValidationError, call, current
 from .files import Attachment
 from .i18n import gettext_noop
+from .views import SAFE_METHODS
+
+FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
 
 
 def redirect(ctx: Context, url: str):
-    if ctx.hx and not ctx.request.headers.get("HX-Boosted"):
-        return HTMLResponse("", headers={"HX-Redirect": url})
-    return RedirectResponse(url, 303)
+    return ctx.redirect(url)
+
+
+def _wants_json(request: Request) -> bool:
+    accept = request.headers.get("accept", "").lower()
+    return "application/json" in accept and "text/html" not in accept
+
+
+def _coerce_response(result: Any) -> Response:
+    if isinstance(result, Response):
+        return result
+    if result is None:
+        return Response(status_code=204)
+    if isinstance(result, str):
+        return HTMLResponse(result)
+    if isinstance(result, (dict, list)):
+        return JSONResponse(result)
+    raise TypeError(f"Unsupported route return value: {type(result).__name__}")
 
 
 def duplicate_fields(reg: Registry, exc: IntegrityError) -> list[str]:
@@ -214,10 +233,17 @@ def navigation(ctx: Context):
         tabs: list[tuple[str, list[RouteSpec]]] = []
         for tab in config.tabs:
             links = [
-                ctx.reg.routes[name]
+                spec
                 for name in tab.routes
-                if ctx.reg.routes[name].action in ("list", "calendar", "view")
-                and ctx.has_perm(ctx.reg.routes[name].perm)
+                if (
+                    (spec := ctx.reg.routes[name]).action in ("list", "calendar", "view")
+                    or (
+                        spec.handler is not None
+                        and "GET" in spec.methods
+                        and "{" not in spec.path
+                    )
+                )
+                and ctx.has_perm(spec.perm)
             ]
             if links:
                 tabs.append((tab.title, links))
@@ -229,27 +255,41 @@ async def dispatch(ctx: Context, name: str, spec: RouteSpec | None, route: AuthR
     from .screens import screen
 
     req = ctx.request
-    if req.method == "POST" or route:
+    unsafe = req.method not in SAFE_METHODS
+    if unsafe or route:
         ctx.db.info["written"] = True
     await identify(ctx)
     perm = spec.perm if spec else None if name == "login" or route else LOGIN
     if not ctx.has_perm(perm):
         if not ctx.user.id:
+            if _wants_json(req):
+                raise HTTPException(401, gettext_noop("Authentication required"))
             return redirect(ctx, ctx.url("login", next=req.url.path))
         raise HTTPException(403)
-    if req.method == "POST":
-        ctx.form = await req.form()
-        token = req.headers.get("X-CSRF-Token") or ctx.form.get("csrf", "")
-        if (not route or route.csrf) and (
-            not isinstance(token, str)
-            or not secrets.compare_digest(token.encode(), req.session["csrf"].encode())
-        ):
-            raise HTTPException(403, gettext_noop("Invalid request token"))
+    check_csrf = route.csrf if route else spec.csrf if spec else True
+    if unsafe:
+        content_type = req.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        is_form = not content_type or content_type in FORM_TYPES
+        if is_form and (check_csrf or route):
+            ctx.form = await req.form()
+        if check_csrf:
+            token: object = req.headers.get("X-CSRF-Token") or (
+                ctx.form.get("csrf", "") if is_form else ""
+            )
+            if not isinstance(token, str) or not secrets.compare_digest(
+                token.encode(), req.session["csrf"].encode()
+            ):
+                raise HTTPException(403, gettext_noop("Invalid request token"))
     if route:
         return await route.handler(ctx)
     navigation(ctx)
     if spec:
         ctx.spec = spec
+        if spec.handler is not None:
+            try:
+                return _coerce_response(await call(spec.handler, ctx))
+            except ValidationError as exc:
+                raise HTTPException(422, str(exc)) from exc
         if perm is None and ctx.form:
             throttle(ctx, spec.name, getattr(spec.view, "rate_limit", 5))
             if ctx.form.get("website"):
@@ -278,6 +318,7 @@ def create_app(settings: Settings | ModuleType):
 
     app = FastAPI(openapi_url=None, lifespan=lifespan)
     app.state.registry = reg
+    app.state.route_params = {}
 
     app.add_middleware(RequestBodyLimitMiddleware, max_body_size=reg.settings.MAX_REQUEST_SIZE)
 
@@ -365,11 +406,15 @@ def create_app(settings: Settings | ModuleType):
                     response.headers["HX-Trigger"] = json.dumps(topics)
                 if reg.settings.DEBUG:
                     response.headers["X-Obox-Queries"] = str(ctx.queries)
-                response.headers["Cache-Control"] = "no-store"
+                response.headers.setdefault("Cache-Control", "no-store")
                 return response
 
         app.add_api_route(
-            path, endpoint, methods=list(methods), name=name, response_class=HTMLResponse
+            path,
+            endpoint,
+            methods=list(methods),
+            name=name,
+            response_class=Response if spec and spec.handler is not None else HTMLResponse,
         )
 
     mount("/", "home", ["GET"])
@@ -380,10 +425,13 @@ def create_app(settings: Settings | ModuleType):
     mount("/_files/{id:int}", "obox.files.read", ["GET"])
     for label in reg.apps:
         mount("/" + label, label, ["GET"])
-    for spec in sorted(reg.routes.values(), key=lambda s: "{" in s.path):
+    for spec in sorted(
+        reg.routes.values(),
+        key=lambda s: ("{" in s.path, s.path.count("{"), -s.path.count("/")),
+    ):
         path = spec.path.replace("{id}", "{id:int}")
         mount(path, spec.name, spec.methods, spec)
-        if nodes := reg.nodes[spec.view]:
+        if spec.handler is None and (nodes := reg.nodes.get(spec.view)):
             methods = ["GET"]
             if any(getattr(c, "onclick", None) for c in nodes.values()):
                 methods.append("POST")
@@ -420,6 +468,12 @@ def create_app(settings: Settings | ModuleType):
             field, message = str(detail["field"]), str(detail["message"])
         else:
             message = locale.gettext(str(detail))
+
+        if _wants_json(request):
+            payload: dict[str, str] = {"detail": message}
+            if field is not None:
+                payload["field"] = field
+            return JSONResponse(payload, exc.status_code, headers=exc.headers)
 
         def url_for(name: str, **kw: str):
             return route_url(request, name, str(app.url_path_for(name, **kw)))

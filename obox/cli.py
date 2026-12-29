@@ -84,14 +84,17 @@ def runserver(reload: bool = False, port: int = 8000, host: str = "127.0.0.1"):
 def routes(events: bool = False):
     reg = registry()
     for s in reg.routes.values():
-        hooks = [
-            fn.__name__
-            for stage in ("before_", "after_")
-            if (fn := getattr(s.view, stage + s.action, None))
-        ]
-        typer.echo(
-            f"{s.name} {','.join(s.methods)} {s.path} {s.perm} {s.view.__name__} {' '.join(hooks)}"
+        target = s.handler.__name__ if s.handler else s.view.__name__
+        hooks = (
+            []
+            if s.handler
+            else [
+                fn.__name__
+                for stage in ("before_", "after_")
+                if (fn := getattr(s.view, stage + s.action, None))
+            ]
         )
+        typer.echo(f"{s.name} {','.join(s.methods)} {s.path} {s.perm} {target} {' '.join(hooks)}")
     if events:
         typer.echo(reg.handlers)
 
@@ -102,6 +105,8 @@ def check(db: bool = False, graph: bool = False):
     for spec in reg.routes.values():
         if spec.perm is None:
             typer.echo("Public " + spec.path)
+        if not spec.csrf and any(m not in ("GET", "HEAD", "OPTIONS") for m in spec.methods):
+            typer.echo("CSRF disabled " + spec.path)
     for view, nodes in reg.nodes.items():
         for name, node in nodes.items():
             if hasattr(node, "perm") and node.perm is None:
