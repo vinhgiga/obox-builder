@@ -424,7 +424,11 @@ class Context:
         self.elevated = False
         self.params = request.query_params if request else QueryParams()
         self.hx = bool(request and request.headers.get("HX-Request"))
-        self.fragment = self.hx and not self.request.headers.get("HX-Boosted")
+        self.fragment = (
+            self.hx
+            and not self.request.headers.get("HX-Boosted")
+            and not self.request.headers.get("HX-History-Restore-Request")
+        )
         self.form = FormData()
 
     def text(self, name: str) -> str:

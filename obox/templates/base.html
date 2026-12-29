@@ -7,6 +7,7 @@
 {% if ctx.settings.FAVICON %}<link rel="icon" href="{{ static_url(ctx.settings.FAVICON) }}">{% endif %}
 {% for file in ['vendor/tabler.min.css','vendor/tabler-icons/tabler-icons.min.css','obox.css'] %}<link rel="stylesheet" href="{{ url_for('static',path=file) }}">{% endfor %}
 {% for file in ['vendor/htmx.min.js','vendor/vanilla-calendar-pro/index.js','vendor/tabler.min.js','obox-datepicker.js','selects.js','vendor/chart.umd.min.js','obox.js','attachments.js','grid.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
+<meta name="obox-head">
 {% block head %}{% endblock %}
 </head><body hx-headers:inherited='{{ {"X-CSRF-Token":csrf}|tojson }}'>
 <header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}" aria-label="{{ app_name }}">

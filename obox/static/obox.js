@@ -220,6 +220,19 @@ async function recordNavigation(modal) {
   }
   bindSteps(nav, neighbors, url => leave(() => htmx.ajax("GET", url, {target: modal, swap: "innerHTML"})))
 }
+document.addEventListener("htmx:before:swap", e => {
+  const { target, text } = e.detail.ctx
+  if (target !== document.body || !text) return
+  const marker = document.head.querySelector('meta[name="obox-head"]')
+  if (!marker) return
+  const incoming = new DOMParser()
+    .parseFromString(text, "text/html")
+    .head.querySelector('meta[name="obox-head"]')
+  if (!incoming) return
+  while (marker.nextSibling) marker.nextSibling.remove()
+  for (let node = incoming.nextSibling; node; node = node.nextSibling)
+    document.head.append(document.importNode(node, true))
+})
 document.addEventListener("htmx:after:swap", e => {
   const target = e.detail.ctx.target
   if (target?.id === "modal") {

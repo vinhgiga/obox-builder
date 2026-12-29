@@ -389,9 +389,23 @@ async def test_record_hidden_save_actions_and_base_blocks(monkeypatch, tmp_path)
         )
         page = await t.get("/dxblocks/page")
         assert page.status_code == 200
+        assert '<meta name="obox-head">' in page.text
+        assert page.text.index('<meta name="obox-head">') < page.text.index(
+            '<meta name="x-test" content="ok">'
+        )
         assert page.text.index('<meta name="x-test" content="ok">') < page.text.index("</head>")
         assert page.text.index("<p>Body</p>") < page.text.index('<script data-test="1"></script>')
         assert page.text.index('<script data-test="1"></script>') < page.text.index("</body>")
+
+        # Boosted and history-restore requests include full head block for obox.js head sync
+        for hdr in (
+            {"HX-Request": "true", "HX-Boosted": "true"},
+            {"HX-Request": "true", "HX-History-Restore-Request": "true"},
+        ):
+            boosted = await t.get("/dxblocks/page", headers=hdr)
+            assert boosted.status_code == 200
+            assert '<meta name="obox-head">' in boosted.text
+            assert '<meta name="x-test" content="ok">' in boosted.text
 
 
 def test_field_layout_validation_errors(monkeypatch):
