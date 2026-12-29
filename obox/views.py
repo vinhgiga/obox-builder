@@ -238,6 +238,7 @@ class RouteSpec:
     view: type[View] = View
     handler: Callable[..., Any] | None = None
     csrf: bool = True
+    api: bool = False
     label: str | None = None
 
     @property
@@ -270,7 +271,7 @@ def _normalize_methods(raw: Any, owner: str) -> tuple[str, ...]:
 
 
 def route(**opts: Any):
-    if opts.keys() - {"path", "perm", "name", "methods", "csrf", "label"}:
+    if opts.keys() - {"path", "perm", "name", "methods", "csrf", "api", "label"}:
         raise TypeError(opts)
 
     def register[T](target: T) -> T:
@@ -279,6 +280,8 @@ def route(**opts: Any):
                 _normalize_methods(opts["methods"], target.__name__)
             if "csrf" in opts and not isinstance(opts["csrf"], bool):
                 raise TypeError(f"{target.__name__}: csrf must be a bool")
+            if "api" in opts and not isinstance(opts["api"], bool):
+                raise TypeError(f"{target.__name__}: api must be a bool")
             if "label" in opts and opts["label"] is not None and not isinstance(opts["label"], str):
                 raise TypeError(f"{target.__name__}: label must be a string")
             vars(target)["route_options"] = opts
@@ -316,6 +319,7 @@ def resolve(target: type[View] | Callable[..., Any], app: str):
             action="custom",
             handler=target,
             csrf=opts.get("csrf", True),
+            api=opts.get("api", False),
             label=opts.get("label"),
         )
         return

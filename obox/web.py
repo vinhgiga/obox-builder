@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI, Request
-
-    from .core import Context, Registry, Settings
+    from .core import Settings
     from .views import RouteSpec
 import json
 import logging
@@ -14,13 +12,18 @@ import re
 import secrets
 import time
 from collections import defaultdict, deque
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter as FastAPIRouter
+from fastapi import Depends, FastAPI, Request
 from fastapi import HTTPException as APIException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.routing import APIRoute
 from sqlalchemy import Index, Table, UniqueConstraint, event, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -28,12 +31,13 @@ from starlette.responses import Response
 
 from .assets import Assets, mount_assets, route_url, static_url
 from .auth import LOGIN, AuthRoute, Permission, RolePermission, User, UserRole, login
-from .core import ConflictError, Context, Registry, ValidationError, call, current
+from .core import ConflictError, Context, Registry, ValidationError, call, codes, current
 from .files import Attachment
 from .i18n import gettext_noop
 from .views import SAFE_METHODS, record_field_names
 
 FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
+_UNSET: Any = object()
 
 
 def redirect(ctx: Context, url: str):
@@ -41,6 +45,8 @@ def redirect(ctx: Context, url: str):
 
 
 def _wants_json(request: Request) -> bool:
+    if getattr(request.state, "obox_api", False):
+        return True
     accept = request.headers.get("accept", "").lower()
     return "application/json" in accept and "text/html" not in accept
 
@@ -269,6 +275,181 @@ def navigation(ctx: Context):
             ctx.tabs[app] = tabs
 
 
+async def _verify_csrf(ctx: Context) -> None:
+    req = ctx.request
+    content_type = req.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    is_form = not content_type or content_type in FORM_TYPES
+    if is_form:
+        ctx.form = await req.form()
+    token: object = req.headers.get("X-CSRF-Token") or (ctx.form.get("csrf", "") if is_form else "")
+    if not isinstance(token, str) or not secrets.compare_digest(
+        token.encode(), req.session["csrf"].encode()
+    ):
+        raise HTTPException(403, gettext_noop("Invalid request token"))
+
+
+@asynccontextmanager
+async def _context_scope(request: Request) -> AsyncGenerator[Context, None]:
+    reg: Registry = request.app.state.registry
+    async with reg.database.session() as db:
+        ctx = Context(reg, db, request)
+        request.state.obox_ctx = ctx
+        event.listen(db.sync_session, "after_flush", ctx.collect)
+        token = current.set(ctx)
+        committed = False
+        try:
+            yield ctx
+            if not ctx.memo.get("_rollback"):
+                await db.commit()
+                committed = True
+        finally:
+            if not committed:
+                if ctx.memo.get("signed_in"):
+                    request.session.clear()
+                await db.rollback()
+                for f in ctx.created:
+                    f.unlink(missing_ok=True)
+            current.reset(token)
+            await request.close()
+        if committed:
+            for key in db.info.get("removed_files", []):
+                (ctx.settings.MEDIA_ROOT / key).unlink(missing_ok=True)
+            for f in ctx.removed:
+                f.unlink(missing_ok=True)
+
+
+async def _run_request(
+    request: Request,
+    action: Callable[[Context], Awaitable[Response]],
+    *,
+    name: str,
+    api: bool = False,
+) -> Response:
+    if api:
+        request.state.obox_api = True
+    try:
+        async with _context_scope(request) as ctx:
+            response = await action(ctx)
+            if response.status_code >= 400:
+                ctx.memo["_rollback"] = True
+                if api:
+                    response.headers.setdefault("Cache-Control", "no-store")
+                return response
+    except (
+        HTTPException,
+        RequestValidationError,
+        IntegrityError,
+        StaleDataError,
+        ValidationError,
+        ConflictError,
+    ):
+        raise
+    except Exception:
+        logging.getLogger(__name__).exception("Request failed for %s", name)
+        raise
+    if ctx.events:
+        topics = await ctx.notify()
+        response.headers["HX-Trigger"] = json.dumps(topics)
+    if ctx.settings.DEBUG:
+        response.headers["X-Obox-Queries"] = str(ctx.queries)
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
+async def get_context(request: Request) -> AsyncIterator[Context]:
+    existing = cast("Context | None", getattr(request.state, "obox_ctx", None))
+    if existing is not None:
+        yield existing
+        return
+    async with _context_scope(request) as ctx:
+        if request.method not in SAFE_METHODS:
+            ctx.db.info["written"] = True
+        await identify(ctx)
+        yield ctx
+    if ctx.events:
+        await ctx.notify()
+
+
+CurrentContext = Annotated[Context, Depends(get_context)]
+
+
+def require(perm: object = LOGIN) -> Callable[[CurrentContext], None]:
+    list(codes(perm))
+
+    def check(ctx: CurrentContext) -> None:
+        if not ctx.has_perm(perm):
+            if not ctx.user.id:
+                raise HTTPException(401, gettext_noop("Authentication required"))
+            raise HTTPException(403)
+
+    return check
+
+
+class OboxRoute(APIRoute):
+    """FastAPI APIRoute with Obox transactional Context, auth, CSRF, and JSON errors."""
+
+    perm: ClassVar[object] = LOGIN
+    csrf: ClassVar[bool] = True
+    api: ClassVar[bool] = True
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original = super().get_route_handler()
+        perm = self.perm
+        csrf = self.csrf
+        api = self.api
+        route_name = self.name
+
+        async def handler(request: Request) -> Response:
+            async def run(ctx: Context) -> Response:
+                unsafe = request.method not in SAFE_METHODS
+                if unsafe:
+                    ctx.db.info["written"] = True
+                await identify(ctx)
+                if not ctx.has_perm(perm):
+                    if not ctx.user.id:
+                        if _wants_json(request):
+                            raise HTTPException(401, gettext_noop("Authentication required"))
+                        return redirect(ctx, ctx.url("login", next=request.url.path))
+                    raise HTTPException(403)
+                if unsafe and csrf:
+                    await _verify_csrf(ctx)
+                return await original(request)
+
+            return await _run_request(request, run, name=route_name, api=api)
+
+        return handler
+
+
+class APIRouter(FastAPIRouter):
+    """FastAPI APIRouter with Obox transactional Context, RBAC, CSRF, and JSON errors."""
+
+    def __init__(
+        self,
+        *,
+        perm: object = _UNSET,
+        csrf: bool | None = None,
+        api: bool | None = None,
+        route_class: type[APIRoute] = OboxRoute,
+        **kwargs: Any,
+    ):
+        if not issubclass(route_class, OboxRoute):
+            raise TypeError("route_class must be an OboxRoute subclass")
+        attrs: dict[str, Any] = {}
+        if perm is not _UNSET:
+            list(codes(perm))
+            attrs["perm"] = perm
+        if csrf is not None:
+            if not isinstance(cast("object", csrf), bool):
+                raise TypeError("csrf must be a bool")
+            attrs["csrf"] = csrf
+        if api is not None:
+            if not isinstance(cast("object", api), bool):
+                raise TypeError("api must be a bool")
+            attrs["api"] = api
+        configured = type(route_class.__name__, (route_class,), attrs) if attrs else route_class
+        super().__init__(route_class=configured, **kwargs)
+
+
 async def dispatch(ctx: Context, name: str, spec: RouteSpec | None, route: AuthRoute | None = None):
     from .screens import screen
 
@@ -286,18 +467,12 @@ async def dispatch(ctx: Context, name: str, spec: RouteSpec | None, route: AuthR
         raise HTTPException(403)
     check_csrf = route.csrf if route else spec.csrf if spec else True
     if unsafe:
-        content_type = req.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        is_form = not content_type or content_type in FORM_TYPES
-        if is_form and (check_csrf or route):
-            ctx.form = await req.form()
         if check_csrf:
-            token: object = req.headers.get("X-CSRF-Token") or (
-                ctx.form.get("csrf", "") if is_form else ""
-            )
-            if not isinstance(token, str) or not secrets.compare_digest(
-                token.encode(), req.session["csrf"].encode()
-            ):
-                raise HTTPException(403, gettext_noop("Invalid request token"))
+            await _verify_csrf(ctx)
+        elif route:
+            content_type = req.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if not content_type or content_type in FORM_TYPES:
+                ctx.form = await req.form()
     if route:
         return await route.handler(ctx)
     navigation(ctx)
@@ -387,42 +562,12 @@ def create_app(settings: Settings | ModuleType):
         route: AuthRoute | None = None,
     ):
         async def endpoint(request: Request):
-            async with reg.database.session() as db:
-                ctx = Context(reg, db, request)
-                event.listen(db.sync_session, "after_flush", ctx.collect)
-                token = current.set(ctx)
-                committed = False
-                try:
-                    response = await dispatch(ctx, name, spec, route)
-                    if response.status_code >= 400:
-                        return response
-                    await db.commit()
-                    committed = True
-                except (HTTPException, IntegrityError, ValidationError, ConflictError):
-                    raise
-                except Exception:
-                    logging.getLogger(__name__).exception("Request failed for %s", name)
-                    raise
-                finally:
-                    if not committed:
-                        if ctx.memo.get("signed_in"):
-                            request.session.clear()
-                        await db.rollback()
-                        for f in ctx.created:
-                            f.unlink(missing_ok=True)
-                    current.reset(token)
-                    await request.close()
-                for key in db.info.get("removed_files", []):
-                    (ctx.settings.MEDIA_ROOT / key).unlink(missing_ok=True)
-                for f in ctx.removed:
-                    f.unlink(missing_ok=True)
-                if ctx.events:
-                    topics = await ctx.notify()
-                    response.headers["HX-Trigger"] = json.dumps(topics)
-                if reg.settings.DEBUG:
-                    response.headers["X-Obox-Queries"] = str(ctx.queries)
-                response.headers.setdefault("Cache-Control", "no-store")
-                return response
+            return await _run_request(
+                request,
+                lambda ctx: dispatch(ctx, name, spec, route),
+                name=name,
+                api=bool(spec and spec.api),
+            )
 
         app.add_api_route(
             path,
@@ -484,7 +629,9 @@ def create_app(settings: Settings | ModuleType):
                 payload["field"] = field
             if errors:
                 payload["errors"] = errors
-            return JSONResponse(payload, status_code, headers=headers)
+            response = JSONResponse(payload, status_code, headers=headers)
+            response.headers.setdefault("Cache-Control", "no-store")
+            return response
 
         def url_for(name: str, **kw: str):
             return route_url(request, name, str(app.url_path_for(name, **kw)))
@@ -538,6 +685,17 @@ def create_app(settings: Settings | ModuleType):
     @app.exception_handler(ConflictError)
     async def conflict_error(request: Request, exc: ConflictError):
         return _render_error(request, 409, exc.message)
+
+    @app.exception_handler(StaleDataError)
+    async def stale_error(request: Request, exc: StaleDataError):
+        locale = getattr(request.state, "obox_locale", reg.localization.default)
+        return _render_error(
+            request,
+            409,
+            locale.gettext(
+                gettext_noop("This record was modified elsewhere. Please reload and try again.")
+            ),
+        )
 
     @app.exception_handler(IntegrityError)
     async def conflict(request: Request, exc: IntegrityError):

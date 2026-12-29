@@ -1714,3 +1714,9 @@ msgstr "Nhập giá trị từ {limit} trở lên."
 
 msgid "Enter a value of at most {limit}."
 msgstr "Nhập giá trị tối đa là {limit}."
+
+msgid "Authentication required"
+msgstr "Vui lòng đăng nhập lại."
+
+msgid "This record was modified elsewhere. Please reload and try again."
+msgstr "Dữ liệu đã thay đổi ở nơi khác. Vui lòng tải lại và thử lại."

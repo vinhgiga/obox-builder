@@ -1,5 +1,3 @@
-from types import ModuleType
-
 from .auth import LOGIN, AllOf, AnyOf, AuthBackend, PasswordError, PasswordValidator, policy
 from .core import ConflictError, Context, Settings, ValidationError, on, url_for
 from .db import Choices
@@ -18,9 +16,11 @@ from .views import (
     ViewNode,
     route,
 )
+from .web import APIRouter, CurrentContext, OboxRoute, create_app, get_context, require
 
 __all__ = [
     "LOGIN",
+    "APIRouter",
     "AllOf",
     "AnyOf",
     "AppConfig",
@@ -32,9 +32,11 @@ __all__ = [
     "Context",
     "CreateView",
     "CrudView",
+    "CurrentContext",
     "DeleteView",
     "DetailView",
     "GridView",
+    "OboxRoute",
     "Page",
     "PasswordError",
     "PasswordValidator",
@@ -44,14 +46,10 @@ __all__ = [
     "ValidationError",
     "ViewNode",
     "create_app",
+    "get_context",
     "on",
     "policy",
+    "require",
     "route",
     "url_for",
 ]
-
-
-def create_app(settings: Settings | ModuleType):
-    from .web import create_app
-
-    return create_app(settings)
