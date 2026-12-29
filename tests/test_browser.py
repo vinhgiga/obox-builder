@@ -52,6 +52,14 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             url = f"http://{host}:{port}"
             await page.goto(url + "/checksheet/execution/calendar")
             await page.fill("[name=username]", "admin")
+            await page.fill("[name=password]", "wrong-password")
+            await page.click("button")
+            assert (
+                await page.locator("form.account-form [role=alert]").inner_text()
+                == "Tên người dùng hoặc mật khẩu không đúng"
+            )
+            assert await page.input_value("[name=username]") == "admin"
+            assert await page.input_value("[name=password]") == ""
             await page.fill("[name=password]", PASSWORD)
             await page.click("button")
             await page.wait_for_selector(".month")

@@ -117,6 +117,15 @@ async def identify(ctx: Context):
             )
 
 
+def _account_error(ctx: Context, name: str, message: str, **context: Any) -> Response:
+    if _wants_json(ctx.request) or ctx.hx:
+        raise HTTPException(422, message)
+    return HTMLResponse(
+        ctx.render(name + ".html", error=ctx.locale.gettext(message), **context),
+        422,
+    )
+
+
 async def account(ctx: Context, name: str):
     s = ctx.request.session
     if name == "login":
@@ -128,13 +137,19 @@ async def account(ctx: Context, name: str):
             throttle(ctx, ("login", username), 8)
             user = await ctx.reg.auth_backend.authenticate(ctx, username, ctx.text("password"))
             if not user or not user.is_active:
-                raise HTTPException(422, gettext_noop("Invalid username or password"))
+                return _account_error(
+                    ctx,
+                    name,
+                    gettext_noop("Invalid username or password"),
+                    username=username,
+                )
             return await login(ctx, user, ctx.params.get("next", ""))
-    elif name == "logout":
+        return HTMLResponse(ctx.render("login.html", error=None, username=""))
+    if name == "logout":
         ctx.user.session_version += 1
         s.clear()
         return redirect(ctx, ctx.url("login"))
-    elif name == "password":
+    if name == "password":
         backend = ctx.reg.auth_backend
         if not backend.can_change_password or not ctx.user.has_password:
             raise HTTPException(404)
@@ -144,17 +159,16 @@ async def account(ctx: Context, name: str):
                 raise HTTPException(404)
             user = ctx.user
             if not await backend.authenticate(ctx, user.username, ctx.text("old")):
-                raise HTTPException(422, gettext_noop("Current password is incorrect"))
+                return _account_error(ctx, name, gettext_noop("Current password is incorrect"))
             password = ctx.text("password")
             errors = await ctx.check_password(password, user)
             if errors:
-                raise HTTPException(422, " ".join(errors))
+                return _account_error(ctx, name, " ".join(errors))
             await backend.set_password(ctx, user, password)
             user.session_version += 1
             s.clear()
             return redirect(ctx, ctx.url("login"))
-    elif name == "profile":
-        return HTMLResponse(ctx.render("profile.html"))
+        return HTMLResponse(ctx.render("password.html", error=None))
     return HTMLResponse(ctx.render(name + ".html"))
 
 

@@ -142,8 +142,53 @@ async def test_incorrect_old_password_is_distinct(make_client):
             headers={"Accept-Language": "en"},
         )
         assert response.status_code == 422
+        assert 'name="old"' in response.text
+        assert 'role="alert"' in response.text
+        assert "error-page-icon" not in response.text
         assert "Current password is incorrect" in response.text
         assert "Password must be at least" not in response.text
+
+
+async def test_invalid_login_rerenders_form_with_error(make_client):
+    async with make_client() as c:
+        body = (await c.get("/auth/login?next=/auth/profile")).text
+        csrf = re.search('name="csrf" value="([^"]+)', body)[1]
+        response = await c.post(
+            "/auth/login?next=/auth/profile",
+            data={"csrf": csrf, "username": "admin", "password": "wrong-password"},
+            headers={"Accept-Language": "vi"},
+        )
+        assert response.status_code == 422
+        assert "error-page-icon" not in response.text
+        assert 'class="card card-body mx-auto account-form"' in response.text
+        assert 'role="alert"' in response.text
+        assert "Tên người dùng hoặc mật khẩu không đúng" in response.text
+        assert 'name="username" value="admin"' in response.text
+        assert "wrong-password" not in response.text
+
+        english = await c.post(
+            "/auth/login",
+            data={"csrf": csrf, "username": "admin", "password": "wrong-password"},
+            headers={"Accept-Language": "en"},
+        )
+        assert english.status_code == 422
+        assert "Invalid username or password" in english.text
+
+        json_response = await c.post(
+            "/auth/login",
+            data={"csrf": csrf, "username": "admin", "password": "wrong-password"},
+            headers={"Accept": "application/json", "Accept-Language": "en"},
+        )
+        assert json_response.status_code == 422
+        assert json_response.json() == {"detail": "Invalid username or password"}
+
+        next_csrf = re.search('name="csrf" value="([^"]+)', response.text)[1]
+        success = await c.post(
+            "/auth/login?next=/auth/profile",
+            data={"csrf": next_csrf, "username": "admin", "password": PASSWORD},
+        )
+        assert success.status_code == 303
+        assert success.headers["location"] == "/auth/profile"
 
 
 async def test_remote_backend_creates_unusable_user_and_authenticates(make_client):
