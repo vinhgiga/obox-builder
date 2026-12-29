@@ -75,22 +75,20 @@ async def test_page_layout_primitives_and_pull_on_render(client, monkeypatch, tm
 
     def custom_layout(self, ctx):
         v = self
-        return c.Stack(
+        return c.Stack(gap="lg")[
             c.Card(
-                c.Group(v.used_box, None, gap="sm", justify="between"),
                 title="Summary",
                 subtitle="Sub",
                 footer="Footer text",
                 size="sm",
-            ),
-            c.Tabs(
-                c.TabPanel("Overview", v.overdue, icon="home", value="overview"),
-                c.TabPanel("Charts", v.monthly, value="charts"),
-                default="charts",
-                variant="pills",
-            ),
-            gap="lg",
-        )
+            )[
+                c.Group(gap="sm", justify="between")[v.used_box, None, False],
+            ],
+            c.Tabs(default="charts", variant="pills")[
+                c.TabPanel("Overview", icon="home", value="overview")[v.overdue],
+                c.TabPanel("Charts", value="charts")[v.monthly],
+            ],
+        ]
 
     monkeypatch.setattr(Dashboard, "layout", custom_layout)
     html = (await client.get("/checksheet/dashboard")).text
@@ -110,7 +108,7 @@ async def test_page_layout_primitives_and_pull_on_render(client, monkeypatch, tm
 
     # Partial escape hatch inside layout()
     def with_partial(self, ctx):
-        return c.Stack(self.used_box, c.Partial("snippet.html", note="hello"))
+        return c.Stack[self.used_box, c.Partial("snippet.html", note="hello")]
 
     rendered.clear()
     monkeypatch.setattr(Dashboard, "layout", with_partial)
@@ -122,7 +120,7 @@ async def test_page_layout_primitives_and_pull_on_render(client, monkeypatch, tm
 
 async def test_inline_leaf_in_layout_rejected(client, monkeypatch):
     def bad_layout(self, ctx):
-        return c.Stack(c.Button("Inline"))
+        return c.Stack[c.Button("Inline")]
 
     monkeypatch.setattr(Dashboard, "layout", bad_layout)
     with pytest.raises(ValueError, match="declared as class attributes"):
@@ -138,7 +136,7 @@ async def test_toolbar_layout_and_debounce_and_toast(make_client, monkeypatch):
         go = c.Button("Notify", icon="bell", variant="subtle", onclick=notify_action)
 
         def layout(self, ctx):
-            return c.Group(self.q, self.go, gap="xs")
+            return c.Group(gap="xs")[self.q, self.go]
 
     monkeypatch.setattr(ExecutionGrid, "toolbar", Toolbar)
     async with make_client() as client:
@@ -181,13 +179,14 @@ async def test_bulk_modal_with_layout_and_validation(client, monkeypatch):
     from checksheet.views import ScheduleModal
 
     def modal_layout(self, ctx):
-        return c.Grid(self.template_id, self.interval_pattern, cols=2, gap="sm")
+        return c.Grid(cols=2, gap="sm")[self.template_id, self.interval_pattern]
 
     monkeypatch.setattr(ScheduleModal, "layout", modal_layout)
     url = "/checksheet/item/_c/add_schedules"
     preview = await client.post(url, data={"_ids": "[1]"})
     assert preview.status_code == 200
     assert "obox-grid" in preview.text
+    assert "row-cols-md-2" in preview.text
     assert 'name="template_id"' in preview.text
     assert "<textarea" in preview.text
     assert 'maxlength="512"' in preview.text
@@ -198,3 +197,52 @@ async def test_bulk_modal_with_layout_and_validation(client, monkeypatch):
         data={"_apply": "1", "items": [1], "template_id": 1, "interval_pattern": "x" * 600},
     )
     assert too_long.status_code == 422
+
+
+def test_layout_syntax_and_validation():
+    a = c.Component()
+    b = c.Component()
+
+    # Subscript syntax on instances and classes, flattening iterables and skipping None/False
+    row = c.Grid(gap="md")
+    first = row[a, [b, None, False]]
+    second = row[(x for x in (b,))]
+    assert first.children == (a, b)
+    assert second.children == (b,)
+    assert row.children == ()
+    assert c.Stack[a, b].children == (a, b)
+    assert c.Card[a].children == (a,)
+    assert c.Tabs[c.TabPanel("One")[a], None, False].panels[0].children == (a,)
+
+    # Old positional children API is removed
+    with pytest.raises(TypeError):
+        c.Stack(a)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        c.Group(a)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        c.Grid(a)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        c.Card(a)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        c.Tabs(c.TabPanel("One"))  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        c.TabPanel("One", a)  # type: ignore[misc]
+
+    # Validation errors
+    with pytest.raises(TypeError, match="already has children"):
+        _ = c.Stack[a][b]
+    with pytest.raises(TypeError, match="TabPanel"):
+        _ = c.Tabs[a]
+    with pytest.raises(TypeError, match="Partial"):
+        _ = c.Partial("snippet.html")[a]
+    with pytest.raises(TypeError, match="Invalid layout child"):
+        _ = c.Stack[123]  # type: ignore[index]
+    with pytest.raises(ValueError, match="at least 1"):
+        c.Grid(cols=0)
+
+
+async def test_grid_auto_columns(client):
+    html = (await client.get("/checksheet/dashboard")).text
+    assert "obox-grid" in html
+    assert "row-cols-md-" not in html
+    assert 'class="col-md"' in html

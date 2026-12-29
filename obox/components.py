@@ -469,16 +469,17 @@ def _render_node(
             "obox-layout",
             "obox-grid",
             "row",
-            "row-cols-1",
-            f"row-cols-md-{node.cols}",
+            "row-cols-1" if node.cols is not None else "",
+            f"row-cols-md-{node.cols}" if node.cols is not None else "",
             theme.grid_gap_class(node.gap),
             node.class_,
         )
+        col_cls = "col" if node.cols is not None else "col-md"
         cols: list[Markup] = []
         for ch in node.children:
             rendered = _render_node(ch, ctx, parts, extra, counter)
             if rendered:
-                cols.append(Markup('<div class="col">{}</div>').format(rendered))
+                cols.append(Markup('<div class="{}">{}</div>').format(col_cls, rendered))
         return Markup('<div class="{}">{}</div>').format(cls, Markup("").join(cols))
     if isinstance(node, ui.Card):
         cls = theme.join_classes(

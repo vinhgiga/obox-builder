@@ -250,12 +250,11 @@ class Dashboard(Page):
 
     def layout(self, ctx):
         v = self
-        return Stack(
-            Grid(v.overdue, v.due, v.pending, cols=3, gap="md"),
+        return Stack(gap="md")[
+            Grid(gap="md")[v.overdue, v.due, v.pending],
             v.monthly,
             v.categories,
-            gap="md",
-        )
+        ]
 
 
 def search(ctx, queryset):
@@ -296,11 +295,10 @@ class QueryPage(Page):
 
     def layout(self, ctx):
         v = self
-        return Stack(
-            Card(Group(v.period, v.category, v.devices, v.submit, gap="sm")),
+        return Stack(gap="md")[
+            Card[Group(gap="sm")[v.period, v.category, v.devices, v.submit]],
             v.results,
-            gap="md",
-        )
+        ]
 
 
 @route()

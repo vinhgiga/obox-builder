@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from markupsafe import Markup
 
@@ -389,15 +389,46 @@ class Textarea(TextInput):
     kind = "textarea"
 
 
-type LayoutChild = LayoutNode | Component | Markup | str | None
+type LayoutLeaf = LayoutNode | Component | Markup | str
+type LayoutChild = LayoutLeaf | Literal[False] | Iterable[LayoutChild] | None
 
 
-class LayoutNode:
-    def __init__(self, *children: LayoutChild, class_: str = ""):
-        self.children: tuple[LayoutNode | Component | Markup | str, ...] = tuple(
-            child for child in children if child is not None
-        )
+def _flatten_children(children: LayoutChild) -> tuple[LayoutLeaf, ...]:
+    out: list[LayoutLeaf] = []
+
+    def walk(item: object) -> None:
+        if item is None or item is False:
+            return
+        if isinstance(item, (LayoutNode, Component, str)):
+            out.append(item)
+            return
+        if isinstance(item, Iterable) and not isinstance(item, (bytes, bytearray)):
+            for child in cast("Iterable[object]", item):
+                walk(child)
+            return
+        raise TypeError(f"Invalid layout child: {type(item).__name__}")
+
+    walk(children)
+    return tuple(out)
+
+
+class _LayoutMeta(type):
+    def __getitem__(cls, children: LayoutChild) -> LayoutNode:
+        node: LayoutNode = cls()
+        return node[children]
+
+
+class LayoutNode(metaclass=_LayoutMeta):
+    def __init__(self, *, class_: str = ""):
+        self.children: tuple[LayoutLeaf, ...] = ()
         self.class_ = class_
+
+    def __getitem__(self, children: LayoutChild) -> Self:
+        if self.children:
+            raise TypeError(f"{type(self).__name__} already has children")
+        clone = copy(self)
+        clone.children = _flatten_children(children)
+        return clone
 
     def iter_components(self) -> Iterator[Component]:
         for child in self.children:
@@ -413,13 +444,13 @@ class LayoutNode:
 class Stack(LayoutNode):
     def __init__(
         self,
-        *children: LayoutChild,
+        *,
         gap: Gap = "md",
         align: Align | None = None,
         justify: Justify | None = None,
         class_: str = "",
     ):
-        super().__init__(*children, class_=class_)
+        super().__init__(class_=class_)
         self.gap: Gap = gap
         self.align: Align | None = align
         self.justify: Justify | None = justify
@@ -428,14 +459,14 @@ class Stack(LayoutNode):
 class Group(LayoutNode):
     def __init__(
         self,
-        *children: LayoutChild,
+        *,
         gap: Gap = "sm",
         align: Align | None = "center",
         justify: Justify | None = None,
         wrap: bool = True,
         class_: str = "",
     ):
-        super().__init__(*children, class_=class_)
+        super().__init__(class_=class_)
         self.gap: Gap = gap
         self.align: Align | None = align
         self.justify: Justify | None = justify
@@ -445,13 +476,13 @@ class Group(LayoutNode):
 class Grid(LayoutNode):
     def __init__(
         self,
-        *children: LayoutChild,
-        cols: int = 2,
+        *,
+        cols: int | None = None,
         gap: Gap = "md",
         class_: str = "",
     ):
-        super().__init__(*children, class_=class_)
-        if cols < 1:
+        super().__init__(class_=class_)
+        if cols is not None and cols < 1:
             raise ValueError("Grid cols must be at least 1")
         self.cols = cols
         self.gap: Gap = gap
@@ -460,14 +491,14 @@ class Grid(LayoutNode):
 class Card(LayoutNode):
     def __init__(
         self,
-        *children: LayoutChild,
+        *,
         title: str = "",
         subtitle: str = "",
-        footer: LayoutChild = None,
+        footer: LayoutLeaf | None = None,
         size: Literal["sm", "md", "lg"] | None = None,
         class_: str = "",
     ):
-        super().__init__(*children, class_=class_)
+        super().__init__(class_=class_)
         self.title = title
         self.subtitle = subtitle
         self.footer = footer
@@ -490,12 +521,12 @@ class TabPanel(LayoutNode):
     def __init__(
         self,
         title: str,
-        *children: LayoutChild,
+        *,
         value: str = "",
         icon: str = "",
         class_: str = "",
     ):
-        super().__init__(*children, class_=class_)
+        super().__init__(class_=class_)
         self.title = title
         self.value = value or title.lower().replace(" ", "-")
         self.icon = icon
@@ -504,16 +535,25 @@ class TabPanel(LayoutNode):
 class Tabs(LayoutNode):
     def __init__(
         self,
-        *panels: TabPanel | None,
+        *,
         default: str = "",
         variant: Literal["tabs", "pills"] = "tabs",
         class_: str = "",
     ):
-        valid = [panel for panel in panels if panel is not None]
-        super().__init__(*valid, class_=class_)
-        self.panels: tuple[TabPanel, ...] = tuple(valid)
+        super().__init__(class_=class_)
+        self.panels: tuple[TabPanel, ...] = ()
         self.default = default
         self.variant = variant
+
+    def __getitem__(self, children: LayoutChild) -> Self:
+        clone = super().__getitem__(children)
+        panels: list[TabPanel] = []
+        for child in clone.children:
+            if not isinstance(child, TabPanel):
+                raise TypeError("Tabs children must be TabPanel instances")
+            panels.append(child)
+        clone.panels = tuple(panels)
+        return clone
 
 
 class Partial(LayoutNode):
@@ -521,6 +561,9 @@ class Partial(LayoutNode):
         super().__init__()
         self.template_name = template_name
         self.context = context
+
+    def __getitem__(self, children: LayoutChild) -> Self:
+        raise TypeError("Partial does not accept children")
 
     def has_partial(self) -> bool:
         return True
