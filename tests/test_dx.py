@@ -1,4 +1,4 @@
-"""Tests for Phase 1 DX features: Choices, errors, CrudView layout, templates, TestApp."""
+"""Tests for Phase 1 DX features: Choices, errors, view layout, templates, TestApp."""
 
 from __future__ import annotations
 
@@ -14,17 +14,21 @@ from obox import (
     Choices,
     ConflictError,
     Context,
-    CrudView,
+    CreateView,
+    DeleteView,
+    DetailView,
+    GridView,
     Page,
     Settings,
     UpdateView,
     ValidationError,
+    ViewNode,
     route,
 )
 from obox.db import Mapped, Model, col, fk, ref
 from obox.query import Predicate
 from obox.testing import TestApp
-from obox.ui import Button, Save, SegmentedControl, Select
+from obox.ui import Button, Group, Link, Save, SegmentedControl, Select
 from obox.uploads import attachments
 from sqlalchemy import select
 
@@ -102,15 +106,31 @@ def test_choices_model_mapping_and_helpers():
     assert prio_col.type.enums == ["low", "high"]
 
 
-async def test_choices_and_crud_fields_split_and_layout(monkeypatch, tmp_path):
+async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
     @route()
-    class TicketCrud(CrudView):
+    class TicketGrid(GridView):
         label = "Tickets"
         model = DxTicket
-        list_fields = ["code", "team.name", "status", "priority"]
-        form_fields = [("code", "title"), ("team_id", "status"), "priority", "files"]
+        fields = ["code", "team.name", "status", "priority"]
         filters = ["status", "priority"]
+
+    class TicketFormBase:
+        label = "Tickets"
+        model = DxTicket
+        fields = [("code", "title"), ("team_id", "status"), "priority", "files"]
         form_overrides = {"status": SegmentedControl()}
+
+    @route()
+    class TicketDetail(TicketFormBase, DetailView):
+        pass
+
+    @route()
+    class TicketCreate(TicketFormBase, CreateView):
+        pass
+
+    @route()
+    class TicketUpdate(TicketFormBase, UpdateView):
+        pass
 
     @route(path="/dxapp/dx_ticket/{id}/fieldsets", name="dxapp.dx_ticket.fieldsets")
     class TicketFieldsets(UpdateView):
@@ -131,7 +151,10 @@ async def test_choices_and_crud_fields_split_and_layout(monkeypatch, tmp_path):
         monkeypatch,
         "dxapp",
         {
-            "TicketCrud": TicketCrud,
+            "TicketGrid": TicketGrid,
+            "TicketDetail": TicketDetail,
+            "TicketCreate": TicketCreate,
+            "TicketUpdate": TicketUpdate,
             "TicketFieldsets": TicketFieldsets,
             "StatusPicker": StatusPicker,
         },
@@ -158,7 +181,7 @@ async def test_choices_and_crud_fields_split_and_layout(monkeypatch, tmp_path):
             await db.commit()
             team_id, ticket_id = team.id, ticket.id
 
-        # CrudView list uses list_fields and renders Choices labels, badges, and filter choices
+        # GridView renders Choices labels, badges, and filter choices
         grid_res = await t.get("/dxapp/dx_ticket")
         assert grid_res.status_code == 200
         assert "Platform" in grid_res.text
@@ -178,7 +201,7 @@ async def test_choices_and_crud_fields_split_and_layout(monkeypatch, tmp_path):
         assert grouped.status_code == 200
         assert "In Progress (1)" in grouped.text
 
-        # CrudView form uses form_fields with row tuples and SegmentedControl auto-colors
+        # CreateView renders row tuples and SegmentedControl auto-colors
         new_res = await t.get("/dxapp/dx_ticket/new")
         assert new_res.status_code == 200
         assert '<div class="row g-3">' in new_res.text
@@ -187,7 +210,7 @@ async def test_choices_and_crud_fields_split_and_layout(monkeypatch, tmp_path):
         assert "btn-outline-green" in new_res.text
         assert ">In Progress<" in new_res.text
 
-        # Create via form with attachment works and attachment download honors form_fields
+        # Create via form with attachment works and attachment download honors view fields
         created = await t.post(
             "/dxapp/dx_ticket/new",
             data={
@@ -258,7 +281,7 @@ async def test_validation_error_conflict_error_and_require_user(monkeypatch, tmp
         raise ValidationError("Cannot process item", field="template_id")
 
     @route()
-    class DxBulkItems(CrudView):
+    class DxBulkItems(GridView):
         model = Item
         fields = ["code", "name"]
         fail_bulk = Button("Fail bulk", selection=True, onclick=failing_bulk)
@@ -333,12 +356,15 @@ async def test_validation_error_conflict_error_and_require_user(monkeypatch, tmp
 
 
 async def test_record_hidden_save_actions_and_base_blocks(monkeypatch, tmp_path):
+    class ConditionalBottom(ViewNode):
+        approve = Save("Approve", when=Predicate({"code": "APPROVABLE"}))
+
     @route(path="/dxblocks/item/{id}/edit", name="dxblocks.item.update")
     class ConditionalItemUpdate(UpdateView):
         label = "Conditional Item"
         model = Item
         fields = ["code", "name"]
-        approve = Save("Approve", when=Predicate({"code": "APPROVABLE"}))
+        bottom_toolbar = ConditionalBottom
 
     @route(path="/dxblocks/page", name="dxblocks.page")
     async def custom_blocks_page(ctx: Context):
@@ -414,16 +440,16 @@ def test_field_layout_validation_errors(monkeypatch):
         obox.create_app(Settings(SECRET_KEY="test", INSTALLED_APPS=["dxbad"]))
 
     @route()
-    class BothFieldsAndFieldsets(CrudView):
+    class BothFieldsAndFieldsets(UpdateView):
         model = Item
-        form_fields = ["code"]
+        fields = ["code"]
         fieldsets = [("G", {"fields": ["code"]})]
 
-    with pytest.raises(ValueError, match="either fieldsets or form_fields"):
+    with pytest.raises(ValueError, match="either fieldsets or fields"):
         check_invalid(BothFieldsAndFieldsets)
 
     @route()
-    class DuplicateFields(CrudView):
+    class DuplicateFields(UpdateView):
         model = Item
         fields = [("code", "name"), "code"]
 
@@ -431,20 +457,218 @@ def test_field_layout_validation_errors(monkeypatch):
         check_invalid(DuplicateFields)
 
     @route()
-    class EmptyRow(CrudView):
+    class EmptyRow(UpdateView):
         model = Item
         fields = [()]
 
     with pytest.raises(ValueError, match="invalid field row"):
         check_invalid(EmptyRow)
 
-    @route(perm={"list": None})
-    class PublicMissingListFields(CrudView):
+    @route(perm=None)
+    class PublicMissingFields(GridView):
         model = Item
-        form_fields = ["code"]
 
     with pytest.raises(ValueError, match="public views require explicit fields"):
-        check_invalid(PublicMissingListFields)
+        check_invalid(PublicMissingFields)
+
+
+async def test_bottom_toolbar_and_default_save_options(monkeypatch, tmp_path):
+    saved_intents: list[str] = []
+
+    async def on_publish(ctx: Context, queryset):
+        saved_intents.append(ctx.obj.code)
+
+    @route(path="/dxbt/item/{id:int}/approve", name="dxbt.item.approve")
+    async def approve_item(ctx: Context):
+        return {"approved": True}
+
+    class OrderedBottomToolbar(ViewNode):
+        approve = Link("dxbt.item.approve", label="Approve Link")
+        save = Save()
+        save_add = Save("Save and add another", destination="create", variant="default", icon=None)
+        save_edit = Save(
+            "Save and continue editing", destination="update", variant="default", icon=None
+        )
+        delete = Link(
+            action="delete", label="Delete", icon="ti-trash", color="danger", variant="outline"
+        )
+
+        def layout(self, ctx: Context):
+            return Group(justify="between")[
+                Group(gap="sm")[self.approve, self.save, self.save_add, self.save_edit],
+                self.delete,
+            ]
+
+    class CustomBottomToolbar(ViewNode):
+        save = Save("Only Save")
+        publish = Save("Publish", destination="update", onclick=on_publish)
+
+        def layout(self, ctx: Context):
+            return Group(gap="sm")[self.save, self.publish]
+
+    class EmptyBottomToolbar(ViewNode):
+        pass
+
+    class TemplateBottomToolbar(ViewNode):
+        template_name = "custom_bottom.html"
+        save = Save("From Template")
+
+        @staticmethod
+        def context(ctx: Context, queryset):
+            return {"bottom_note": "Custom Footer"}
+
+    @route(path="/dxbt/item/new", name="dxbt.item.create")
+    class DefaultCreate(CreateView):
+        label = "Default Create"
+        model = Item
+        fields = ["code", "category", "name"]
+
+    @route(path="/dxbt/item/{id}/edit", name="dxbt.item.update")
+    class DefaultUpdate(UpdateView):
+        label = "Default Update"
+        model = Item
+        fields = ["code", "category", "name"]
+
+    @route(path="/dxbt/item/{id}/delete", name="dxbt.item.delete")
+    class DefaultDelete(DeleteView):
+        label = "Default Delete"
+        model = Item
+        fields = ["code"]
+
+    @route(path="/dxbt/ordered/{id}/edit", name="dxbt.ordered.update")
+    class OrderedUpdate(UpdateView):
+        label = "Ordered Update"
+        model = Item
+        fields = ["code", "category", "name"]
+        bottom_toolbar = OrderedBottomToolbar
+
+    @route(path="/dxbt/only/new", name="dxbt.only.create")
+    class CreateOnly(CreateView):
+        label = "Create Only"
+        model = Item
+        fields = ["code", "category", "name"]
+
+    @route(path="/dxbt/custom/{id}/edit", name="dxbt.custom.update")
+    class CustomUpdate(UpdateView):
+        label = "Custom Update"
+        model = Item
+        fields = ["code", "category", "name"]
+        bottom_toolbar = CustomBottomToolbar
+
+    @route(path="/dxbt/empty/{id}/edit", name="dxbt.empty.update")
+    class EmptyUpdate(UpdateView):
+        label = "Empty Update"
+        model = Item
+        fields = ["code", "category", "name"]
+        bottom_toolbar = EmptyBottomToolbar
+
+    @route(path="/dxbt/none/{id}/edit", name="dxbt.none.update")
+    class NoneUpdate(UpdateView):
+        label = "None Update"
+        model = Item
+        fields = ["code", "category", "name"]
+        bottom_toolbar = None
+
+    @route(path="/dxbt/tpl/{id}/edit", name="dxbt.tpl.update")
+    class TemplateUpdate(UpdateView):
+        label = "Template Update"
+        model = Item
+        fields = ["code", "category", "name"]
+        bottom_toolbar = TemplateBottomToolbar
+
+    _register_temp_app(
+        monkeypatch,
+        "dxbt",
+        {
+            "approve_item": approve_item,
+            "DefaultCreate": DefaultCreate,
+            "DefaultUpdate": DefaultUpdate,
+            "DefaultDelete": DefaultDelete,
+            "OrderedUpdate": OrderedUpdate,
+            "CreateOnly": CreateOnly,
+            "CustomUpdate": CustomUpdate,
+            "EmptyUpdate": EmptyUpdate,
+            "NoneUpdate": NoneUpdate,
+            "TemplateUpdate": TemplateUpdate,
+        },
+    )
+
+    (tmp_path / "templates").mkdir(exist_ok=True)
+    (tmp_path / "templates" / "custom_bottom.html").write_text(
+        "{{ c.save }}<span>{{ bottom_note }}</span>"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    cfg = Settings(SECRET_KEY="test", INSTALLED_APPS=["checksheet", "dxbt"])
+    async with TestApp(cfg, tmp_path=tmp_path) as t:
+        admin = await t.create_user("admin", superuser=True)
+        await t.force_login(admin)
+
+        async with t.session() as db:
+            item = Item(code="BT-1", category="A", name="Sensor")
+            db.add(item)
+            await db.commit()
+            item_id = item.id
+
+        # Create/Update use RecordBottomToolbar inside workspace .view-main > .view-bottom
+        create_res = await t.get("/dxbt/item/new")
+        assert create_res.status_code == 200
+        assert '<div class="view-main">' in create_res.text
+        assert '<div class="view-bottom">' in create_res.text
+        assert 'id="record-form"' in create_res.text
+        assert 'name="intent" value="save" form="record-form"' in create_res.text
+        assert 'name="intent" value="save_add" form="record-form"' in create_res.text
+        assert 'name="intent" value="save_edit" form="record-form"' in create_res.text
+        assert f"/dxbt/item/{item_id}/delete" not in create_res.text
+
+        update_res = await t.get(f"/dxbt/item/{item_id}/edit")
+        assert update_res.status_code == 200
+        assert 'name="intent" value="save" form="record-form"' in update_res.text
+        assert 'name="intent" value="save_add" form="record-form"' in update_res.text
+        assert 'name="intent" value="save_edit" form="record-form"' in update_res.text
+        assert f'href="/dxbt/item/{item_id}/delete"' in update_res.text
+
+        # Subclassing RecordBottomToolbar allows inserting Link in custom button order
+        ordered_res = await t.get(f"/dxbt/ordered/{item_id}/edit")
+        assert ordered_res.status_code == 200
+        assert f'href="/dxbt/item/{item_id}/approve"' in ordered_res.text
+        assert ordered_res.text.index("Approve Link") < ordered_res.text.index('value="save"')
+
+        # CreateOnly has dxbt.only.create but no dxbt.only.update -> only Save and add another
+        only_res = await t.get("/dxbt/only/new")
+        assert only_res.status_code == 200
+        assert 'name="intent" value="save_add"' in only_res.text
+        assert 'name="intent" value="save_edit"' not in only_res.text
+
+        # bottom_toolbar with layout() replaces default save buttons and handles Save intent
+        custom_res = await t.get(f"/dxbt/custom/{item_id}/edit")
+        assert custom_res.status_code == 200
+        assert "Only Save" in custom_res.text
+        assert "Publish" in custom_res.text
+        assert 'value="save_add"' not in custom_res.text
+
+        post_res = await t.post(
+            f"/dxbt/custom/{item_id}/edit",
+            data={"code": "BT-1", "category": "A", "name": "Sensor Updated", "intent": "publish"},
+        )
+        assert post_res.status_code == 303
+        assert post_res.headers["location"] == f"/dxbt/custom/{item_id}/edit"
+        assert saved_intents == ["BT-1"]
+
+        # Empty or None bottom_toolbar suppresses .view-bottom and submit buttons completely
+        for path in (f"/dxbt/empty/{item_id}/edit", f"/dxbt/none/{item_id}/edit"):
+            empty_res = await t.get(path)
+            assert empty_res.status_code == 200
+            main_html = empty_res.text.split('<main id="main">', 1)[1].split("</main>", 1)[0]
+            assert 'class="view-bottom"' not in main_html
+            assert 'type="submit"' not in main_html
+
+        # Template-based bottom_toolbar with context hook
+        tpl_res = await t.get(f"/dxbt/tpl/{item_id}/edit")
+        assert tpl_res.status_code == 200
+        assert "From Template" in tpl_res.text
+        assert "<span>Custom Footer</span>" in tpl_res.text
+        assert 'value="save_add"' not in tpl_res.text
 
 
 async def test_testing_harness_helpers(tmp_path):

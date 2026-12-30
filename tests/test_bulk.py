@@ -1,6 +1,6 @@
 from checksheet.models import Execution, ExecutionItem, Item, Schedule
 from checksheet.services import ScheduleService
-from checksheet.views import ItemCrud
+from checksheet.views import ItemGrid
 from fastapi import HTTPException
 from obox import ViewNode
 from obox.ui import Button
@@ -20,7 +20,7 @@ async def test_bulk_schedule(client, monkeypatch):
             ]
         )
         await db.commit()
-    monkeypatch.setattr(ItemCrud, "page_size", 1, raising=False)
+    monkeypatch.setattr(ItemGrid, "page_size", 1, raising=False)
     url = BULK + "?f.category=A"
     preview = await client.post(url, data={"_ids": "[]", "_all": "1"})
     assert preview.status_code == 200
@@ -49,7 +49,7 @@ async def test_bulk_schedule(client, monkeypatch):
         assert (await client.post(BULK, data={**data, "items": invalid})).status_code == 422
 
     with monkeypatch.context() as patch:
-        patch.setattr(ItemCrud, "where", {"category": "A"})
+        patch.setattr(ItemGrid, "where", {"category": "A"})
         assert (await client.post(BULK, data=data)).status_code == 422
         preview = await client.post(BULK, data={"_ids": "[1]"})
         assert "Mixer" not in preview.text
@@ -89,7 +89,7 @@ async def test_custom_bulk_action(client, monkeypatch):
     action = Button(
         "Rename", name="rename", perm="checksheet.item.update", selection=True, onclick=rename
     )
-    monkeypatch.setitem(client.reg.nodes[ItemCrud], "rename", action)
+    monkeypatch.setitem(client.reg.nodes[ItemGrid], "rename", action)
     url = GRID + "/_c/rename"
     assert (await client.post(url, data={"_ids": "[1]"})).status_code == 204
     assert "Renamed" in (await client.get(GRID)).text

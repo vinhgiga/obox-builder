@@ -323,15 +323,38 @@ class Button(Component):
 
 class Save(Button):
     type: Literal["button", "submit", "reset"] = "submit"
+    icon: str | Component | None = "ti-device-floppy"
     destination: str = ""
+
+    def __init__(self, label: str = "", *, destination: str = _UNSET, **options: Any):
+        if destination is not _UNSET:
+            options["destination"] = destination
+        super().__init__(label, **options)
 
 
 class Link(Button):
+    variant: Variant = "default"
+    target: str = ""
+    action: str = ""
     initial: dict[str, str] = {}
 
-    def __init__(self, target: str, **kw: Any):
+    def __init__(
+        self,
+        target: str = "",
+        *,
+        action: str = "",
+        initial: dict[str, str] | None = None,
+        **kw: Any,
+    ):
+        if not target and not action:
+            raise ValueError("Link requires target or action")
+        if target and action:
+            raise ValueError("Link accepts either target or action, not both")
         super().__init__(**kw)
         self.target = target
+        self.action = action
+        if initial is not None:
+            self.initial = initial
 
 
 class Table(Component):

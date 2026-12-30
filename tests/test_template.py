@@ -1,6 +1,7 @@
 import json
 
-from obox.ui import Save
+from obox import ViewNode
+from obox.ui import Save, graph
 from test_app import EDIT as EXECUTION_EDIT
 from test_app import create, form
 
@@ -20,12 +21,14 @@ async def test_record_neighbors(client):
 
 async def test_named_saves(client, monkeypatch):
     await create(client)
+
+    class NamedSaves(ViewNode):
+        save = Save("Stay", destination="update")
+        save_and_next = Save("Next", destination="next")
+
     view = client.reg.routes["checksheet.execution.update"].view
-    nodes = client.reg.nodes[view]
-    monkeypatch.setitem(nodes, "save", Save("Stay", name="save", destination="update"))
-    monkeypatch.setitem(
-        nodes, "save_and_next", Save("Next", name="save_and_next", destination="next")
-    )
+    monkeypatch.setattr(view, "bottom_toolbar", NamedSaves)
+    monkeypatch.setitem(client.reg.nodes, view, graph(view, NamedSaves))
     page = (await client.get(EXECUTION_EDIT)).text
     assert 'value="save_and_next"' in page
     assert "Stay" in page
@@ -50,7 +53,7 @@ async def test_create_and_continue(client):
             "items-new-1-id": "",
             "items-new-1-name": "Battery",
             "items-new-1-order": 1,
-            "_save": "update",
+            "intent": "save_edit",
         },
     )
     assert response.status_code == 204
@@ -88,7 +91,7 @@ async def test_edit_reorder_and_replace(client):
             "items-new-0-id": "",
             "items-new-0-name": "Battery",
             "items-new-0-order": 1,
-            "_save": "create",
+            "intent": "save_add",
         },
     )
     assert response.headers["location"] == BASE + "/new"

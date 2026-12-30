@@ -6,7 +6,7 @@ from obox.core import Context
 from obox.files import Attachment
 from obox.query import Count, Day, Query
 from sample.models import Category, Entry
-from sample.views import Entries
+from sample.views import EntryCreate, EntryUpdate
 from sqlalchemy import insert, select
 from test_app import login
 
@@ -38,15 +38,15 @@ async def test_files(shop, monkeypatch):
     c.reg.routes.pop("sample.entry.read")
     for url in urls.values():
         assert (await c.get(url)).status_code == 200
-    monkeypatch.setattr(Entries, "where", {"id": 99})
+    monkeypatch.setattr(EntryUpdate, "where", {"id": 99})
     for url in urls.values():
         assert (await c.get(url)).status_code == 404
-    monkeypatch.setattr(Entries, "where", None)
+    monkeypatch.setattr(EntryUpdate, "where", None)
     monkeypatch.setattr(
-        Entries, "get_queryset", lambda ctx, q: q.where(Entry.id == 2), raising=False
+        EntryUpdate, "get_queryset", lambda ctx, q: q.where(Entry.id == 2), raising=False
     )
     assert (await c.get(urls["line.txt"])).status_code == 404
-    monkeypatch.delattr(Entries, "get_queryset")
+    monkeypatch.delattr(EntryUpdate, "get_queryset")
     response = await c.post(
         BASE + "/1/edit", data={**DATA, "lines-0-id": 1, "lines-0-delete": "on"}
     )
@@ -88,7 +88,7 @@ async def test_scoped_write_and_hook_error(shop, monkeypatch):
     def broken(ctx, obj):
         raise ValueError("broken hook")
 
-    monkeypatch.setattr(Entries, "clean", broken, raising=False)
+    monkeypatch.setattr(EntryCreate, "clean", broken, raising=False)
     with pytest.raises(ValueError, match="broken hook"):
         await shop.post(BASE + "/new", data=DATA)
 

@@ -1,7 +1,6 @@
 from obox import (
     CalendarView,
     CreateView,
-    CrudView,
     DeleteView,
     DetailView,
     GridView,
@@ -53,10 +52,14 @@ class ScheduleModal(ViewNode):
     )
 
 
-@route()
-class ItemCrud(CrudView):
+class ItemBase:
     label = "Thiết bị"
     model = Item
+
+
+@route()
+class ItemGrid(ItemBase, GridView):
+    modal = True
     filters = ["category"]
     add_schedules = Button(
         "Thêm lịch",
@@ -69,27 +72,112 @@ class ItemCrud(CrudView):
 
 
 @route()
-class TemplateCrud(CrudView):
+class ItemDetail(ItemBase, DetailView):
+    pass
+
+
+@route()
+class ItemCreate(ItemBase, CreateView):
+    pass
+
+
+@route()
+class ItemUpdate(ItemBase, UpdateView):
+    pass
+
+
+@route()
+class ItemDelete(ItemBase, DeleteView):
+    pass
+
+
+class TemplateBase:
     label = "Biểu mẫu"
     model = Template
-    save_options = True
+
+
+class TemplateForm(TemplateBase):
     inlines = [Inline("items", title="Hạng mục", fields=["order", "name"], dynamic=True)]
+
+
+@route()
+class TemplateGrid(TemplateBase, GridView):
+    modal = True
+
+
+@route()
+class TemplateDetail(TemplateForm, DetailView):
+    pass
+
+
+@route()
+class TemplateCreate(TemplateForm, CreateView):
+    pass
+
+
+@route()
+class TemplateUpdate(TemplateForm, UpdateView):
     before_update = TemplateService.prepare_orders
 
 
 @route()
-class TemplateItemCrud(CrudView):
+class TemplateDelete(TemplateBase, DeleteView):
+    pass
+
+
+class TemplateItemBase:
     label = "Hạng mục"
     model = TemplateItem
 
 
 @route()
-class ScheduleCrud(CrudView):
+class TemplateItemGrid(TemplateItemBase, GridView):
+    modal = True
+
+
+@route()
+class TemplateItemDetail(TemplateItemBase, DetailView):
+    pass
+
+
+@route()
+class TemplateItemCreate(TemplateItemBase, CreateView):
+    pass
+
+
+@route()
+class TemplateItemUpdate(TemplateItemBase, UpdateView):
+    pass
+
+
+@route()
+class TemplateItemDelete(TemplateItemBase, DeleteView):
+    pass
+
+
+class ScheduleBase:
     label = "Lịch định kỳ"
     model = Schedule
-    actions = ("list", "create", "read", "delete")
+
+
+@route()
+class ScheduleGrid(ScheduleBase, GridView):
+    modal = True
+
+
+@route()
+class ScheduleDetail(ScheduleBase, DetailView):
+    pass
+
+
+@route()
+class ScheduleCreate(ScheduleBase, CreateView):
     form_overrides = {"interval_pattern": Textarea()}
     after_create = ScheduleService.generate
+
+
+@route()
+class ScheduleDelete(ScheduleBase, DeleteView):
     before_delete = ScheduleService.purge_future
 
 
@@ -127,8 +215,7 @@ class ExecutionRead(Sheet, DetailView):
     pass
 
 
-@route()
-class ExecutionUpdate(Sheet, UpdateView):
+class ExecutionBottomToolbar(ViewNode):
     all_ok = Button("Tất cả OK", fill=("[name$=-status]", "OK"))
     smart_fill = Button("Điền gợi ý", onclick=ExecutionService.smart_fill, variant="outline")
     save = Save()
@@ -139,6 +226,20 @@ class ExecutionUpdate(Sheet, UpdateView):
         onclick=ExecutionService.approve,
         message="Cần ngày kiểm tra và trạng thái cho mọi hạng mục",
     )
+    delete = Link(
+        action="delete", label="Delete", icon="ti-trash", color="danger", variant="outline"
+    )
+
+    def layout(self, ctx):
+        return Group(justify="between")[
+            Group(gap="sm")[self.all_ok, self.smart_fill, self.save, self.approve],
+            self.delete,
+        ]
+
+
+@route()
+class ExecutionUpdate(Sheet, UpdateView):
+    bottom_toolbar = ExecutionBottomToolbar
 
 
 class ExecutionToolbar(ViewNode):
@@ -307,7 +408,13 @@ class LookupPage(Page):
     device = Autocomplete(data=Item, value="code", label="name")
 
 
-@route(perm={"create": None})
-class SurveyCrud(CrudView):
+@route()
+class SurveyGrid(GridView):
+    fields = ["feedback"]
+    model = Survey
+
+
+@route(perm=None)
+class SurveyCreate(CreateView):
     fields = ["feedback"]
     model = Survey

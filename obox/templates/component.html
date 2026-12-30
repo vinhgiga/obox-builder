@@ -9,6 +9,7 @@
   {{- slots.left_section|default('') -}}
 {%- endmacro %}
 {% macro caption() %}{{ leading() }}{{ _(c.label) }}{{ slots.right_section|default('') }}{% endmacro %}
+{% set record_form = not ctx.fragment and ctx.obj is not none and ctx.spec.action in ('create', 'update', 'delete') %}
 {% if options_only %}{{ choices() }}{% else %}
 {% set url_c=ctx.component_url(c.name) if not c.onclick|default(false) and (c.keys or c.lazy or c.refresh_every or c.refresh_on or kind=="Table") else none %}
 {% set wrapper = 'span' if nested else 'div' %}
@@ -23,7 +24,7 @@
 <span class="{{ badge_classes(c.color, c.variant, c.size, c.radius) }}">{{ leading() }}{% if number is defined %}{{ localize(number) }} {% endif %}{{ _(c.label) }}{{ slots.right_section|default('') }}</span>
 {% elif kind=='Number' %}<a class="display-5 fw-bold" {% if url %}href="{{ url }}"{% endif %}>{{ localize(number) }}</a>
 {% elif kind=='Bar' %}<div class="chart"><canvas role="img" aria-label="{{ _(c.title or c.name) }}" data-chart-label="{{ _('Count') }}" data-chart='{{ points|tojson }}'></canvas></div>{% if summary|default([]) %}<div class="chart-summary">{% for item in summary %}<span>{{ _(item.label) }}: <strong>{{ localize(item.value) }}</strong></span>{% endfor %}</div>{% endif %}
-{% elif kind=='Link' %}{% set dest=ctx.reg.routes[c.target] %}{% if ctx.has_perm(dest.perm) %}<a class="btn {{ c.classes|default('') }}" href="{{ url_for(c.target,id=ctx.obj.id) if "{id}" in dest.path else url_for(c.target) }}">{{ caption() }}</a>{% endif %}
+{% elif kind=='Link' %}<a class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}" href="{{ href }}">{{ caption() }}</a>
 {% elif kind=='FileInput' %}<input type="file" name="{{ name }}" multiple>
 {% elif kind=='NumberInput' %}<input type="number" class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}"{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} {{ 'required' if c.required }}>
 {% elif kind=='RadioGroup' %}
@@ -38,9 +39,9 @@
   {% endfor %}</div>
 </div>
 {% elif kind=='Save' %}
-<button type="submit" name="intent" value="{{ c.name }}" class="btn {{ c.classes|default('btn-primary') }}">{{ icon('ti-device-floppy') }}{{ caption() if c.label else _('Save') }}</button>
+<button type="submit" name="intent" value="{{ c.name }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}">{{ caption() if c.label else (leading() ~ _('Save')) }}</button>
 {% elif kind=='Button' %}
-<button type="{{ c.type }}" class="{{ button_classes(c.color, c.variant, c.size, c.radius) }}"
+<button type="{{ c.type }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius) }}"
         {% if c.fill %}onclick='obox.fill({{ c.fill[0]|tojson }}, {{ c.fill[1]|tojson }}, this.form)'
         {% elif c.selection %}hx-post="{{ ctx.component_url(c.name) }}" hx-target="#modal"
         {% elif c.onclick %}hx-post="{{ ctx.component_url(c.name) }}" hx-swap="none"{% if include %} hx-include="{{ include }}"{% endif %}

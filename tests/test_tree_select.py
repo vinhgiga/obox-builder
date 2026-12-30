@@ -8,7 +8,18 @@ from types import ModuleType
 
 import obox
 import pytest
-from obox import Context, CreateView, CrudView, Page, Settings, ValidationError, ViewNode, route
+from obox import (
+    Context,
+    CreateView,
+    DetailView,
+    GridView,
+    Page,
+    Settings,
+    UpdateView,
+    ValidationError,
+    ViewNode,
+    route,
+)
 from obox.db import Mapped, Model, col, fk, owned, ref
 from obox.testing import TestApp
 from obox.ui import Button, Inline, MultiSelect, Select, Stack, TreeSelect
@@ -93,11 +104,15 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
         after_seen.append((obj.id, obj.kit_id))
 
     @route()
-    class ScheduleCrud(CrudView):
+    class ScheduleGrid(GridView):
         label = "Schedules"
         model = TsSchedule
-        list_fields = ["kit.code", "title"]
-        form_fields = ["kit_id", "title"]
+        fields = ["kit.code", "title"]
+
+    class ScheduleFormBase:
+        label = "Schedules"
+        model = TsSchedule
+        fields = ["kit_id", "title"]
         form_overrides = {
             "kit_id": TreeSelect(
                 group_by="category",
@@ -105,8 +120,19 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
                 where={"active": True},
             )
         }
+
+    @route()
+    class ScheduleDetail(ScheduleFormBase, DetailView):
+        pass
+
+    @route()
+    class ScheduleCreate(ScheduleFormBase, CreateView):
         before_create = staticmethod(_before_create)
         after_create = staticmethod(_after_create)
+
+    @route()
+    class ScheduleUpdate(ScheduleFormBase, UpdateView):
+        pass
 
     @route(path="/tsapp/nested/new", name="tsapp.nested.create")
     class NestedTreeCreate(CreateView):
@@ -120,7 +146,13 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
     _register_temp_app(
         monkeypatch,
         "tsapp",
-        {"ScheduleCrud": ScheduleCrud, "NestedTreeCreate": NestedTreeCreate},
+        {
+            "ScheduleGrid": ScheduleGrid,
+            "ScheduleDetail": ScheduleDetail,
+            "ScheduleCreate": ScheduleCreate,
+            "ScheduleUpdate": ScheduleUpdate,
+            "NestedTreeCreate": NestedTreeCreate,
+        },
         models=(TsKit, TsSchedule),
     )
 
@@ -210,30 +242,30 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
             assert [(s.kit_id, s.title) for s in schedules] == [(id1, "Monthly"), (id3, "Monthly")]
             first_schedule_id = schedules[0].id
 
-        # _save="create" redirects back to /new; _save="update" with N>1 redirects to list
+        # intent="save_add" redirects back to /new; intent="save_edit" with N>1 redirects to list
         add_more = await t.post(
             "/tsapp/ts_schedule/new",
-            data={"kit_id": [str(id1), str(id2)], "title": "Again", "_save": "create"},
+            data={"kit_id": [str(id1), str(id2)], "title": "Again", "intent": "save_add"},
         )
         assert add_more.status_code == 303
         assert add_more.headers["location"] == "/tsapp/ts_schedule/new"
 
         multi_edit = await t.post(
             "/tsapp/ts_schedule/new",
-            data={"kit_id": [str(id1), str(id2)], "title": "MultiEdit", "_save": "update"},
+            data={"kit_id": [str(id1), str(id2)], "title": "MultiEdit", "intent": "save_edit"},
         )
         assert multi_edit.status_code == 303
         assert multi_edit.headers["location"] == "/tsapp/ts_schedule"
 
-        # Single selection with _save="update" still opens the created record's edit page
+        # Single selection with intent="save_edit" still opens the created record's edit page
         single_edit = await t.post(
             "/tsapp/ts_schedule/new",
-            data={"kit_id": [str(id2)], "title": "SingleEdit", "_save": "update"},
+            data={"kit_id": [str(id2)], "title": "SingleEdit", "intent": "save_edit"},
         )
         assert single_edit.status_code == 303
         assert single_edit.headers["location"].endswith("/edit")
 
-        # Read and Update actions of the same CrudView remain single-FK
+        # Read and Update actions remain single-FK
         read_res = await t.get(f"/tsapp/ts_schedule/{first_schedule_id}")
         assert read_res.status_code == 200
         assert "FE-02" in read_res.text
@@ -272,7 +304,7 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
         custom = TreeSelect("Custom", nodes=dynamic_nodes)
 
     @route()
-    class KitCrud(CrudView):
+    class KitGrid(GridView):
         label = "Kits"
         model = TsKit
         fields = ["code", "category"]
@@ -290,7 +322,7 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
         "tspage",
         {
             "SearchPage": SearchPage,
-            "KitCrud": KitCrud,
+            "KitGrid": KitGrid,
             "FlatMultiCreate": FlatMultiCreate,
         },
         models=(TsKit, TsSchedule),
@@ -356,27 +388,27 @@ def test_tree_select_startup_validation(monkeypatch):
         obox.create_app(Settings(SECRET_KEY="test", INSTALLED_APPS=["tsbad"]))
 
     @route()
-    class BadGroupBy(CrudView):
+    class BadGroupBy(CreateView):
         model = TsSchedule
-        form_fields = ["kit_id", "title"]
+        fields = ["kit_id", "title"]
         form_overrides = {"kit_id": TreeSelect(group_by="nonexistent")}
 
     with pytest.raises(ValueError, match="Unknown field"):
         check_invalid(BadGroupBy)
 
     @route()
-    class MultiOnScalar(CrudView):
+    class MultiOnScalar(CreateView):
         model = TsSchedule
-        form_fields = ["kit_id", "title"]
+        fields = ["kit_id", "title"]
         form_overrides = {"title": MultiSelect()}
 
     with pytest.raises(ValueError, match="foreign key or choice column"):
         check_invalid(MultiOnScalar)
 
     @route()
-    class MultiWithInline(CrudView):
+    class MultiWithInline(CreateView):
         model = TsParentWithInline
-        form_fields = ["kit_id"]
+        fields = ["kit_id"]
         inlines = [Inline("items", title="Items", fields=["name"])]
         form_overrides = {"kit_id": TreeSelect(group_by="category")}
 
@@ -384,18 +416,18 @@ def test_tree_select_startup_validation(monkeypatch):
         check_invalid(MultiWithInline, models=(TsKit, TsParentWithInline, TsInlineItem))
 
     @route()
-    class MultiWithAttachments(CrudView):
+    class MultiWithAttachments(CreateView):
         model = TsDocWithFiles
-        form_fields = ["kit_id", "files"]
+        fields = ["kit_id", "files"]
         form_overrides = {"kit_id": TreeSelect(group_by="category")}
 
     with pytest.raises(ValueError, match="cannot be combined with inlines or attachments"):
         check_invalid(MultiWithAttachments, models=(TsKit, TsDocWithFiles))
 
     @route()
-    class BadSelectWhere(CrudView):
+    class BadSelectWhere(CreateView):
         model = TsSchedule
-        form_fields = ["kit_id", "title"]
+        fields = ["kit_id", "title"]
         form_overrides = {"kit_id": Select(where={"nope": 1})}
 
     with pytest.raises(ValueError, match="Unknown field"):

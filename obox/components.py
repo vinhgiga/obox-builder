@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .core import Context
     from .ui import Component
-    from .views import ViewNode
+    from .views import RouteSpec, ViewNode
 import json
 import re
 from datetime import date, timedelta
@@ -21,7 +21,7 @@ from .core import call
 from .db import Choices
 from .i18n import gettext_noop
 from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
-from .screens import bulk, link, value
+from .screens import bulk, link, related_route, value
 from .views import Page, uses_layout
 
 
@@ -150,7 +150,27 @@ def tree_values(nodes: Sequence[Mapping[str, Any]]) -> set[str]:
     return values
 
 
+def link_spec(ctx: Context, c: ui.Link) -> RouteSpec | None:
+    if c.target:
+        return ctx.reg.routes.get(c.target)
+    if c.action and hasattr(ctx.spec.view, "model"):
+        return related_route(ctx, ctx.spec.view.model, c.action)
+    return None
+
+
+def _needs_id(path_str: str) -> bool:
+    return "{id}" in path_str or "{id:" in path_str
+
+
 async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
+    if isinstance(c, ui.Link):
+        dest = link_spec(ctx, c)
+        if dest is None:
+            return {}
+        kw: dict[str, Any] = {}
+        if _needs_id(dest.path):
+            kw["id"] = ctx.obj.id
+        return {"href": ctx.url(dest.name, **kw)}
     m = c.data
     condition = await call(c.where, ctx, ctx.queryset) if callable(c.where) else c.where
     if c.query and c.query.where:
@@ -486,7 +506,24 @@ async def visible(ctx: Context, c: Component, nodes: dict[str, Component]) -> bo
     if isinstance(c, ui.Button):
         if c.selection and ctx.spec.action != "list":
             return False
-        if isinstance(c, ui.Save) and (ctx.locked or ctx.spec.action not in ("create", "update")):
+        if isinstance(c, ui.Link):
+            dest = link_spec(ctx, c)
+            if dest is None or not ctx.has_perm(dest.perm):
+                return False
+            if c.action == "delete" and (ctx.locked or ctx.spec.action != "update"):
+                return False
+            if _needs_id(dest.path) and (ctx.obj is None or not getattr(ctx.obj, "id", None)):
+                return False
+        elif isinstance(c, ui.Save):
+            if ctx.locked or ctx.spec.action not in ("create", "update"):
+                return False
+            if c.destination in ("create", "update"):
+                if ctx.spec.perm is None or not hasattr(ctx.spec.view, "model"):
+                    return False
+                dest = related_route(ctx, ctx.spec.view.model, c.destination)
+                if dest is None or not ctx.has_perm(dest.perm):
+                    return False
+        elif c.type == "submit" and ctx.locked:
             return False
         if c.when:
             return (
@@ -539,7 +576,7 @@ def _render_node(
         inner = Markup("").join(
             _render_node(ch, ctx, parts, extra, counter) for ch in node.children
         )
-        return Markup('<div class="{}">{}</div>').format(cls, inner)
+        return Markup('<div class="{}">{}</div>').format(cls, inner) if inner else Markup("")
     if isinstance(node, ui.Group):
         cls = theme.join_classes(
             "obox-layout",
@@ -554,7 +591,7 @@ def _render_node(
         inner = Markup("").join(
             _render_node(ch, ctx, parts, extra, counter) for ch in node.children
         )
-        return Markup('<div class="{}">{}</div>').format(cls, inner)
+        return Markup('<div class="{}">{}</div>').format(cls, inner) if inner else Markup("")
     if isinstance(node, ui.Grid):
         cls = theme.join_classes(
             "obox-layout",
@@ -571,7 +608,11 @@ def _render_node(
             rendered = _render_node(ch, ctx, parts, extra, counter)
             if rendered:
                 cols.append(Markup('<div class="{}">{}</div>').format(col_cls, rendered))
-        return Markup('<div class="{}">{}</div>').format(cls, Markup("").join(cols))
+        return (
+            Markup('<div class="{}">{}</div>').format(cls, Markup("").join(cols))
+            if cols
+            else Markup("")
+        )
     if isinstance(node, ui.Card):
         cls = theme.join_classes(
             "obox-layout",
@@ -706,28 +747,35 @@ async def node_context(ctx: Context) -> dict[str, Any]:
     view = ctx.spec.view
     nodes = ctx.reg.nodes[view]
     extra: dict[str, Any] = {}
-    for node in (view, view.toolbar):
+    for node in (view, view.toolbar, view.bottom_toolbar):
         if hook := getattr(node, "context", None):
             extra.update(await call(hook, ctx, ctx.queryset) or {})
+    toolbar_keys: set[str] = set(ui.graph(view.toolbar)) if view.toolbar else set()
+    bottom_keys: set[str] = set(ui.graph(view.bottom_toolbar)) if view.bottom_toolbar else set()
+    parts: dict[str, str] = {}
+    laid_out: set[str] = set()
     if issubclass(view, Page) and uses_layout(view):
-        layout_html, parts = await render_layout(ctx, view, nodes, extra_context=extra)
+        layout_html, layout_parts = await render_layout(ctx, view, nodes, extra_context=extra)
         extra["layout_html"] = layout_html
-    elif view.toolbar and uses_layout(view.toolbar):
+        parts.update(layout_parts)
+        laid_out |= set(nodes) - toolbar_keys - bottom_keys
+    if view.toolbar and uses_layout(view.toolbar):
         toolbar_html, toolbar_parts = await render_layout(
             ctx, view.toolbar, nodes, extra_context=extra
         )
         extra["toolbar_html"] = toolbar_html
-        toolbar_keys = set(ui.graph(view.toolbar))
-        parts = {
-            **toolbar_parts,
-            **{
-                k: await part(ctx, c, nodes)
-                for k, c in nodes.items()
-                if c.parent is None and k not in toolbar_keys
-            },
-        }
-    else:
-        parts = {k: await part(ctx, c, nodes) for k, c in nodes.items() if c.parent is None}
+        parts.update(toolbar_parts)
+        laid_out |= toolbar_keys
+    if view.bottom_toolbar and uses_layout(view.bottom_toolbar):
+        bottom_html, bottom_parts = await render_layout(
+            ctx, view.bottom_toolbar, nodes, extra_context=extra
+        )
+        extra["bottom_toolbar_html"] = bottom_html
+        parts.update(bottom_parts)
+        laid_out |= bottom_keys
+    for k, c in nodes.items():
+        if c.parent is None and k not in laid_out and k not in parts:
+            parts[k] = await part(ctx, c, nodes)
     selection = [
         k for k, c in nodes.items() if isinstance(c, ui.Button) and c.selection and parts.get(k)
     ]
@@ -742,9 +790,18 @@ async def node_context(ctx: Context) -> dict[str, Any]:
                 controls[name] = Markup(  # noqa: S704 - autoescaped Jinja component
                     ctx.render("record_button.html", step=step, title=title, glyph=glyph)
                 )
+    owned = toolbar_keys | bottom_keys
     return {
         "c": SimpleNamespace(**controls),
-        "parts": [html for k, html in parts.items() if html and k not in selection],
+        "parts": [
+            html for k, html in parts.items() if html and k not in selection and k not in owned
+        ],
+        "toolbar_parts": [
+            html for k, html in parts.items() if html and k in toolbar_keys and k not in selection
+        ],
+        "bottom_parts": [
+            html for k, html in parts.items() if html and k in bottom_keys and k not in selection
+        ],
         "selection": [parts[k] for k in selection],
         "queryset": ctx.queryset,
         **extra,

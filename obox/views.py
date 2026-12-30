@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from .db import Model
     from .query import Aggregate
-    from .ui import Inline, Link
+    from .ui import Inline
+
+from .ui import Button, Group, Link, Save
 
 
 class ViewNode:
@@ -47,6 +49,7 @@ class View(ViewNode):
     label: str | None = None
     labels: dict[str, str] = {}
     toolbar: type[ViewNode] | None = None
+    bottom_toolbar: type[ViewNode] | None = None
     fields: Sequence[FieldItem] | None = None
     fieldsets: Sequence[Fieldset] = ()
     filters: Sequence[str] = ()
@@ -89,28 +92,10 @@ def _normalize_rows(items: Sequence[Any], owner: str) -> list[tuple[str, ...]]:
     return rows
 
 
-def flatten_fields(items: Sequence[FieldItem] | None, owner: str = "View") -> list[str]:
-    if items is None:
-        return []
-    return [key for row in _normalize_rows(items, owner) for key in row]
-
-
-def list_field_names(view: type[View]) -> list[str] | None:
-    raw: Any = getattr(view, "list_fields", None)
-    if raw is not None:
-        if isinstance(raw, str) or not isinstance(raw, Sequence):
-            raise TypeError(f"{view.__name__}.list_fields must be a sequence of field names")
-        raw_seq = cast("Sequence[Any]", raw)
-        if not all(isinstance(k, str) for k in raw_seq):
-            raise TypeError(f"{view.__name__}.list_fields must be a sequence of field names")
-        return list(cast("Sequence[str]", raw_seq))
-    return flatten_fields(view.fields, view.__name__) if view.fields is not None else None
-
-
-def record_field_sections(view: type[View]) -> list[FieldSection] | None:
+def field_sections(view: type[View]) -> list[FieldSection] | None:
     if view.fieldsets:
-        if getattr(view, "form_fields", None) is not None:
-            raise ValueError(f"{view.__name__}: set either fieldsets or form_fields, not both")
+        if view.fields is not None:
+            raise ValueError(f"{view.__name__}: set either fieldsets or fields, not both")
         sections: list[FieldSection] = []
         seen: set[str] = set()
         raw_fieldsets: Sequence[Any] = view.fieldsets
@@ -137,16 +122,16 @@ def record_field_sections(view: type[View]) -> list[FieldSection] | None:
                     seen.add(key)
             sections.append((title, str(options.get("description", "")), rows))
         return sections
-    raw: Sequence[FieldItem] | None = getattr(view, "form_fields", None)
-    if raw is None:
-        raw = view.fields
-    if raw is None:
+    if view.fields is None:
         return None
-    return [(None, "", _normalize_rows(raw, view.__name__))]
+    raw_view_fields: Any = view.fields
+    if isinstance(raw_view_fields, str) or not isinstance(raw_view_fields, Sequence):
+        raise TypeError(f"{view.__name__}.fields must be a sequence of field names")
+    return [(None, "", _normalize_rows(cast("Sequence[Any]", raw_view_fields), view.__name__))]
 
 
-def record_field_names(view: type[View]) -> list[str] | None:
-    sections = record_field_sections(view)
+def field_names(view: type[View]) -> list[str] | None:
+    sections = field_sections(view)
     if sections is None:
         return None
     return [key for _, _, rows in sections for row in rows for key in row]
@@ -179,27 +164,44 @@ class CalendarView(View):
         return None
 
 
+class _RecordBottomToolbar(ViewNode):
+    save = Save()
+    save_add = Save("Save and add another", destination="create", variant="default", icon=None)
+    save_edit = Save(
+        "Save and continue editing", destination="update", variant="default", icon=None
+    )
+    delete = Link(
+        action="delete", label="Delete", icon="ti-trash", color="danger", variant="outline"
+    )
+
+    def layout(self, ctx: Any) -> Any:
+        return Group(justify="between")[
+            Group(gap="sm")[self.save, self.save_add, self.save_edit],
+            self.delete,
+        ]
+
+
+class _DeleteBottomToolbar(ViewNode):
+    confirm = Button("Confirm delete", type="submit", color="danger", icon="ti-trash")
+
+
 class DetailView(View):
     action = "read"
 
 
 class CreateView(View):
     action = "create"
+    bottom_toolbar = _RecordBottomToolbar
 
 
 class UpdateView(View):
     action = "update"
+    bottom_toolbar = _RecordBottomToolbar
 
 
 class DeleteView(View):
     action = "delete"
-
-
-class CrudView(View):
-    save_options = True
-    actions = ("list", "read", "create", "update", "delete")
-    list_fields: Sequence[str] | None = None
-    form_fields: Sequence[FieldItem] | None = None
+    bottom_toolbar = _DeleteBottomToolbar
 
 
 class AppConfig:
@@ -327,20 +329,13 @@ def resolve(target: type[View] | Callable[..., Any], app: str):
     from .db import snake
 
     view = cast("type[View]", target)
-    crud = issubclass(view, CrudView)
     source = (
         view.model.__source__
         if hasattr(view, "model")
         else snake(re.sub("(View|Page)$", "", view.__name__))
     )
-    for action in view.actions if crud else [view.action]:
-        spec = derive(getattr(view, "app", app), source, action)
-        spec.view = view
-        for key in view.route_options:
-            value = view.route_options[key]
-            if crud:
-                if not isinstance(value, dict) or value.keys() - set(view.actions):
-                    raise ValueError(f"{view}.{key}")
-                value = cast("dict[str, Any]", value).get(action, getattr(spec, key))
-            setattr(spec, key, value)
-        yield spec
+    spec = derive(getattr(view, "app", app), source, view.action)
+    spec.view = view
+    for key, value in view.route_options.items():
+        setattr(spec, key, value)
+    yield spec

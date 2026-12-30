@@ -18,7 +18,7 @@
   {{ c.prev_record }} {{ c.next_record }} {{ c.close }}
 </div>
 {% endif %}
-<form class="card card-body" enctype="multipart/form-data" method="post" {% if not readonly %}data-confirm-unsaved{% endif %} {% if record_list %}data-record-id="{{ obj.id }}" data-record-list="{{ record_list }}"{% endif %} {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
+<form {% if not fragment %}id="record-form" {% endif %}class="card card-body" enctype="multipart/form-data" method="post" {% if not readonly %}data-confirm-unsaved{% endif %} {% if record_list %}data-record-id="{{ obj.id }}" data-record-list="{{ record_list }}"{% endif %} {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
 {% block heading %}<h2>{{ _(view.label or spec.name) }}</h2>{% endblock %}
@@ -69,14 +69,14 @@
 {% endif %}
 {% endif %}{% endfor %}
 <div role="alert" class="alert alert-danger mt-3" hidden></div>
-<div class="d-flex flex-wrap gap-2 mt-3{% if navigation %} record-actions{% endif %}">{% if not readonly %}
-{% block actions %}
-{% for part in parts %}{{ part }}{% endfor %}
-{% if not parts and not has_save_actions|default(false) %}<button type="submit" class="btn btn-primary">{{ icon("ti-device-floppy") }}{{ _('Save') }}</button>{% endif %}
-{% endblock %}
-{% if 'create' in destinations %}<button type="submit" class="btn" name="_save" value="create">{{ _('Save and add another') }}</button>{% endif %}
-{% if 'update' in destinations %}<button type="submit" class="btn" name="_save" value="update">{{ _('Save and continue editing') }}</button>{% endif %}
-{% if delete_url %}<a class="btn btn-outline-danger ms-auto" href="{{ delete_url }}">{{ icon("ti-trash") }}{{ _('Delete') }}</a>{% endif %}
-{% elif mode=='delete' and not locked %}<button type="submit" class="btn btn-danger">{{ icon("ti-trash") }}{{ _('Confirm delete') }}</button>{% endif %}
-{% if fragment and not navigation %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}</div></form>
+{% if fragment %}
+{% set has_bottom = (bottom_toolbar_html is defined and bottom_toolbar_html) or (view.bottom_toolbar and (view.bottom_toolbar.template_name or bottom_parts|default([]))) %}
+{% if has_bottom or (fragment and not navigation) %}
+<div class="d-flex flex-wrap align-items-center gap-2 mt-3 record-actions">
+{% if bottom_toolbar_html is defined and bottom_toolbar_html %}{{ bottom_toolbar_html }}
+{% elif view.bottom_toolbar %}{% if view.bottom_toolbar.template_name %}{% include view.bottom_toolbar.template_name %}{% else %}{% for part in bottom_parts %}{{ part }}{% endfor %}{% endif %}{% endif %}
+{% if fragment and not navigation %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}
+</div>
+{% endif %}
+{% endif %}</form>
 {% endblock %}

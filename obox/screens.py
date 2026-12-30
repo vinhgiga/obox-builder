@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from .core import Context
     from .db import Model
     from .ui import Button
+    from .views import RouteSpec
 import calendar
 import enum
 import json
@@ -22,7 +23,7 @@ from .db import Choices
 from .i18n import gettext_noop
 from .query import Count, FilterError, Query, Search, coerce, field, loaders, path, where
 from .uploads import is_attachment
-from .views import CalendarEvent, CalendarView, CrudView, list_field_names, uses_layout
+from .views import CalendarEvent, CalendarView, field_names, uses_layout
 
 CLIENT_MESSAGES = [
     gettext_noop("Drag to reorder or use ↑ ↓"),
@@ -117,6 +118,19 @@ def fields(m: type[Model]):
         if not c.info.get("hidden")
         and c.key not in getattr(getattr(m, "_policy", None), "hidden_fields", ())
     ]
+
+
+def related_route(ctx: Context, m: type[Model], action: str) -> RouteSpec | None:
+    mode = ctx.spec.action
+    prefix = ctx.spec.name.rsplit(".", 1)[0] if ctx.spec.name.endswith("." + mode) else None
+    spec = (
+        ctx.reg.routes.get(f"{prefix}.{action}")
+        if prefix is not None
+        else ctx.reg.find(m, action)
+    )
+    if spec and spec.action == action and getattr(spec.view, "model", None) is m:
+        return spec
+    return None
 
 
 def link(ctx: Context, m: type[Model], action: str, pk: int | None = None, **kw: Any):
@@ -318,7 +332,7 @@ async def grid(ctx: Context):
     v = ctx.spec.view
     m = v.model
     p = ctx.params
-    explicit = list_field_names(v)
+    explicit = field_names(v)
     names = [
         k
         for k in (explicit if explicit is not None else fields(m))
@@ -524,7 +538,7 @@ async def grid(ctx: Context):
         page=page,
         size=size,
         change=change,
-        modal=issubclass(v, CrudView) or getattr(v, "modal", False),
+        modal=getattr(v, "modal", False),
     )
 
 
@@ -542,7 +556,7 @@ async def month(ctx: Context):
     ctx.queryset = ctx.queryset.where(day.between(weeks[0][0], weeks[-1][-1])).order_by(day)
     if "component" in ctx.request.path_params:
         return await partial(ctx)
-    cal_fields = list_field_names(v) or ()
+    cal_fields = field_names(v) or ()
     stmt = ctx.queryset.options(*loaders(m, cal_fields))
     format_event = v.event if issubclass(v, CalendarView) else None
     events: dict[date, list[tuple[str | CalendarEvent, str | None]]] = {}

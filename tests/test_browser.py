@@ -6,7 +6,7 @@ import pytest
 import settings
 import uvicorn
 from checksheet.models import Item
-from checksheet.views import ItemCrud
+from checksheet.views import ItemGrid, ItemUpdate
 from obox.ui import SegmentedControl
 from test_app import PASSWORD, create, login
 
@@ -209,12 +209,12 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
                 loader = client.reg.env.loader
                 patch.setattr(loader, "searchpath", [str(tmp_path), *loader.searchpath])
                 (tmp_path / "navigation.html").write_text(
-                    '{% extends "grid.html" if spec.action == "list" else "record.html" %}'
-                    '{% block tools %}{% if spec.action == "list" %}{{ super() }}{% else %}'
+                    '{% extends "record.html" %}'
+                    "{% block tools %}"
                     "{{ c.next_record }} {{ obj.name }} {{ c.prev_record }} {{ c.close }}"
-                    "{% endif %}{% endblock %}"
+                    "{% endblock %}"
                 )
-                patch.setattr(ItemCrud, "template_name", "navigation.html")
+                patch.setattr(ItemUpdate, "template_name", "navigation.html")
                 listing = url + "/checksheet/item?sort=-code&f.category=B"
                 await page.goto(listing)
                 await page.goto(url + "/checksheet/item/57/edit", referer=listing)
@@ -232,7 +232,7 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
                     control = SegmentedControl(
                         name=name, emit="obox:filter", options={"": "All", "B": "B"}
                     )
-                    patch.setitem(client.reg.nodes[ItemCrud], name, control)
+                    patch.setitem(client.reg.nodes[ItemGrid], name, control)
                 await page.goto(url + "/checksheet/item?sort=code&page=2")
                 await page.evaluate("""() => {
                     window.signals = []

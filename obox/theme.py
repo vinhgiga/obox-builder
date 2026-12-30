@@ -43,7 +43,7 @@ Color = Literal[
     "light",
     "muted",
 ]
-Variant = Literal["filled", "light", "outline", "ghost", "subtle"]
+Variant = Literal["default", "filled", "light", "outline", "ghost", "subtle"]
 Size = Literal["xs", "sm", "md", "lg", "xl"]
 Radius = Literal["xs", "sm", "md", "lg", "xl"]
 Gap = Literal["none", "xs", "sm", "md", "lg", "xl"]
@@ -91,7 +91,9 @@ def button_classes(
     radius: Radius = "sm",
     extra: str = "",
 ) -> str:
-    if variant == "filled":
+    if variant == "default":
+        style = ""
+    elif variant == "filled":
         style = f"btn-{color}"
     elif variant == "light":
         style = f"bg-{color}-lt"

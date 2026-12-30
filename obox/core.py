@@ -39,13 +39,11 @@ from .query import encode, path, where
 from .uploads import is_attachment, remove_orphans
 from .views import (
     AppConfig,
-    CrudView,
     Page,
     Tab,
     View,
     ViewNode,
-    list_field_names,
-    record_field_names,
+    field_names,
     resolve,
     uses_layout,
 )
@@ -254,23 +252,20 @@ class Registry:
                         self.apps[app] = obj
                     if not issubclass(obj, View) or "route_options" not in vars(obj):
                         continue
-                    if obj.toolbar:
-                        uses_layout(obj.toolbar)
-                        if obj.toolbar.template_name:
-                            self.env.get_template(obj.toolbar.template_name)
+                    toolbars = [tb for tb in (obj.toolbar, obj.bottom_toolbar) if tb]
+                    for tb in toolbars:
+                        uses_layout(tb)
+                        if tb.template_name:
+                            self.env.get_template(tb.template_name)
                     uses_layout(obj)
-                    self.nodes[obj] = nodes = (
-                        ui.graph(obj, obj.toolbar) if obj.toolbar else ui.graph(obj)
-                    )
+                    self.nodes[obj] = nodes = ui.graph(obj, *toolbars)
                     self._validate_nodes(nodes)
                     if obj.template_name:
                         self.env.get_template(obj.template_name)
+                    declared = field_names(obj) if hasattr(obj, "model") else None
                     if hasattr(obj, "model"):
-                        listed = list_field_names(obj)
-                        recorded = record_field_names(obj)
                         for key in [
-                            *(listed or ()),
-                            *(recorded or ()),
+                            *(declared or ()),
                             *obj.filters,
                             *obj.search,
                             *obj.ordering,
@@ -288,7 +283,7 @@ class Registry:
                                 if not is_attachment(child, key):
                                     path(child, key)
                         where(obj.model, obj.where)
-                        self._validate_form_overrides(obj, recorded)
+                        self._validate_form_overrides(obj, declared)
                     for spec in resolve(obj, app):
                         if issubclass(obj, Page) and nodes and "perm" not in obj.route_options:
                             spec.perm = (
@@ -302,12 +297,7 @@ class Registry:
                                 )
                                 or spec.perm
                             )
-                        explicit_fields = (
-                            list_field_names(obj)
-                            if spec.action in ("list", "calendar")
-                            else record_field_names(obj)
-                        )
-                        if spec.perm is None and hasattr(obj, "model") and explicit_fields is None:
+                        if spec.perm is None and hasattr(obj, "model") and declared is None:
                             raise ValueError(f"{obj}: public views require explicit fields")
                         self._register_route(spec, obj, seen)
         for pkg in modules:
@@ -339,9 +329,7 @@ class Registry:
         if not view.form_overrides:
             return
         columns = sa_inspect(view.model).columns
-        can_create = (
-            "create" in view.actions if issubclass(view, CrudView) else view.action == "create"
-        )
+        can_create = view.action == "create"
         has_attachments = any(is_attachment(view.model, k) for k in (recorded or ()))
         for key, widget in view.form_overrides.items():
             if not isinstance(widget, ui.Select):

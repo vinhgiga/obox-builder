@@ -32,7 +32,7 @@
   {% elif parts and spec.action in ["list","calendar","read","delete"] and not view.toolbar %}
   <div class="grid-custom">{% include "components.html" %}</div>
   {% elif view.toolbar %}
-  <div class="grid-custom">{% include view.toolbar.template_name or "components.html" %}</div>
+  <div class="grid-custom">{% if view.toolbar.template_name %}{% include view.toolbar.template_name %}{% else %}{% for part in toolbar_parts %}{{ part }}{% endfor %}{% endif %}</div>
   {% else %}<span class="flex-grow-1"></span>{% endif %}
   {% block toolbar %}{% endblock %}
   {% endblock %}
@@ -46,10 +46,19 @@
   {% endfor %}
 </aside>
 {% endif %}
+<div class="view-main">
 <div class="view-body">
 {% endif %}
 {% block content %}{% endblock %}
-{% if workspace %}</div></div></obox-view>{% endif %}
+{% if workspace %}</div>
+{% block bottom_toolbar %}
+{% if bottom_toolbar_html is defined and bottom_toolbar_html %}
+<div class="view-bottom">{{ bottom_toolbar_html }}</div>
+{% elif view is defined and view.bottom_toolbar and (view.bottom_toolbar.template_name or bottom_parts|default([])) %}
+<div class="view-bottom">{% if view.bottom_toolbar.template_name %}{% include view.bottom_toolbar.template_name %}{% else %}{% for part in bottom_parts %}{{ part }}{% endfor %}{% endif %}</div>
+{% endif %}
+{% endblock %}
+</div></div></obox-view>{% endif %}
 {% if not fragment|default(false) %}</main>
 <dialog id="modal"></dialog>
 <dialog id="discard" aria-labelledby="discard-title">

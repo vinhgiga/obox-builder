@@ -3,20 +3,30 @@ from obox.auth import User
 from obox.core import codes
 from obox.query import where
 from obox.ui import Select, graph
-from obox.views import CrudView, derive, resolve, route
+from obox.views import CreateView, GridView, UpdateView, derive, resolve, route
 
 
 def test_conventions():
     assert derive("poll", "question", "calendar").perm == "poll.question.list"
 
-    @route(perm={"create": None}, path={"list": "/members"})
-    class Users(CrudView):
+    @route(path="/members")
+    class Users(GridView):
         model = User
 
-    specs = {s.action: s for s in resolve(Users, "team")}
-    assert specs["list"].path == "/members"
-    assert specs["create"].perm is None
-    assert specs["update"].name == "team.user.update"
+    @route(perm=None)
+    class UserCreate(CreateView):
+        model = User
+
+    @route()
+    class UserUpdate(UpdateView):
+        model = User
+
+    [grid_spec] = list(resolve(Users, "team"))
+    [create_spec] = list(resolve(UserCreate, "team"))
+    [update_spec] = list(resolve(UserUpdate, "team"))
+    assert grid_spec.path == "/members"
+    assert create_spec.perm is None
+    assert update_spec.name == "team.user.update"
     with pytest.raises(ValueError, match="permission"):
         list(codes(""))
     with pytest.raises(ValueError, match="field"):
@@ -40,10 +50,10 @@ def test_graph():
 
 @pytest.mark.parametrize("key", ["path", "name", "perm"])
 def test_route_rejects_legacy_options(key):
-    class Base(CrudView):
+    class Base(GridView):
         pass
 
-    setattr(Base, key, {})
+    setattr(Base, key, "/x")
     with pytest.raises(TypeError, match=rf"@route\({key}="):
         route()(Base)
 
@@ -56,20 +66,20 @@ def test_route_rejects_legacy_options(key):
 
 def test_route_requires_parentheses():
     with pytest.raises(TypeError, match="positional"):
-        route(CrudView)
+        route(GridView)
 
 
 def test_subclass_has_independent_routes():
-    @route(perm={"create": None})
-    class Base(CrudView):
+    @route(perm=None)
+    class Base(CreateView):
         model = User
 
     @route()
     class Child(Base):
         pass
 
-    specs = {s.action: s for s in resolve(Child, "team")}
-    assert specs["create"].perm == "team.user.create"
+    [spec] = list(resolve(Child, "team"))
+    assert spec.perm == "team.user.create"
 
 
 def test_function_route_options_and_validation():
@@ -108,7 +118,7 @@ def test_function_route_options_and_validation():
     assert custom.title == "Report"
 
     with pytest.raises(TypeError):
-        route(methods=["GET"])(CrudView)
+        route(methods=["GET"])(GridView)
     with pytest.raises(TypeError):
         route(methods="POST")(lambda ctx: None)
     with pytest.raises(TypeError):

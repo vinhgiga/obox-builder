@@ -22,9 +22,9 @@ from .core import call
 from .db import Choices, Stamped
 from .i18n import gettext_noop
 from .query import Query, coerce, field, loaders, path, where
-from .screens import fields, foreign_labels, link, render, value
+from .screens import fields, foreign_labels, link, related_route, render, value
 from .uploads import files, is_attachment, purge
-from .views import record_field_sections
+from .views import field_sections
 from .web import redirect
 
 
@@ -462,7 +462,6 @@ async def inputs(
 
 async def record(ctx: Context):
     from .components import partial, permitted
-    from .views import CrudView
 
     v = ctx.spec.view
     m = v.model
@@ -481,7 +480,7 @@ async def record(ctx: Context):
     lock = getattr(getattr(m, "_policy", None), "lock_when", None)
     locked = False
     obj: Model = m()
-    sections = record_field_sections(v)
+    sections = field_sections(v)
     declared_names = (
         [key for _, _, section_rows in sections for row in section_rows for key in row]
         if sections is not None
@@ -528,12 +527,6 @@ async def record(ctx: Context):
         return await partial(ctx)
     readonly = locked or mode in ("read", "delete")
     save = post and not readonly
-    destinations: dict[str, str] = {}
-    if issubclass(v, CrudView) and v.save_options and ctx.spec.perm and not readonly:
-        for destination in ("create", "update"):
-            spec = ctx.reg.find(m, destination)
-            if spec and spec.view is v and ctx.has_perm(spec.perm):
-                destinations[destination] = spec.name
     names = declared_names
     if names is None:
         names = [*v.readonly_fields]
@@ -680,16 +673,20 @@ async def record(ctx: Context):
                     raise HTTPException(403)
 
         last_obj = objs[-1]
-        destination = button.destination if isinstance(button, ui.Save) else ctx.text("_save")
+        destination = button.destination if isinstance(button, ui.Save) else ""
         next_url = next_list = None
-        if destination in destinations and not (destination == "update" and len(objs) > 1):
-            params = {"id": last_obj.id} if destination == "update" else {}
-            next_url = ctx.url(destinations[destination], **params)
-        elif isinstance(button, ui.Save) and mode == "update":
-            if destination == "update":
+        if destination in ("create", "update") and not (destination == "update" and len(objs) > 1):
+            if (
+                ctx.spec.perm is not None
+                and (dest := related_route(ctx, m, destination))
+                and ctx.has_perm(dest.perm)
+            ):
+                params = {"id": last_obj.id} if destination == "update" else {}
+                next_url = ctx.url(dest.name, **params)
+            elif isinstance(button, ui.Save) and mode == "update" and destination == "update":
                 next_url = ctx.url(ctx.spec.name, id=last_obj.id)
-            elif destination == "next":
-                next_list = link(ctx, m, "list")
+        elif isinstance(button, ui.Save) and mode == "update" and destination == "next":
+            next_list = link(ctx, m, "list")
         if ctx.fragment or (ctx.hx and next_list):
             ctx.emit("obox:saved", id=last_obj.id, next_url=next_url, next_list=next_list)
             return HTMLResponse("", 204)
@@ -717,7 +714,7 @@ async def record(ctx: Context):
         ],
     )
     record_form = RecordForm(form)
-    field_sections = [
+    rendered_sections = [
         {
             "title": title,
             "description": description,
@@ -725,19 +722,15 @@ async def record(ctx: Context):
         }
         for title, description, section_rows in (sections or ())
     ]
-    has_save_actions = any(isinstance(c, ui.Save) and c.parent is None for c in nodes.values())
     return await render(
         ctx,
         "record.html",
         obj=obj,
         form=record_form,
-        field_sections=field_sections,
-        has_save_actions=has_save_actions,
+        field_sections=rendered_sections,
         groups=groups,
         readonly=readonly,
         locked=locked,
-        destinations=destinations,
-        delete_url=link(ctx, m, "delete", obj.id) if mode == "update" and not locked else None,
         record_list=link(ctx, m, "list") if mode in ("read", "update") else None,
         mode=mode,
     )

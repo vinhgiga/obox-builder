@@ -34,7 +34,7 @@ from .auth import LOGIN, AuthRoute, Permission, RolePermission, User, UserRole, 
 from .core import ConflictError, Context, Registry, ValidationError, call, codes, current
 from .files import Attachment
 from .i18n import gettext_noop
-from .views import SAFE_METHODS, record_field_names
+from .views import SAFE_METHODS, field_names
 
 FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
 _UNSET: Any = object()
@@ -217,7 +217,7 @@ async def download(ctx: Context):
         if (
             owner is model
             and file.owner_id == file.root_id
-            and file.field in (record_field_names(view) or ())
+            and file.field in (field_names(view) or ())
         ):
             test = model.id == file.owner_id
         else:
