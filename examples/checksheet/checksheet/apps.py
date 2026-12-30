@@ -13,6 +13,6 @@ class ChecksheetConfig(AppConfig):
             ],
         ),
         Tab("Thiết bị", ["checksheet.item.list", "checksheet.lookup.view"]),
-        Tab("Biểu mẫu", ["checksheet.template.list", "checksheet.template_item.list"]),
+        Tab("Biểu mẫu", ["checksheet.template.list"]),
         Tab("Thống kê", ["checksheet.dashboard.view", "checksheet.query.view"]),
     ]

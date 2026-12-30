@@ -33,7 +33,7 @@ from obox.ui import (
     Textarea,
 )
 
-from .models import Execution, Item, Schedule, Survey, Template, TemplateItem
+from .models import Execution, Item, Schedule, Survey, Template
 from .services import ExecutionService, ScheduleService, TemplateService
 
 
@@ -122,36 +122,6 @@ class TemplateUpdate(TemplateForm, UpdateView):
 
 @route()
 class TemplateDelete(TemplateBase, DeleteView):
-    pass
-
-
-class TemplateItemBase:
-    label = "Hạng mục"
-    model = TemplateItem
-
-
-@route()
-class TemplateItemGrid(TemplateItemBase, GridView):
-    modal = True
-
-
-@route()
-class TemplateItemDetail(TemplateItemBase, DetailView):
-    pass
-
-
-@route()
-class TemplateItemCreate(TemplateItemBase, CreateView):
-    pass
-
-
-@route()
-class TemplateItemUpdate(TemplateItemBase, UpdateView):
-    pass
-
-
-@route()
-class TemplateItemDelete(TemplateItemBase, DeleteView):
     pass
 
 

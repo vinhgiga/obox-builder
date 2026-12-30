@@ -18,6 +18,5 @@ ROLES = {
         "checksheet.schedule.*",
         "checksheet.template.*",
         "checksheet.item.*",
-        "checksheet.template_item.*",
     ],
 }
