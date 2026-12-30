@@ -181,7 +181,10 @@ document.addEventListener("obox:saved", e => {
     if (!modal?.open) return openNextRecord(e.detail.next_list)
     e.detail.next_url = modal.querySelector('[data-step="1"]')?.dataset.url
   }
-  if (!modal?.open && !document.querySelector('#main [data-bulk]')) return
+  if (!modal?.open && !document.querySelector('#main [data-bulk]')) {
+    if (e.detail.redirect) location.assign(e.detail.redirect)
+    return
+  }
   if (e.detail.next_url) htmx.ajax("GET", e.detail.next_url, {target: modal, swap: "innerHTML"})
   else if (modal?.open) {
     modal.close()

@@ -15,10 +15,11 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, Response
 from markupsafe import Markup, escape
+from sqlalchemy import update
 
 from . import theme, ui
 from .core import call
-from .db import Choices
+from .db import Choices, Model
 from .i18n import gettext_noop
 from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
 from .screens import bulk, link, related_route, value
@@ -460,12 +461,44 @@ async def component(
             raise HTTPException(409)
         if c.selection:
             return await bulk(ctx, c)
+        record_obj = (
+            ctx.obj
+            if isinstance(ctx.obj, Model) and getattr(ctx.obj, "id", None) is not None
+            else None
+        )
+        if record_obj is not None:
+            m = type(record_obj)
+            pk = record_obj.id
+            lock = getattr(getattr(m, "_policy", None), "lock_when", None)
+            guard = update(m).where(m.id == pk, ctx.scope(m)).values(id=pk)
+            if lock:
+                guard = guard.where(~lock.sql(m, ctx))
+            if c.when:
+                guard = guard.where(c.when.sql(m, ctx))
+            result = await ctx.db.scalar(
+                guard.returning(m.id).execution_options(synchronize_session=False)
+            )
+            if result is None:
+                raise HTTPException(409)
         response = await call(c.onclick, ctx, ctx.queryset)
         if isinstance(response, dict):
             await ctx.db.rollback()
             ctx.events.clear()
             return HTMLResponse("", headers={"HX-Trigger": json.dumps({"obox:patch": response})})
-        return response if isinstance(response, Response) else HTMLResponse("", 204)
+        if isinstance(response, Response):
+            return response
+        if record_obj is not None:
+            await ctx.db.flush()
+            if any(
+                name.endswith((".created", ".updated", ".deleted")) for name, _ in ctx.events
+            ) and not any(name == "obox:saved" for name, _ in ctx.events):
+                ctx.emit(
+                    "obox:saved",
+                    id=record_obj.id,
+                    redirect=link(ctx, type(record_obj), "list")
+                    or ctx.request.url.path.split("/_c/")[0],
+                )
+        return HTMLResponse("", 204)
     triggers = ["obox:refresh"]
     if c.lazy and not partial and not buttons:
         triggers.append("load")
@@ -815,6 +848,16 @@ async def partial(ctx: Context):
     options = ctx.request.url.path.endswith("/options")
     if not c or (options and not isinstance(c, ui.Autocomplete)):
         raise HTTPException(404)
+    if not permitted(ctx, c, nodes):
+        raise HTTPException(403)
+    if (
+        ctx.request.method == "POST"
+        and ctx.locked
+        and isinstance(c, ui.Button)
+        and not isinstance(c, ui.Save)
+        and c.onclick
+    ):
+        raise HTTPException(409)
     if not await visible(ctx, c, nodes):
         raise HTTPException(403)
     result = await component(ctx, c, nodes, True, options)

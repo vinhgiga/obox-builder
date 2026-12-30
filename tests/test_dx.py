@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from types import ModuleType
@@ -25,10 +26,10 @@ from obox import (
     ViewNode,
     route,
 )
-from obox.db import Mapped, Model, col, fk, ref
+from obox.db import Mapped, Model, col, fk, owned, ref
 from obox.query import Predicate
 from obox.testing import TestApp
-from obox.ui import Button, Group, Link, Save, SegmentedControl, Select
+from obox.ui import Button, Group, Inline, Link, Save, SegmentedControl, Select
 from obox.uploads import attachments
 from sqlalchemy import select
 
@@ -704,3 +705,110 @@ async def test_testing_harness_helpers(tmp_path):
         t.logout()
         assert "X-CSRF-Token" not in t.client.headers
         assert (await t.get("/auth/profile")).status_code == 303
+
+
+class ApprovalDoc(Model):
+    title: Mapped[str] = col()
+    approved: Mapped[bool] = col(default=False)
+    lines: Mapped[list[ApprovalLine]] = owned(back_populates="doc")
+
+
+class ApprovalLine(Model):
+    doc_id: Mapped[int] = fk(ApprovalDoc)
+    name: Mapped[str] = col()
+    note: Mapped[str] = col(default="")
+    doc: Mapped[ApprovalDoc] = ref(back_populates="lines")
+
+
+async def test_record_detail_button_action_and_inline_columns(monkeypatch, tmp_path):
+    @obox.policy(ApprovalDoc)
+    class ApprovalPolicy:
+        UNAPPROVED = Predicate({"approved": False})
+        lock_when = Predicate({"approved": True})
+
+        @staticmethod
+        async def approve(ctx: Context, queryset) -> None:
+            ctx.obj.approved = True
+
+        @staticmethod
+        async def ping(ctx: Context, queryset) -> None:
+            ctx.toast("Pinged")
+
+    class ApprovalToolbar(ViewNode):
+        approve = Button(
+            "Approve",
+            when=ApprovalPolicy.UNAPPROVED,
+            onclick=ApprovalPolicy.approve,
+        )
+        ping = Button("Ping", onclick=ApprovalPolicy.ping)
+
+    @route(path="/dxbtn/doc", name="dxbtn.doc.list")
+    class DocGrid(GridView):
+        model = ApprovalDoc
+        fields = ["title", "approved"]
+
+    @route(path="/dxbtn/doc/{id}/approve", name="dxbtn.doc.approve")
+    class DocApprove(DetailView):
+        label = "Approve doc"
+        model = ApprovalDoc
+        fields = ["title"]
+        inlines = [
+            Inline("lines", title="Single col", fields=[], readonly_fields=["name", "note"]),
+            Inline("lines", title="Two cols", fields=["note"], readonly_fields=["name"]),
+        ]
+        bottom_toolbar = ApprovalToolbar
+
+    _register_temp_app(
+        monkeypatch,
+        "dxbtn",
+        {"DocGrid": DocGrid, "DocApprove": DocApprove},
+        models=(ApprovalDoc, ApprovalLine),
+    )
+
+    cfg = Settings(SECRET_KEY="test-dxbtn", INSTALLED_APPS=["dxbtn"])
+
+    async with TestApp(cfg, tmp_path=tmp_path) as t:
+        user = await t.create_user("approver", superuser=True)
+        await t.force_login(user)
+
+        async with t.session() as db:
+            doc1 = ApprovalDoc(title="Doc 1", lines=[ApprovalLine(name="L1", note="N1")])
+            doc2 = ApprovalDoc(title="Doc 2", lines=[ApprovalLine(name="L2", note="N2")])
+            db.add_all([doc1, doc2])
+            await db.commit()
+            id1, id2 = doc1.id, doc2.id
+
+        page = await t.get(f"/dxbtn/doc/{id1}/approve")
+        assert page.status_code == 200
+        assert f'hx-post="/dxbtn/doc/{id1}/approve/_c/approve"' in page.text
+        assert "data-confirm-unsaved" not in page.text
+        assert 'style="--inline-columns:1fr"' in page.text
+        assert 'style="--inline-columns:repeat(2, minmax(0, 1fr))"' in page.text
+
+        # Non-mutating button does not emit obox:saved
+        ping = await t.post(
+            f"/dxbtn/doc/{id1}/approve/_c/ping", headers={"HX-Request": "true"}
+        )
+        assert ping.status_code == 204
+        ping_triggers = json.loads(ping.headers["HX-Trigger"])
+        assert "obox:toast" in ping_triggers
+        assert "obox:saved" not in ping_triggers
+
+        # Mutating button emits obox:saved with list redirect and locks record
+        res = await t.post(
+            f"/dxbtn/doc/{id1}/approve/_c/approve", headers={"HX-Request": "true"}
+        )
+        assert res.status_code == 204
+        triggers = json.loads(res.headers["HX-Trigger"])
+        assert triggers["obox:saved"] == {"redirect": "/dxbtn/doc"}
+
+        # Locked record returns 409 on replay and hides button on GET
+        assert (await t.post(f"/dxbtn/doc/{id1}/approve/_c/approve")).status_code == 409
+        after_html = (await t.get(f"/dxbtn/doc/{id1}/approve")).text
+        assert "_c/approve" not in after_html
+
+        # Concurrent approve requests serialize and yield [204, 409]
+        race = await asyncio.gather(
+            *(t.post(f"/dxbtn/doc/{id2}/approve/_c/approve") for _ in range(2))
+        )
+        assert sorted(r.status_code for r in race) == [204, 409]

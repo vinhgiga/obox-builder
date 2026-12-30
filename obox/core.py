@@ -580,7 +580,9 @@ class Context:
                 topics[name] = {}
                 if name == "obox:saved":
                     topics[name] = {
-                        k: payload[k] for k in ("next_url", "next_list") if payload.get(k)
+                        k: payload[k]
+                        for k in ("next_url", "next_list", "redirect")
+                        if payload.get(k)
                     }
                 elif name == "obox:toast":
                     topics[name] = {

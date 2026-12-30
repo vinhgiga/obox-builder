@@ -56,7 +56,9 @@
 </div>
 {% else %}<p>{{ _('No items yet') }}</p>{% endif %}
 {% elif rows %}
-<div{% if inline.columns %} style="--inline-columns:{{ inline.columns }}"{% endif %}>
+{% set col_count = (1 if inline.readonly_fields else 0) + (inline.fields|length) %}
+{% set inline_cols = inline.columns or ("" if col_count == 3 else ("1fr" if col_count <= 1 else "repeat(" ~ col_count ~ ", minmax(0, 1fr))")) %}
+<div{% if inline_cols %} style="--inline-columns:{{ inline_cols }}"{% endif %}>
   {% if inline.headers %}<div class="checkrow checkrow-header">{% for header in inline.headers %}<span>{{ _(header) }}</span>{% endfor %}</div>{% endif %}
   {% for row,prefix,controls in rows %}
   <div class="checkrow">
