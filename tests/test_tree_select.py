@@ -116,7 +116,7 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
         form_overrides = {
             "kit_id": TreeSelect(
                 group_by="category",
-                option_label="code",
+                text="code",
                 where={"active": True},
             )
         }
@@ -140,7 +140,7 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
         model = TsSchedule
         fields = ["kit_id", "title"]
         form_overrides = {
-            "kit_id": TreeSelect(group_by=["category", "location"], option_label="code")
+            "kit_id": TreeSelect(group_by=["category", "location"], text="code")
         }
 
     _register_temp_app(
@@ -289,7 +289,7 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
 
     class BulkTreeForm(ViewNode):
         submit_label = "Apply"
-        targets = TreeSelect("Targets", data=TsKit, group_by="category", option_label="code")
+        targets = TreeSelect("Targets", data=TsKit, group_by="category", text="code")
 
         def layout(self, ctx: Context):
             return Stack(gap="sm")[self.targets]
@@ -300,7 +300,7 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
     @route(path="/tspage/search", name="tspage.search")
     class SearchPage(Page):
         label = "Search"
-        kits = TreeSelect("Kits", data=TsKit, group_by="category", option_label="code")
+        kits = TreeSelect("Kits", data=TsKit, group_by="category", text="code")
         custom = TreeSelect("Custom", nodes=dynamic_nodes)
 
     @route()
@@ -315,7 +315,7 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
         label = "Flat"
         model = TsSchedule
         fields = ["kit_id", "title"]
-        form_overrides = {"kit_id": MultiSelect(option_label="code")}
+        form_overrides = {"kit_id": MultiSelect(text="code")}
 
     _register_temp_app(
         monkeypatch,

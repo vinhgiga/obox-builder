@@ -41,7 +41,7 @@ class ScheduleModal(ViewNode):
     selection_name = "items"
     submit_label = "Lưu lịch"
     template_id = Select(
-        "Biểu mẫu", data=Template, option_label="name", required=True, show_label=True
+        "Biểu mẫu", data=Template, required=True, show_label=True
     )
     interval_pattern = Textarea(
         "Chu kỳ",
@@ -341,7 +341,7 @@ class QueryPage(Page):
     devices = MultiSelect(
         data=Item,
         value="code",
-        label="name",
+        text="name",
         keys=[category],
         required=True,
         where=lambda ctx, queryset: {"category": ctx.values.category},
@@ -375,7 +375,7 @@ class LookupPage(Page):
     device = Autocomplete(
         data=Item,
         value="code",
-        label="name",
+        text="name",
         placeholder="Nhập mã hoặc tên thiết bị...",
     )
 

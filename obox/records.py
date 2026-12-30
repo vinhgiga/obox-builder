@@ -94,15 +94,15 @@ async def choices(
             )
 
     limit = ctx.settings.FK_AUTOCOMPLETE_THRESHOLD
-    option_label = getattr(widget, "option_label", None)
+    text = getattr(widget, "text", None)
     widget_where = getattr(widget, "where", None)
-    cache: Any = ("choices", target, id(widget) if (widget_where or option_label) else None)
+    cache: Any = ("choices", target, id(widget) if (widget_where or text) else None)
     if cache not in ctx.memo:
         load_stmt = stmt.limit(limit + 1)
-        if option_label:
-            load_stmt = load_stmt.options(*loaders(target, [option_label]))
+        if text:
+            load_stmt = load_stmt.options(*loaders(target, [text]))
         ctx.memo[cache] = [
-            (str(x.id), _label_text(_raw_value(x, option_label)) if option_label else str(x))
+            (str(x.id), _label_text(_raw_value(x, text)) if text else str(x))
             for x in await ctx.db.scalars(load_stmt)
         ]
     options: list[tuple[str, str]] = ctx.memo[cache]
@@ -116,17 +116,25 @@ async def choices(
         term = ctx.params.get("q", "").strip()
         ctx.memo["matches"] = []
         if len(term) >= getattr(widget, "min_chars", ui.Autocomplete.min_chars):
-            label = option_label or next(
+            search_col = text or next(
                 (k for k in ("name", "display_name", "title", "code") if k in fields(target)), None
             )
-            if label:
-                stmt = stmt.where(field(target, label).icontains(term, autoescape=True))
+            if search_col:
+                rels, col_expr = path(target, search_col)
+                for rel in rels:
+                    stmt = stmt.outerjoin(rel)
+                stmt = stmt.where(col_expr.icontains(term, autoescape=True))
             elif (parsed := _valid_int_id(term)) is not None:
                 stmt = stmt.where(target.id == parsed)
             else:
                 return None
             stmt = stmt.limit(getattr(widget, "limit", ui.Autocomplete.limit))
-            ctx.memo["matches"] = [(x.id, str(x)) for x in await ctx.db.scalars(stmt)]
+            if text:
+                stmt = stmt.options(*loaders(target, [text]))
+            ctx.memo["matches"] = [
+                (x.id, _label_text(_raw_value(x, text)) if text else str(x))
+                for x in await ctx.db.scalars(stmt)
+            ]
     return None
 
 
@@ -164,11 +172,11 @@ async def multi_choices(
                     )
                 )
             return [], [], {str(pk) for pk in valid}
-        option_label = widget.option_label
+        text = widget.text
         if isinstance(widget, ui.TreeSelect):
             groups = widget.group_columns()
-            if option_label:
-                cols = list(dict.fromkeys([*groups, option_label, "id"]))
+            if text:
+                cols = list(dict.fromkeys([*groups, text, "id"]))
                 q = Query(target, select=cols, order_by=cols).compile(ctx, base=base_stmt)
                 rows = (await ctx.db.execute(q)).mappings()
                 nodes = build_tree(
@@ -176,7 +184,7 @@ async def multi_choices(
                         (
                             tuple(_label_text(row[g]) for g in groups),
                             str(row["id"]),
-                            _label_text(row[option_label]),
+                            _label_text(row[text]),
                         )
                         for row in rows
                     ]
@@ -198,12 +206,12 @@ async def multi_choices(
                     ]
                 )
             return [], nodes, set()
-        order = [option_label, "id"] if option_label else ["id"]
+        order = [text, "id"] if text else ["id"]
         q = Query(target, order_by=order).compile(ctx, base=base_stmt)
-        if option_label:
-            q = q.options(*loaders(target, [option_label]))
+        if text:
+            q = q.options(*loaders(target, [text]))
         opts = [
-            (str(x.id), _label_text(_raw_value(x, option_label)) if option_label else str(x))
+            (str(x.id), _label_text(_raw_value(x, text)) if text else str(x))
             for x in await ctx.db.scalars(q)
         ]
         return opts, [], {k for k, _ in opts}

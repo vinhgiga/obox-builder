@@ -341,8 +341,8 @@ class Registry:
                 target = self.database.models[next(iter(col.foreign_keys)).column.table.name]
                 if widget.where and not callable(widget.where):
                     where(target, widget.where)
-                if widget.option_label:
-                    path(target, widget.option_label)
+                if widget.text:
+                    path(target, widget.text)
                 if isinstance(widget, ui.TreeSelect):
                     for group_col in widget.group_columns():
                         path(target, group_col)

@@ -130,7 +130,7 @@ async def test_labeled_controls(make_client, monkeypatch):
     class Controls(ViewNode):
         term = c.TextInput("Search", show_label=True, description="By code")
         scope = c.RadioGroup("Scope", options={"a": "All", "b": "Some"}, default="b")
-        device = c.RadioGroup("Device", data=Item, option_label="name")
+        device = c.RadioGroup("Device", data=Item, text="name")
 
     monkeypatch.setattr(ExecutionGrid, "toolbar", Controls)
     async with make_client() as client:
@@ -172,3 +172,53 @@ async def test_segmented_control(make_client, monkeypatch):
         assert 'value="A" checked' in part.text
         assert 'name="f.item.category"' in part.text
         assert "Pump" in part.text
+
+
+async def test_select_label_decoupled_from_text(make_client, monkeypatch):
+    import pytest
+
+    for cls in (c.Select, c.MultiSelect, c.TreeSelect, c.Autocomplete, c.RadioGroup):
+        with pytest.raises(TypeError, match="use 'text'"):
+            cls("UI Label", data=Item, option_label="name")
+
+    class Controls(ViewNode):
+        by_id = c.Select("UI Label", data=Item, show_label=True)
+        by_cat = c.Select("Category Label", data=Item, value="category", show_label=True)
+        multi = c.MultiSelect("Thiết bị", data=Item, value="code", text="name")
+        tree = c.TreeSelect("Tree Label", data=Item, group_by="category")
+        radio = c.RadioGroup("Radio Label", data=Item)
+        auto = c.Autocomplete("Auto Label", data=Item)
+
+    monkeypatch.setattr(ExecutionGrid, "toolbar", Controls)
+    async with make_client() as client:
+        await login(client, "admin")
+        path = "/checksheet/execution/_c/"
+
+        # value="id", no text -> uses str(Item) and renders UI label
+        html_id = (await client.get(path + "by_id")).text
+        assert "UI Label" in html_id
+        assert "Motor" in html_id
+
+        # value="category", no text -> renders UI label and distinct category values
+        html_cat = (await client.get(path + "by_cat")).text
+        assert "Category Label" in html_cat
+        assert '<option value="A">A</option>' in html_cat
+
+        # MultiSelect uses label for UI and text for option display
+        html_multi = (await client.get(path + "multi")).text
+        assert "Thiết bị" in html_multi
+        assert "Motor" in html_multi
+        assert 'value="AX"' in html_multi
+
+        # TreeSelect & RadioGroup default to str(Item) when value="id" and text is omitted
+        html_tree = (await client.get(path + "tree")).text
+        assert "Tree Label" in html_tree
+        assert "Motor" in html_tree
+
+        html_radio = (await client.get(path + "radio")).text
+        assert "Radio Label" in html_radio
+        assert "Motor" in html_radio
+
+        # Autocomplete with value="id" and no text searches default cols and returns str(Item)
+        html_auto = (await client.get(path + "auto/options?q=Mo")).text
+        assert "Motor" in html_auto

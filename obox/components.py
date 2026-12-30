@@ -22,7 +22,7 @@ from .core import call
 from .db import Choices, Model
 from .i18n import gettext_noop
 from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
-from .screens import bulk, link, related_route, value
+from .screens import bulk, fields, link, related_route, value
 from .views import CreateView, DeleteView, Page, uses_layout
 
 
@@ -114,6 +114,14 @@ def date_labels(ctx: Context, model: Any, key: Bucket, condition: Any) -> list[s
     return labels
 
 
+def _attr_value(obj: Any, dotted: str) -> Any:
+    for part in dotted.split("."):
+        if obj is None:
+            return None
+        obj = getattr(obj, part)
+    return obj
+
+
 def _choice_text(raw: Any) -> str:
     if raw is None:
         return ""
@@ -196,7 +204,30 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                 )
             return {"nodes": [{"value": str(k), "label": str(v)} for k, v in opts]}
         groups = c.group_columns()
-        label_col = c.option_label if c.option_label is not None else (c.label or c.value)
+        if c.text is None and c.value == "id":
+            stmt = (
+                Query(
+                    m,
+                    where=condition,
+                    order_by=[*groups, "id"],
+                    search=c.query.search if c.query else None,
+                )
+                .compile(ctx)
+                .options(*loaders(m, groups))
+            )
+            return {
+                "nodes": build_tree(
+                    [
+                        (
+                            tuple(_choice_text(_attr_value(row, g)) for g in groups),
+                            str(row.id),
+                            str(row),
+                        )
+                        for row in await ctx.db.scalars(stmt)
+                    ]
+                )
+            }
+        label_col = c.text or c.value
         cols = list(dict.fromkeys([*groups, label_col, c.value]))
         stmt = (
             Query(
@@ -236,6 +267,30 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                 if isinstance(c.options, Mapping)
                 else [(x, x) for x in c.options]
             }
+        if c.text is None and c.value == "id":
+            stmt = Query(
+                m,
+                where=condition,
+                order_by=["id"],
+                search=c.query.search if c.query else None,
+            ).compile(ctx)
+            if isinstance(c, ui.Autocomplete):
+                term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip()
+                if not options or len(term) < c.min_chars:
+                    return {"options": []}
+                if term:
+                    search_col = next(
+                        (k for k in ("name", "display_name", "title", "code") if k in fields(m)),
+                        None,
+                    )
+                    if search_col:
+                        stmt = stmt.where(field(m, search_col).icontains(term, autoescape=True))
+                    elif term.isdecimal() and len(term) <= 10 and int(term) <= 2**31 - 1:
+                        stmt = stmt.where(m.id == int(term))
+                    else:
+                        return {"options": []}
+                stmt = stmt.limit(c.limit)
+            return {"options": [(row.id, str(row)) for row in await ctx.db.scalars(stmt)]}
         cols = c.option_columns()
         stmt = (
             Query(
@@ -253,13 +308,15 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
             if not options or len(term) < c.min_chars:
                 return {"options": []}
             if term:
-                text_cols = [col for col in cols if isinstance(field(m, col).type, String)]
+                text_cols = [col for col in cols if isinstance(path(m, col)[1].type, String)]
                 if text_cols:
                     stmt = stmt.where(
-                        or_(*(field(m, col).icontains(term, autoescape=True) for col in text_cols))
+                        or_(
+                            *(path(m, col)[1].icontains(term, autoescape=True) for col in text_cols)
+                        )
                     )
             stmt = stmt.limit(c.limit)
-        return {"options": [(r[0], r[-1]) for r in await ctx.db.execute(stmt)]}
+        return {"options": [(r[0], _choice_text(r[-1])) for r in await ctx.db.execute(stmt)]}
     if m is None:
         handler = getattr(c, "render", None)
         return {"custom": await call(handler, ctx, ctx.queryset)} if handler else {}

@@ -222,18 +222,38 @@ class Switch(TextInput):
 class Select(TextInput):
     kind = "select"
     value = "id"
-    option_label: str | None = None
+    text: str | None = None
     options: Sequence[Any] | Mapping[str, str] | type[Enum] = ()
 
+    def __init__(
+        self,
+        label: str = "",
+        *,
+        value: str = _UNSET,
+        text: str | None = _UNSET,
+        options: Sequence[Any] | Mapping[str, str] | type[Enum] = _UNSET,
+        **kw: Any,
+    ):
+        if "option_label" in kw:
+            raise TypeError(
+                f"{type(self).__name__}() got unexpected keyword argument 'option_label'; "
+                "use 'text'"
+            )
+        if value is not _UNSET:
+            kw["value"] = value
+        if text is not _UNSET:
+            kw["text"] = text
+        if options is not _UNSET:
+            kw["options"] = options
+        super().__init__(label, **kw)
+
     def option_columns(self) -> list[str]:
-        col = self.option_label if self.option_label is not None else self.label
-        return list(dict.fromkeys([self.value, col or self.value]))
+        return list(dict.fromkeys([self.value, self.text or self.value]))
 
 
 class RadioGroup(Select):
     kind = "radio"
     show_label = True
-    option_label = ""
     option_descriptions: Mapping[str, str] = {}
     default: Any = None
 
