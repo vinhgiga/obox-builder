@@ -304,7 +304,7 @@ class Registry:
             label = pkg.split(".")[-1]
             if label not in self.apps:
                 tabs = [
-                    Tab(s.title or s.name, [s.name])
+                    Tab(s.title or s.name)[s.name]
                     for s in self.routes.values()
                     if s.name.startswith(label + ".") and s.action == "list"
                 ]

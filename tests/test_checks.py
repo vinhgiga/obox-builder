@@ -41,7 +41,7 @@ def test_tabs_reject_view_classes(monkeypatch):
     monkeypatch.setattr(
         apps.ChecksheetConfig,
         "tabs",
-        [obox.Tab("Old format", [views.ExecutionGrid])],
+        [obox.Tab("Old format")[views.ExecutionGrid]],
     )
     with pytest.raises(ValueError, match="Invalid tab route"):
         obox.create_app(obox.Settings(SECRET_KEY="test", INSTALLED_APPS=settings.INSTALLED_APPS))

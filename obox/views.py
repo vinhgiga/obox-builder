@@ -3,8 +3,8 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Self, cast
 
 if TYPE_CHECKING:
     from .db import Model
@@ -219,7 +219,19 @@ class AppConfig:
 @dataclass
 class Tab:
     title: str
-    routes: list[str]
+    routes: list[str] = field(default_factory=list[str])
+
+    def __getitem__(self, routes: str | Sequence[str]) -> Self:
+        if self.routes:
+            raise TypeError("Tab already has routes")
+        items = (
+            [routes]
+            if isinstance(routes, str)
+            else list(routes)
+            if isinstance(routes, (list, tuple))
+            else [cast("str", routes)]
+        )
+        return type(self)(self.title, items)
 
 
 ACTIONS = {

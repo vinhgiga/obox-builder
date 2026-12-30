@@ -522,8 +522,8 @@ async def save_role_permissions(ctx: Context, obj: Role):
 
 class AuthConfig(AppConfig):
     tabs = [
-        Tab("Users", ["auth.user.list"]),
-        Tab("Roles", ["auth.role.list"]),
+        Tab("Users")["auth.user.list"],
+        Tab("Roles")["auth.role.list"],
     ]
 
 

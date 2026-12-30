@@ -236,7 +236,7 @@ async def test_custom_routes_path_params_url_order_tabs_and_render_page(make_cli
     monkeypatch.setattr(
         apps.ChecksheetConfig,
         "tabs",
-        [*apps.ChecksheetConfig.tabs, obox.Tab("Công cụ", ["checksheet.custom_tool"])],
+        [*apps.ChecksheetConfig.tabs, obox.Tab("Công cụ")["checksheet.custom_tool"]],
     )
 
     async with make_client() as c:
