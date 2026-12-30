@@ -91,7 +91,7 @@ async def test_shared_queryset(make_client, monkeypatch):
         assert queryset is ctx.queryset
         calls.append([row.id for row in await ctx.db.scalars(queryset)])
 
-    def restrict(ctx, queryset):
+    def restrict(self, ctx, queryset):
         return queryset.where(Execution.id == 1)
 
     for view in (ExecutionGrid, ExecutionCalendar, ExecutionUpdate, Dashboard):
@@ -101,7 +101,9 @@ async def test_shared_queryset(make_client, monkeypatch):
             c.Button("Inspect", name="inspect_rows", onclick=inspect_rows),
             raising=False,
         )
-    monkeypatch.setattr(Dashboard, "get_queryset", lambda ctx, qs: ctx.q(Execution), raising=False)
+    monkeypatch.setattr(
+        Dashboard, "get_queryset", lambda self, ctx, qs: ctx.q(Execution), raising=False
+    )
     monkeypatch.setattr(ExecutionUpdate, "get_queryset", restrict, raising=False)
     monkeypatch.setattr(ExecutionGrid, "page_size", 1, raising=False)
     async with make_client() as client:

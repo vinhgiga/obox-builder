@@ -168,7 +168,7 @@ async def test_grid_toolbar(client, monkeypatch, tmp_path):
     assert 'id="c-clear--icon"' in html
     assert "grid-custom" not in (await client.get("/checksheet/template")).text
 
-    async def context(ctx, queryset):
+    async def context(self, ctx, queryset):
         return {"note": ctx.params["note"]}
 
     toolbar = client.reg.routes["checksheet.execution.list"].view.toolbar

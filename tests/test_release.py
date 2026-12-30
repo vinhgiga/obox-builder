@@ -43,7 +43,7 @@ async def test_files(shop, monkeypatch):
         assert (await c.get(url)).status_code == 404
     monkeypatch.setattr(EntryUpdate, "where", None)
     monkeypatch.setattr(
-        EntryUpdate, "get_queryset", lambda ctx, q: q.where(Entry.id == 2), raising=False
+        EntryUpdate, "get_queryset", lambda self, ctx, q: q.where(Entry.id == 2), raising=False
     )
     assert (await c.get(urls["line.txt"])).status_code == 404
     monkeypatch.delattr(EntryUpdate, "get_queryset")
@@ -81,7 +81,7 @@ async def test_scoped_write_and_hook_error(shop, monkeypatch):
         assert not await db.scalar(select(Attachment))
     assert not list(shop.reg.settings.MEDIA_ROOT.glob("*/*/*"))
 
-    def broken(ctx, obj):
+    def broken(self, ctx, obj):
         raise ValueError("broken hook")
 
     monkeypatch.setattr(EntryCreate, "clean", broken, raising=False)

@@ -127,8 +127,11 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
 
     @route()
     class ScheduleCreate(ScheduleFormBase, CreateView):
-        before_create = staticmethod(_before_create)
-        after_create = staticmethod(_after_create)
+        async def before_create(self, ctx: Context, obj: TsSchedule) -> None:
+            await _before_create(ctx, obj)
+
+        async def after_create(self, ctx: Context, obj: TsSchedule) -> None:
+            await _after_create(ctx, obj)
 
     @route()
     class ScheduleUpdate(ScheduleFormBase, UpdateView):

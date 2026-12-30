@@ -159,8 +159,7 @@ class CalendarView(View):
     modal = True
     event_limit = 3
 
-    @staticmethod
-    def event(obj: Any) -> CalendarEvent | None:
+    def event(self, obj: Any) -> CalendarEvent | None:
         return None
 
 
@@ -179,8 +178,7 @@ class _DeleteBottomToolbar(ViewNode):
 class DetailView(View):
     action = "read"
 
-    @staticmethod
-    def can_read(ctx: Any, obj: Any) -> Any:
+    def can_read(self, ctx: Any, obj: Any) -> Any:
         return True
 
 
@@ -188,8 +186,7 @@ class CreateView(View):
     action = "create"
     bottom_toolbar = _RecordBottomToolbar
 
-    @staticmethod
-    def can_create(ctx: Any) -> Any:
+    def can_create(self, ctx: Any) -> Any:
         return True
 
 
@@ -197,8 +194,7 @@ class UpdateView(View):
     action = "update"
     bottom_toolbar = _RecordBottomToolbar
 
-    @staticmethod
-    def can_update(ctx: Any, obj: Any) -> Any:
+    def can_update(self, ctx: Any, obj: Any) -> Any:
         return True
 
 
@@ -206,8 +202,7 @@ class DeleteView(View):
     action = "delete"
     bottom_toolbar = _DeleteBottomToolbar
 
-    @staticmethod
-    def can_delete(ctx: Any, obj: Any) -> Any:
+    def can_delete(self, ctx: Any, obj: Any) -> Any:
         return True
 
 

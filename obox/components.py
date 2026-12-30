@@ -607,13 +607,13 @@ async def visible(
                 if ctx.spec.action != "update" or ctx.obj is None:
                     return False
                 if issubclass(dest.view, DeleteView) and not await call(
-                    dest.view.can_delete, ctx, ctx.obj
+                    ctx.view_instance(dest.view).can_delete, ctx, ctx.obj
                 ):
                     return False
             elif (
                 c.action == "create"
                 and issubclass(dest.view, CreateView)
-                and not await call(dest.view.can_create, ctx)
+                and not await call(ctx.view_instance(dest.view).can_create, ctx)
             ):
                 return False
             if _needs_id(dest.path) and (ctx.obj is None or not getattr(ctx.obj, "id", None)):
@@ -630,7 +630,7 @@ async def visible(
                 if (
                     c.destination == "create"
                     and issubclass(dest.view, CreateView)
-                    and not await call(dest.view.can_create, ctx)
+                    and not await call(ctx.view_instance(dest.view).can_create, ctx)
                 ):
                     return False
             elif c.destination == "next":
@@ -831,7 +831,7 @@ async def render_layout(
     *,
     extra_context: dict[str, Any] | None = None,
 ) -> tuple[Markup, dict[str, str]]:
-    tree = await call(owner().layout, ctx)
+    tree = await call(ctx.view_instance(owner).layout, ctx)
     if tree is None:
         return Markup(""), {}
     if not isinstance(tree, (ui.LayoutNode, ui.Component, Markup, str)):
@@ -884,7 +884,7 @@ async def node_context(ctx: Context) -> dict[str, Any]:
     nodes = ctx.reg.nodes[view]
     extra: dict[str, Any] = {}
     for node in (view, view.toolbar, view.bottom_toolbar):
-        if hook := getattr(node, "context", None):
+        if node and (hook := getattr(ctx.view_instance(node), "context", None)):
             extra.update(await call(hook, ctx, ctx.queryset) or {})
     toolbar_keys: set[str] = set(ui.graph(view.toolbar)) if view.toolbar else set()
     bottom_keys: set[str] = set(ui.graph(view.bottom_toolbar)) if view.bottom_toolbar else set()

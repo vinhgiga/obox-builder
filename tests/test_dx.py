@@ -511,8 +511,7 @@ async def test_bottom_toolbar_and_default_save_options(monkeypatch, tmp_path):
         template_name = "custom_bottom.html"
         save = Save("From Template")
 
-        @staticmethod
-        def context(ctx: Context, queryset):
+        def context(self, ctx: Context, queryset):
             return {"bottom_note": "Custom Footer"}
 
     @route(path="/dxbt/item/new", name="dxbt.item.create")
@@ -833,8 +832,7 @@ async def test_view_can_hooks_and_context_actions(monkeypatch, tmp_path):
         model = ApprovalDoc
         fields = ["title"]
 
-        @staticmethod
-        def can_create(ctx: Context) -> bool:
+        def can_create(self, ctx: Context) -> bool:
             return ctx.params.get("deny") != "1"
 
     @route(path="/dxcan/doc/{id}", name="dxcan.doc.read")
@@ -842,8 +840,7 @@ async def test_view_can_hooks_and_context_actions(monkeypatch, tmp_path):
         model = ApprovalDoc
         fields = ["title", "approved"]
 
-        @staticmethod
-        def can_read(ctx: Context, obj: ApprovalDoc) -> bool:
+        def can_read(self, ctx: Context, obj: ApprovalDoc) -> bool:
             return obj.title != "Secret"
 
     @route(path="/dxcan/doc/{id}/edit", name="dxcan.doc.update")
@@ -852,8 +849,7 @@ async def test_view_can_hooks_and_context_actions(monkeypatch, tmp_path):
         fields = ["title"]
         bottom_toolbar = CustomActionsToolbar
 
-        @staticmethod
-        def can_update(ctx: Context, obj: ApprovalDoc) -> bool:
+        def can_update(self, ctx: Context, obj: ApprovalDoc) -> bool:
             return not obj.approved and obj.title != "NotReady"
 
     @route(path="/dxcan/doc/{id}/delete", name="dxcan.doc.delete")
@@ -861,8 +857,7 @@ async def test_view_can_hooks_and_context_actions(monkeypatch, tmp_path):
         model = ApprovalDoc
         fields = ["title"]
 
-        @staticmethod
-        def can_delete(ctx: Context, obj: ApprovalDoc) -> bool:
+        def can_delete(self, ctx: Context, obj: ApprovalDoc) -> bool:
             return not obj.approved
 
     _register_temp_app(
@@ -956,3 +951,113 @@ async def test_view_can_hooks_and_context_actions(monkeypatch, tmp_path):
         assert f'href="/dxcan/doc/{id_open}/edit"' in grid_res.text
         assert f'href="/dxcan/doc/{id_done}"' in grid_res.text
         assert f'href="/dxcan/doc/{id_done}/edit"' not in grid_res.text
+
+
+async def test_view_method_hooks_self_super_and_isolation(monkeypatch, tmp_path):
+    events: list[tuple[str, object]] = []
+    seen_instances: list[int] = []
+
+    class BaseCreate(CreateView):
+        model = Item
+        fields = ["code", "category", "name"]
+
+        def can_create(self, ctx: Context) -> bool:
+            return ctx.params.get("block") != "1"
+
+        async def clean(self, ctx: Context, obj: Item) -> None:
+            self.tag = f"tag:{obj.code}"
+            seen_instances.append(id(self))
+
+    @route(path="/dxmeth/item/new", name="dxmeth.item.create")
+    class MethodCreate(BaseCreate):
+        def can_create(self, ctx: Context) -> bool:
+            return super().can_create(ctx) and ctx.params.get("deny") != "1"
+
+        async def after_create(self, ctx: Context, obj: Item) -> None:
+            events.append((self.tag, obj.code))
+            seen_instances.append(id(self))
+
+    @route(path="/dxmeth/static/new", name="dxmeth.static.create")
+    class StaticCreate(CreateView):
+        model = Item
+        fields = ["code", "category", "name"]
+
+        @staticmethod
+        def can_create(ctx: Context) -> bool:
+            return ctx.params.get("deny") != "1"
+
+    class MethodBulkForm(ViewNode):
+        def context(self, ctx: Context, rows, available):
+            self.note = f"count={len(rows)}"
+            return {"submit_label": f"Apply ({len(rows)})"}
+
+        def clean(self, ctx: Context, rows):
+            return {"bulk_tag": f"rows={len(rows)}"}
+
+    async def apply_bulk(ctx: Context, queryset):
+        events.append(("bulk", ctx.values.bulk_tag))
+
+    @route(path="/dxmeth/item", name="dxmeth.item.list")
+    class MethodGrid(GridView):
+        model = Item
+        fields = ["code", "name"]
+        act = Button("Bulk", selection=True, form=MethodBulkForm, onclick=apply_bulk)
+
+    _register_temp_app(
+        monkeypatch,
+        "dxmeth",
+        {
+            "MethodCreate": MethodCreate,
+            "StaticCreate": StaticCreate,
+            "MethodGrid": MethodGrid,
+        },
+    )
+
+    cfg = Settings(SECRET_KEY="test-meth", INSTALLED_APPS=["checksheet", "dxmeth"])
+    async with TestApp(cfg, tmp_path=tmp_path) as t:
+        admin = await t.create_user("admin", superuser=True)
+        await t.force_login(admin)
+
+        # super() chaining works on method hooks
+        assert (await t.get("/dxmeth/item/new?block=1")).status_code == 403
+        assert (await t.get("/dxmeth/item/new?deny=1")).status_code == 403
+
+        # Per-request self state flows from clean() -> after_create()
+        r1 = await t.post(
+            "/dxmeth/item/new",
+            data={"code": "M1", "category": "A", "name": "One"},
+        )
+        assert r1.status_code == 303
+        assert seen_instances[0] == seen_instances[1]
+
+        r2 = await t.post(
+            "/dxmeth/item/new",
+            data={"code": "M2", "category": "A", "name": "Two"},
+        )
+        assert r2.status_code == 303
+        assert seen_instances[2] == seen_instances[3]
+        assert events == [("tag:M1", "M1"), ("tag:M2", "M2")]
+
+        # @staticmethod hooks remain compatible
+        assert (await t.get("/dxmeth/static/new")).status_code == 200
+        assert (await t.get("/dxmeth/static/new?deny=1")).status_code == 403
+
+        # Bulk form ViewNode supports context() and clean() as instance methods
+        async with t.session() as db:
+            item = await db.scalar(select(Item).where(Item.code == "M1"))
+            assert item is not None
+            item_id = item.id
+
+        preview = await t.post(
+            "/dxmeth/item/_c/act", data={"_ids": json.dumps([item_id])}
+        )
+        assert preview.status_code == 200
+        assert "Apply (1)" in preview.text
+
+        applied = await t.post(
+            "/dxmeth/item/_c/act",
+            data={"_apply": "1", "_selected": [str(item_id)]},
+        )
+        assert applied.status_code == 204
+        assert events[-1] == ("bulk", "rows=1")
+

@@ -115,7 +115,8 @@ class TemplateCreate(TemplateForm, CreateView):
 
 @route()
 class TemplateUpdate(TemplateForm, UpdateView):
-    before_update = TemplateService.prepare_orders
+    async def before_update(self, ctx, obj):
+        await TemplateService.prepare_orders(ctx, obj)
 
 
 @route()
@@ -140,19 +141,24 @@ class ScheduleDetail(ScheduleBase, DetailView):
 @route()
 class ScheduleCreate(ScheduleBase, CreateView):
     form_overrides = {"interval_pattern": Textarea()}
-    after_create = ScheduleService.generate
+
+    async def after_create(self, ctx, obj):
+        await ScheduleService.generate(ctx, obj)
 
 
 @route()
 class ScheduleDelete(ScheduleBase, DeleteView):
-    before_delete = ScheduleService.purge_future
+    async def before_delete(self, ctx, obj):
+        await ScheduleService.purge_future(ctx, obj)
 
 
 @route()
 class ExecutionCreate(CreateView):
     model = Execution
     fields = ["item_id", "template_id", "planned_date"]
-    after_create = ExecutionService.create_items
+
+    async def after_create(self, ctx, obj):
+        await ExecutionService.create_items(ctx, obj)
 
 
 @route()
@@ -160,8 +166,7 @@ class ExecutionDelete(DeleteView):
     model = Execution
     fields = ["planned_date"]
 
-    @staticmethod
-    def can_delete(ctx, obj):
+    def can_delete(self, ctx, obj):
         return obj.approved_at is None
 
 
@@ -214,8 +219,7 @@ class ExecutionBottomToolbar(ViewNode):
 class ExecutionUpdate(Sheet, UpdateView):
     bottom_toolbar = ExecutionBottomToolbar
 
-    @staticmethod
-    def can_update(ctx, obj):
+    def can_update(self, ctx, obj):
         return obj.approved_at is None
 
 

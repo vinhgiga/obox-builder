@@ -224,7 +224,7 @@ async def bulk(ctx: Context, action: Button):
             "options": [(str(row.id), str(row)) for row in choices],
             "submit_label": form_cls.submit_label,
         }
-        if hook := getattr(form_cls, "context", None):
+        if hook := getattr(ctx.view_instance(form_cls), "context", None):
             extra.update(await call(hook, ctx, rows, available) or {})
         if uses_layout(form_cls):
             form_html, form_parts = await render_layout(
@@ -325,7 +325,7 @@ async def bulk(ctx: Context, action: Button):
                     if node.data is not None:
                         val = coerce(field(node.data, node.value), str(val), ctx)
             values[name] = val
-        if clean_hook := getattr(form_cls, "clean", None):
+        if clean_hook := getattr(ctx.view_instance(form_cls), "clean", None):
             cleaned = await call(clean_hook, ctx, rows)
             if cleaned:
                 values.update(cleaned)
@@ -424,8 +424,11 @@ async def grid(ctx: Context):
             and update_view is not None
             and (
                 obj is None
-                or await call(update_view.can_update, ctx, obj)
-                or (delete_view is not None and await call(delete_view.can_delete, ctx, obj))
+                or await call(ctx.view_instance(update_view).can_update, ctx, obj)
+                or (
+                    delete_view is not None
+                    and await call(ctx.view_instance(delete_view).can_delete, ctx, obj)
+                )
             )
         ):
             return ctx.url(update_spec.name, id=pk)
@@ -492,13 +495,13 @@ async def grid(ctx: Context):
     previous: list[Any] = []
 
     async def row_action_allowed(action: ui.Link, obj: Any) -> bool:
-        target_view = ctx.reg.routes[action.target].view
-        if issubclass(target_view, UpdateView):
-            return bool(await call(target_view.can_update, ctx, obj))
-        if issubclass(target_view, DeleteView):
-            return bool(await call(target_view.can_delete, ctx, obj))
-        if issubclass(target_view, DetailView):
-            return bool(await call(target_view.can_read, ctx, obj))
+        target_obj = ctx.view_instance(ctx.reg.routes[action.target].view)
+        if isinstance(target_obj, UpdateView):
+            return bool(await call(target_obj.can_update, ctx, obj))
+        if isinstance(target_obj, DeleteView):
+            return bool(await call(target_obj.can_delete, ctx, obj))
+        if isinstance(target_obj, DetailView):
+            return bool(await call(target_obj.can_read, ctx, obj))
         return True
 
     for obj, *flags in await ctx.db.execute(
@@ -577,7 +580,7 @@ async def grid(ctx: Context):
         and ctx.has_perm(create_spec.perm)
         and (
             not issubclass(create_spec.view, CreateView)
-            or await call(create_spec.view.can_create, ctx)
+            or await call(ctx.view_instance(create_spec.view).can_create, ctx)
         )
         else None
     )
@@ -630,7 +633,8 @@ async def month(ctx: Context):
         return await partial(ctx)
     cal_fields = field_names(v) or ()
     stmt = ctx.queryset.options(*loaders(m, cal_fields))
-    format_event = v.event if issubclass(v, CalendarView) else None
+    cal_view = ctx.view_instance(v)
+    format_event = cal_view.event if isinstance(cal_view, CalendarView) else None
     update_spec = related_route(ctx, m, "update")
     update_view = (
         update_spec.view
@@ -655,8 +659,11 @@ async def month(ctx: Context):
             if update_spec is not None
             and update_view is not None
             and (
-                await call(update_view.can_update, ctx, obj)
-                or (delete_view is not None and await call(delete_view.can_delete, ctx, obj))
+                await call(ctx.view_instance(update_view).can_update, ctx, obj)
+                or (
+                    delete_view is not None
+                    and await call(ctx.view_instance(delete_view).can_delete, ctx, obj)
+                )
             )
             else link(ctx, m, "read", obj.id)
         )
@@ -698,7 +705,7 @@ async def prepare_queryset(ctx: Context):
     view = ctx.spec.view
     if hasattr(view, "model"):
         ctx.queryset = Query(view.model, where=view.where).compile(ctx)
-    if hook := getattr(view, "get_queryset", None):
+    if hook := getattr(ctx.view_instance(view), "get_queryset", None):
         ctx.queryset = await call(hook, ctx, ctx.queryset)
     ctx.base_queryset = ctx.queryset
 

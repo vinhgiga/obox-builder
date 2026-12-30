@@ -35,10 +35,10 @@ async def test_calendar_events(client, monkeypatch):
     monkeypatch.setattr(ExecutionCalendar, "modal", False)
     monkeypatch.setattr(ExecutionCalendar, "event_limit", 1)
 
-    def event(obj):
+    def event(self, obj):
         return CalendarEvent(f"{obj.item.code} · <Test>", "Running", "orange", "NG", "danger")
 
-    monkeypatch.setattr(ExecutionCalendar, "event", staticmethod(event))
+    monkeypatch.setattr(ExecutionCalendar, "event", event)
     html = (await client.get("/checksheet/execution/calendar")).text
     assert html.count('class="badge bg-orange-lt event"') == 2
     assert html.count('class="text-danger">NG</b>') == 2

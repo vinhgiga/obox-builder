@@ -470,6 +470,12 @@ class Context:
     def actions(self) -> RecordActions:
         return RecordActions(self)
 
+    def view_instance[T: ViewNode](self, cls: type[T]) -> T:
+        key = ("view", cls)
+        if key not in self.memo:
+            self.memo[key] = cls()
+        return cast("T", self.memo[key])
+
     @property
     def request(self) -> Request:
         if self._request is None:

@@ -252,16 +252,13 @@ class UserCreate(CreateView):
     fields = ["username", "display_name", "email", "is_active"]
     template_name = "user_admin.html"
 
-    @staticmethod
-    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+    async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await user_context(ctx, ctx.obj)
 
-    @staticmethod
-    async def clean(ctx: Context, obj: User):
+    async def clean(self, ctx: Context, obj: User):
         await save_user(ctx, obj, creating=True)
 
-    @staticmethod
-    async def after_create(ctx: Context, obj: User):
+    async def after_create(self, ctx: Context, obj: User):
         await save_user_roles(ctx, obj)
 
 
@@ -272,16 +269,13 @@ class UserUpdate(UpdateView):
     readonly_fields = ["is_superuser"]
     template_name = "user_admin.html"
 
-    @staticmethod
-    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+    async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await user_context(ctx, ctx.obj)
 
-    @staticmethod
-    async def clean(ctx: Context, obj: User):
+    async def clean(self, ctx: Context, obj: User):
         await save_user(ctx, obj, creating=False)
 
-    @staticmethod
-    async def after_update(ctx: Context, obj: User):
+    async def after_update(self, ctx: Context, obj: User):
         await save_user_roles(ctx, obj)
 
 
@@ -306,16 +300,13 @@ class RoleCreate(CreateView):
     fields = ["name"]
     template_name = "role_admin.html"
 
-    @staticmethod
-    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+    async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await role_context(ctx, ctx.obj)
 
-    @staticmethod
-    async def clean(ctx: Context, obj: Role):
+    async def clean(self, ctx: Context, obj: Role):
         await queue_role_permissions(ctx, obj)
 
-    @staticmethod
-    async def after_create(ctx: Context, obj: Role):
+    async def after_create(self, ctx: Context, obj: Role):
         await save_role_permissions(ctx, obj)
 
 
@@ -325,23 +316,19 @@ class RoleUpdate(UpdateView):
     fields = ["name"]
     template_name = "role_admin.html"
 
-    @staticmethod
-    async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
+    async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await role_context(ctx, ctx.obj)
 
-    @staticmethod
-    async def clean(ctx: Context, obj: Role):
+    async def clean(self, ctx: Context, obj: Role):
         await queue_role_permissions(ctx, obj)
 
-    @staticmethod
-    async def after_update(ctx: Context, obj: Role):
+    async def after_update(self, ctx: Context, obj: Role):
         await save_role_permissions(ctx, obj)
 
 
 @route()
 class RoleDelete(DeleteView):
-    @staticmethod
-    async def before_delete(ctx: Context, obj: Role):
+    async def before_delete(self, ctx: Context, obj: Role):
         await check_roles(ctx, {obj.id})
 
     model = Role

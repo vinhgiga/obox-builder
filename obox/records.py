@@ -472,7 +472,7 @@ async def _toolbar_save(ctx: Context, view: type[View], intent: str) -> ui.Save 
     tb = view.bottom_toolbar
     if not tb or not uses_layout(tb):
         return None
-    tree = await call(tb().layout, ctx)
+    tree = await call(ctx.view_instance(tb).layout, ctx)
     leaves = (
         [tree]
         if isinstance(tree, ui.Component)
@@ -488,6 +488,7 @@ async def record(ctx: Context):
     from .components import partial, permitted
 
     v = ctx.spec.view
+    view = ctx.view_instance(v)
     m = v.model
     mode = ctx.spec.action
     post = ctx.request.method == "POST" and "component" not in ctx.request.path_params
@@ -503,7 +504,7 @@ async def record(ctx: Context):
                 raise HTTPException(403)
         elif not (v.bottom_toolbar and uses_layout(v.bottom_toolbar)):
             raise HTTPException(403)
-    if mode == "create" and issubclass(v, CreateView) and not await call(v.can_create, ctx):
+    if mode == "create" and isinstance(view, CreateView) and not await call(view.can_create, ctx):
         raise HTTPException(403)
     obj: Model = m()
     sections = field_sections(v)
@@ -551,15 +552,15 @@ async def record(ctx: Context):
         if button is None or not permitted(ctx, button, nodes):
             raise HTTPException(403)
     if pk is not None:
-        if mode == "read" and issubclass(v, DetailView):
-            if not await call(v.can_read, ctx, obj):
+        if mode == "read" and isinstance(view, DetailView):
+            if not await call(view.can_read, ctx, obj):
                 raise HTTPException(403)
-        elif mode == "update" and issubclass(v, UpdateView):
-            can_update = bool(await call(v.can_update, ctx, obj))
+        elif mode == "update" and isinstance(view, UpdateView):
+            can_update = bool(await call(view.can_update, ctx, obj))
             if post and not can_update:
                 raise HTTPException(409)
-        elif mode == "delete" and issubclass(v, DeleteView):
-            can_delete = bool(await call(v.can_delete, ctx, obj))
+        elif mode == "delete" and isinstance(view, DeleteView):
+            can_delete = bool(await call(view.can_delete, ctx, obj))
             if post and not can_delete:
                 raise HTTPException(409)
     readonly = (mode == "update" and not can_update) or mode in ("read", "delete")
@@ -660,23 +661,23 @@ async def record(ctx: Context):
                         setattr(target_obj, k, val)
                     objs.append(target_obj)
         if mode == "delete":
-            await call(getattr(v, "before_" + mode, None), ctx, obj)
+            await call(getattr(view, "before_" + mode, None), ctx, obj)
             await purge(ctx, obj)
             await ctx.db.delete(obj)
             await ctx.db.flush()
-            await call(getattr(v, "after_" + mode, None), ctx, obj)
+            await call(getattr(view, "after_" + mode, None), ctx, obj)
             await ctx.db.flush()
         else:
             for item in objs:
                 ctx.obj = item
-                await call(getattr(v, "before_" + mode, None), ctx, item)
+                await call(getattr(view, "before_" + mode, None), ctx, item)
                 if mode == "create":
                     if isinstance(item, Stamped):
                         if not ctx.user.id:
                             raise HTTPException(403)
                         item.created_by_id = ctx.user.id
                     ctx.add(item)
-                await call(getattr(v, "clean", None), ctx, item)
+                await call(getattr(view, "clean", None), ctx, item)
             await ctx.db.flush()
             if save:
                 for row, controls in [
@@ -702,7 +703,7 @@ async def record(ctx: Context):
                 await call(button.onclick, ctx, ctx.queryset)
             for item in objs:
                 ctx.obj = item
-                await call(getattr(v, "after_" + mode, None), ctx, item)
+                await call(getattr(view, "after_" + mode, None), ctx, item)
             await ctx.db.flush()
 
             if save:
