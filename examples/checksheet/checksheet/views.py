@@ -193,6 +193,10 @@ class ExecutionDelete(DeleteView):
     model = Execution
     fields = ["planned_date"]
 
+    @staticmethod
+    def can_delete(ctx, obj):
+        return obj.approved_at is None
+
 
 class Sheet:
     model = Execution
@@ -218,7 +222,6 @@ class ExecutionRead(Sheet, DetailView):
 class ExecutionBottomToolbar(ViewNode):
     all_ok = Button("Tất cả OK", fill=("[name$=-status]", "OK"))
     smart_fill = Button("Điền gợi ý", onclick=ExecutionService.smart_fill, variant="outline")
-    save = Save()
     approve = Save(
         "Phê duyệt",
         perm="checksheet.execution.approve",
@@ -226,20 +229,21 @@ class ExecutionBottomToolbar(ViewNode):
         onclick=ExecutionService.approve,
         message="Cần ngày kiểm tra và trạng thái cho mọi hạng mục",
     )
-    delete = Link(
-        action="delete", label="Delete", icon="ti-trash", color="danger", variant="outline"
-    )
 
     def layout(self, ctx):
         return Group(justify="between")[
-            Group(gap="sm")[self.all_ok, self.smart_fill, self.save, self.approve],
-            self.delete,
+            Group(gap="sm")[self.all_ok, self.smart_fill, ctx.actions.save, self.approve],
+            ctx.actions.delete,
         ]
 
 
 @route()
 class ExecutionUpdate(Sheet, UpdateView):
     bottom_toolbar = ExecutionBottomToolbar
+
+    @staticmethod
+    def can_update(ctx, obj):
+        return obj.approved_at is None
 
 
 class ExecutionToolbar(ViewNode):

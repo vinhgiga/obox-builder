@@ -122,7 +122,7 @@ async def test_shared_queryset(make_client, monkeypatch):
         assert (
             await client.post("/checksheet/execution/2/edit/_c/inspect_rows")
         ).status_code == 404
-        assert (await client.post(EDIT + "/_c/save")).status_code == 405
+        assert (await client.post(EDIT + "/_c/all_ok")).status_code == 405
         assert not calls
 
 

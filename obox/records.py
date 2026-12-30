@@ -24,7 +24,7 @@ from .i18n import gettext_noop
 from .query import Query, coerce, field, loaders, path, where
 from .screens import fields, foreign_labels, link, related_route, render, value
 from .uploads import files, is_attachment, purge
-from .views import field_sections
+from .views import CreateView, DeleteView, DetailView, UpdateView, View, field_sections, uses_layout
 from .web import redirect
 
 
@@ -460,6 +460,22 @@ async def inputs(
     return result
 
 
+async def _toolbar_save(ctx: Context, view: type[View], intent: str) -> ui.Save | None:
+    tb = view.bottom_toolbar
+    if not tb or not uses_layout(tb):
+        return None
+    tree = await call(tb().layout, ctx)
+    leaves = (
+        [tree]
+        if isinstance(tree, ui.Component)
+        else (list(tree.iter_components()) if isinstance(tree, ui.LayoutNode) else [])
+    )
+    for comp in leaves:
+        if isinstance(comp, ui.Save) and getattr(comp, "name", None) == intent:
+            return comp
+    return None
+
+
 async def record(ctx: Context):
     from .components import partial, permitted
 
@@ -471,14 +487,16 @@ async def record(ctx: Context):
     nodes = ctx.reg.nodes[v]
     intent = ctx.text("intent") if post else ""
     button = nodes.get(intent)
-    if intent and (
-        mode not in ("create", "update")
-        or not isinstance(button, ui.Save)
-        or not permitted(ctx, button, nodes)
-    ):
+    if intent:
+        if mode not in ("create", "update"):
+            raise HTTPException(403)
+        if button is not None:
+            if not isinstance(button, ui.Save) or not permitted(ctx, button, nodes):
+                raise HTTPException(403)
+        elif not (v.bottom_toolbar and uses_layout(v.bottom_toolbar)):
+            raise HTTPException(403)
+    if mode == "create" and issubclass(v, CreateView) and not await call(v.can_create, ctx):
         raise HTTPException(403)
-    lock = getattr(getattr(m, "_policy", None), "lock_when", None)
-    locked = False
     obj: Model = m()
     sections = field_sections(v)
     declared_names = (
@@ -486,7 +504,16 @@ async def record(ctx: Context):
         if sections is not None
         else None
     )
+    can_update = True
+    can_delete = True
     if pk is not None:
+        if post:
+            guard = update(m).where(m.id == pk, ctx.scope(m)).values(id=pk)
+            result = await ctx.db.scalar(
+                guard.returning(m.id).execution_options(synchronize_session=False)
+            )
+            if result is None:
+                raise HTTPException(404)
         ctx.queryset = ctx.queryset.where(m.id == pk)
         stmt = ctx.queryset.options(*loaders(m, v.readonly_fields))
         for key in declared_names or ():
@@ -510,22 +537,28 @@ async def record(ctx: Context):
         if found is None:
             raise HTTPException(404)
         obj = found
-        locked = bool(lock and await lock.check(ctx, m, pk))
-        if post:
-            if locked:
+    ctx.obj = obj
+    if intent and button is None:
+        button = await _toolbar_save(ctx, v, intent)
+        if button is None or not permitted(ctx, button, nodes):
+            raise HTTPException(403)
+    if pk is not None:
+        if mode == "read" and issubclass(v, DetailView):
+            if not await call(v.can_read, ctx, obj):
+                raise HTTPException(403)
+        elif mode == "update" and issubclass(v, UpdateView):
+            can_update = bool(await call(v.can_update, ctx, obj))
+            if post and not can_update:
                 raise HTTPException(409)
-            guard = update(m).where(m.id == pk, ctx.scope(m)).values(id=pk)
-            if lock:
-                guard = guard.where(~lock.sql(m, ctx))
-            result = await ctx.db.scalar(
-                guard.returning(m.id).execution_options(synchronize_session=False)
-            )
-            if result is None:
+        elif mode == "delete" and issubclass(v, DeleteView):
+            can_delete = bool(await call(v.can_delete, ctx, obj))
+            if post and not can_delete:
                 raise HTTPException(409)
-    ctx.obj, ctx.locked = obj, locked
+    readonly = (mode == "update" and not can_update) or mode in ("read", "delete")
+    ctx.readonly = readonly
+    ctx.can_delete = can_delete
     if "component" in ctx.request.path_params:
         return await partial(ctx)
-    readonly = locked or mode in ("read", "delete")
     save = post and not readonly
     names = declared_names
     if names is None:
@@ -730,7 +763,8 @@ async def record(ctx: Context):
         field_sections=rendered_sections,
         groups=groups,
         readonly=readonly,
-        locked=locked,
+        can_update=can_update,
+        can_delete=can_delete,
         record_list=link(ctx, m, "list") if mode in ("read", "update") else None,
         mode=mode,
     )

@@ -485,19 +485,16 @@ async def test_bottom_toolbar_and_default_save_options(monkeypatch, tmp_path):
 
     class OrderedBottomToolbar(ViewNode):
         approve = Link("dxbt.item.approve", label="Approve Link")
-        save = Save()
-        save_add = Save("Save and add another", destination="create", variant="default", icon=None)
-        save_edit = Save(
-            "Save and continue editing", destination="update", variant="default", icon=None
-        )
-        delete = Link(
-            action="delete", label="Delete", icon="ti-trash", color="danger", variant="outline"
-        )
 
         def layout(self, ctx: Context):
             return Group(justify="between")[
-                Group(gap="sm")[self.approve, self.save, self.save_add, self.save_edit],
-                self.delete,
+                Group(gap="sm")[
+                    self.approve,
+                    ctx.actions.save,
+                    ctx.actions.save_add,
+                    ctx.actions.save_continue,
+                ],
+                ctx.actions.delete,
             ]
 
     class CustomBottomToolbar(ViewNode):
@@ -619,17 +616,17 @@ async def test_bottom_toolbar_and_default_save_options(monkeypatch, tmp_path):
         assert 'id="record-form"' in create_res.text
         assert 'name="intent" value="save" form="record-form"' in create_res.text
         assert 'name="intent" value="save_add" form="record-form"' in create_res.text
-        assert 'name="intent" value="save_edit" form="record-form"' in create_res.text
+        assert 'name="intent" value="save_continue" form="record-form"' in create_res.text
         assert f"/dxbt/item/{item_id}/delete" not in create_res.text
 
         update_res = await t.get(f"/dxbt/item/{item_id}/edit")
         assert update_res.status_code == 200
         assert 'name="intent" value="save" form="record-form"' in update_res.text
         assert 'name="intent" value="save_add" form="record-form"' in update_res.text
-        assert 'name="intent" value="save_edit" form="record-form"' in update_res.text
+        assert 'name="intent" value="save_continue" form="record-form"' in update_res.text
         assert f'href="/dxbt/item/{item_id}/delete"' in update_res.text
 
-        # Subclassing RecordBottomToolbar allows inserting Link in custom button order
+        # Composing ctx.actions inside layout() inserts Link in custom button order
         ordered_res = await t.get(f"/dxbt/ordered/{item_id}/edit")
         assert ordered_res.status_code == 200
         assert f'href="/dxbt/item/{item_id}/approve"' in ordered_res.text
@@ -639,7 +636,7 @@ async def test_bottom_toolbar_and_default_save_options(monkeypatch, tmp_path):
         only_res = await t.get("/dxbt/only/new")
         assert only_res.status_code == 200
         assert 'name="intent" value="save_add"' in only_res.text
-        assert 'name="intent" value="save_edit"' not in only_res.text
+        assert 'name="intent" value="save_continue"' not in only_res.text
 
         # bottom_toolbar with layout() replaces default save buttons and handles Save intent
         custom_res = await t.get(f"/dxbt/custom/{item_id}/edit")
@@ -721,10 +718,8 @@ class ApprovalLine(Model):
 
 
 async def test_record_detail_button_action_and_inline_columns(monkeypatch, tmp_path):
-    @obox.policy(ApprovalDoc)
-    class ApprovalPolicy:
+    class ApprovalService:
         UNAPPROVED = Predicate({"approved": False})
-        lock_when = Predicate({"approved": True})
 
         @staticmethod
         async def approve(ctx: Context, queryset) -> None:
@@ -737,10 +732,10 @@ async def test_record_detail_button_action_and_inline_columns(monkeypatch, tmp_p
     class ApprovalToolbar(ViewNode):
         approve = Button(
             "Approve",
-            when=ApprovalPolicy.UNAPPROVED,
-            onclick=ApprovalPolicy.approve,
+            when=ApprovalService.UNAPPROVED,
+            onclick=ApprovalService.approve,
         )
-        ping = Button("Ping", onclick=ApprovalPolicy.ping)
+        ping = Button("Ping", onclick=ApprovalService.ping)
 
     @route(path="/dxbtn/doc", name="dxbtn.doc.list")
     class DocGrid(GridView):
@@ -812,3 +807,152 @@ async def test_record_detail_button_action_and_inline_columns(monkeypatch, tmp_p
             *(t.post(f"/dxbtn/doc/{id2}/approve/_c/approve") for _ in range(2))
         )
         assert sorted(r.status_code for r in race) == [204, 409]
+
+
+async def test_view_can_hooks_and_context_actions(monkeypatch, tmp_path):
+    class CustomActionsToolbar(ViewNode):
+        fill_btn = Button("Fill", fill=("[name=title]", "Filled"))
+
+        def layout(self, ctx: Context):
+            return Group(justify="between")[
+                Group(gap="sm")[
+                    self.fill_btn,
+                    ctx.actions.save_next(variant="outline"),
+                    ctx.actions.save_continue(variant="filled", icon="ti-device-floppy"),
+                ],
+                ctx.actions.delete,
+            ]
+
+    @route(path="/dxcan/doc", name="dxcan.doc.list")
+    class DocGrid(GridView):
+        model = ApprovalDoc
+        fields = ["title", "approved"]
+
+    @route(path="/dxcan/doc/new", name="dxcan.doc.create")
+    class DocCreate(CreateView):
+        model = ApprovalDoc
+        fields = ["title"]
+
+        @staticmethod
+        def can_create(ctx: Context) -> bool:
+            return ctx.params.get("deny") != "1"
+
+    @route(path="/dxcan/doc/{id}", name="dxcan.doc.read")
+    class DocRead(DetailView):
+        model = ApprovalDoc
+        fields = ["title", "approved"]
+
+        @staticmethod
+        def can_read(ctx: Context, obj: ApprovalDoc) -> bool:
+            return obj.title != "Secret"
+
+    @route(path="/dxcan/doc/{id}/edit", name="dxcan.doc.update")
+    class DocUpdate(UpdateView):
+        model = ApprovalDoc
+        fields = ["title"]
+        bottom_toolbar = CustomActionsToolbar
+
+        @staticmethod
+        def can_update(ctx: Context, obj: ApprovalDoc) -> bool:
+            return not obj.approved and obj.title != "NotReady"
+
+    @route(path="/dxcan/doc/{id}/delete", name="dxcan.doc.delete")
+    class DocDelete(DeleteView):
+        model = ApprovalDoc
+        fields = ["title"]
+
+        @staticmethod
+        def can_delete(ctx: Context, obj: ApprovalDoc) -> bool:
+            return not obj.approved
+
+    _register_temp_app(
+        monkeypatch,
+        "dxcan",
+        {
+            "DocGrid": DocGrid,
+            "DocCreate": DocCreate,
+            "DocRead": DocRead,
+            "DocUpdate": DocUpdate,
+            "DocDelete": DocDelete,
+        },
+        models=(ApprovalDoc, ApprovalLine),
+    )
+
+    cfg = Settings(SECRET_KEY="test-dxcan", INSTALLED_APPS=["dxcan"])
+
+    async with TestApp(cfg, tmp_path=tmp_path) as t:
+        user = await t.create_user("admin", superuser=True)
+        await t.force_login(user)
+
+        async with t.session() as db:
+            editable = ApprovalDoc(title="Open", approved=False)
+            not_ready = ApprovalDoc(title="NotReady", approved=False)
+            approved = ApprovalDoc(title="Done", approved=True)
+            secret = ApprovalDoc(title="Secret", approved=False)
+            db.add_all([editable, not_ready, approved, secret])
+            await db.commit()
+            id_open, id_not_ready, id_done, id_secret = (
+                editable.id,
+                not_ready.id,
+                approved.id,
+                secret.id,
+            )
+
+        # can_create gates GET and POST on CreateView
+        assert (await t.get("/dxcan/doc/new?deny=1")).status_code == 403
+        assert (await t.post("/dxcan/doc/new?deny=1", data={"title": "X"})).status_code == 403
+
+        # can_read gates DetailView
+        assert (await t.get(f"/dxcan/doc/{id_secret}")).status_code == 403
+        assert (await t.get(f"/dxcan/doc/{id_open}")).status_code == 200
+
+        # Editable record shows fill, save_next (outline), save_continue (filled), and delete
+        open_res = await t.get(f"/dxcan/doc/{id_open}/edit")
+        assert open_res.status_code == 200
+        assert "Fill" in open_res.text
+        assert 'value="save_next"' in open_res.text
+        assert "btn-outline-primary" in open_res.text
+        assert 'value="save_continue"' in open_res.text
+        assert f'href="/dxcan/doc/{id_open}/delete"' in open_res.text
+
+        # save_next intent from ctx.actions works on POST; unmounted save_add intent returns 403
+        next_res = await t.post(
+            f"/dxcan/doc/{id_open}/edit",
+            headers={"HX-Request": "true"},
+            data={"title": "Open Updated", "intent": "save_next"},
+        )
+        assert next_res.status_code == 204
+        assert json.loads(next_res.headers["HX-Trigger"])["obox:saved"] == {
+            "next_list": "/dxcan/doc"
+        }
+        assert (
+            await t.post(
+                f"/dxcan/doc/{id_open}/edit",
+                data={"title": "Bad", "intent": "save_add"},
+            )
+        ).status_code == 403
+
+        # can_update=False, can_delete=True -> readonly form, save/fill hidden, delete visible
+        nr_res = await t.get(f"/dxcan/doc/{id_not_ready}/edit")
+        assert nr_res.status_code == 200
+        assert 'value="save_next"' not in nr_res.text
+        assert 'value="save_continue"' not in nr_res.text
+        assert "Fill" not in nr_res.text
+        assert f'href="/dxcan/doc/{id_not_ready}/delete"' in nr_res.text
+        assert (
+            await t.post(f"/dxcan/doc/{id_not_ready}/edit", data={"title": "Blocked"})
+        ).status_code == 409
+        assert (await t.post(f"/dxcan/doc/{id_not_ready}/delete")).status_code == 303
+
+        # can_update=False & can_delete=False -> both update and delete blocked and hidden
+        done_res = await t.get(f"/dxcan/doc/{id_done}/edit")
+        assert done_res.status_code == 200
+        assert 'value="save_continue"' not in done_res.text
+        assert f'href="/dxcan/doc/{id_done}/delete"' not in done_res.text
+        assert (await t.post(f"/dxcan/doc/{id_done}/delete")).status_code == 409
+
+        # Grid routes completed row to DetailView and editable row to UpdateView
+        grid_res = await t.get("/dxcan/doc")
+        assert f'href="/dxcan/doc/{id_open}/edit"' in grid_res.text
+        assert f'href="/dxcan/doc/{id_done}"' in grid_res.text
+        assert f'href="/dxcan/doc/{id_done}/edit"' not in grid_res.text

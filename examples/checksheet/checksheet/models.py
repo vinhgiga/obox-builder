@@ -44,6 +44,12 @@ class Execution(Stamped, Model):
     items: Mapped[list["ExecutionItem"]] = owned(order_by="ExecutionItem.id")
     __table_args__ = (UniqueConstraint("schedule_id", "planned_date"),)
 
+    @classmethod
+    def scope(cls, ctx):
+        if not ctx.has_perm("checksheet.execution.all"):
+            return {"created_by_id": ctx.user.id}
+        return None
+
 
 class ExecutionItem(Model):
     execution_id: Mapped[int] = fk(Execution, ondelete="CASCADE")

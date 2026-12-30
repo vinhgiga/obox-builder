@@ -105,6 +105,10 @@ class Model(DeclarativeBase):
     def __str__(self):
         return str(getattr(self, "name", self.id))
 
+    @classmethod
+    def scope(cls, ctx: Any) -> Any:
+        return None
+
 
 def col(
     *args: Any,

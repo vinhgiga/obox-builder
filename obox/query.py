@@ -59,11 +59,7 @@ def encode(value: Any):
 
 def field(m: type[Model], name: str):
     c = inspect(m).columns.get(name)
-    if (
-        c is None
-        or c.info.get("hidden")
-        or name in getattr(getattr(m, "_policy", None), "hidden_fields", ())
-    ):
+    if c is None or c.info.get("hidden"):
         raise ValueError(f"Unknown field {m.__name__}.{name}")
     return getattr(m, name)
 

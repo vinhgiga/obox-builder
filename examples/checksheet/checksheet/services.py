@@ -2,7 +2,6 @@ from datetime import UTC, datetime, time, timedelta
 
 from dateutil.rrule import rrulestr
 from fastapi import HTTPException
-from obox import policy
 from obox.query import Predicate, Today
 from obox.uploads import purge
 from sqlalchemy import inspect
@@ -33,7 +32,6 @@ class TemplateService:
             item.order = order
 
 
-@policy(Execution)
 class ExecutionService:
     ALL_OK = Predicate({"items": {"some": {}, "every": {"status": "OK"}}})
     OVERDUE = Predicate({"planned_date": {"lt": Today()}, "check_date": None})
@@ -41,13 +39,6 @@ class ExecutionService:
     PENDING = Predicate({"check_date": {"not": None}, "approved_at": None})
     APPROVED = Predicate({"approved_at": {"not": None}})
     APPROVABLE = PENDING & Predicate({"items": {"some": {}, "every": {"status": {"not": None}}}})
-
-    lock_when = APPROVED
-
-    def scope(self, ctx):
-        if not ctx.has_perm("checksheet.execution.all"):
-            return {"created_by_id": ctx.user.id}
-        return None
 
     @staticmethod
     async def create_items(ctx, execution):

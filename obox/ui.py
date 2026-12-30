@@ -134,6 +134,18 @@ class Component:
     def __set_name__(self, owner: type, name: str):
         self.name = name
 
+    def __call__(self, label: str = _UNSET, **overrides: Any) -> Self:
+        clone = copy(self)
+        if label is not _UNSET:
+            clone.label = label
+        if overrides:
+            vars(clone).update(overrides)
+            clone.slots = {
+                **clone.slots,
+                **{k: v for k, v in overrides.items() if isinstance(v, Component)},
+            }
+        return clone
+
     def permission(self):
         if hasattr(self, "perm"):
             return self.perm

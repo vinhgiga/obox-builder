@@ -242,7 +242,7 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
             assert [(s.kit_id, s.title) for s in schedules] == [(id1, "Monthly"), (id3, "Monthly")]
             first_schedule_id = schedules[0].id
 
-        # intent="save_add" redirects back to /new; intent="save_edit" with N>1 redirects to list
+        # save_add redirects to /new; save_continue with N>1 redirects to list
         add_more = await t.post(
             "/tsapp/ts_schedule/new",
             data={"kit_id": [str(id1), str(id2)], "title": "Again", "intent": "save_add"},
@@ -252,15 +252,15 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
 
         multi_edit = await t.post(
             "/tsapp/ts_schedule/new",
-            data={"kit_id": [str(id1), str(id2)], "title": "MultiEdit", "intent": "save_edit"},
+            data={"kit_id": [str(id1), str(id2)], "title": "MultiEdit", "intent": "save_continue"},
         )
         assert multi_edit.status_code == 303
         assert multi_edit.headers["location"] == "/tsapp/ts_schedule"
 
-        # Single selection with intent="save_edit" still opens the created record's edit page
+        # Single selection with intent="save_continue" still opens the created record's edit page
         single_edit = await t.post(
             "/tsapp/ts_schedule/new",
-            data={"kit_id": [str(id2)], "title": "SingleEdit", "intent": "save_edit"},
+            data={"kit_id": [str(id2)], "title": "SingleEdit", "intent": "save_continue"},
         )
         assert single_edit.status_code == 303
         assert single_edit.headers["location"].endswith("/edit")

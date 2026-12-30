@@ -414,14 +414,64 @@ def url_for(name: str, **kwargs: Any):
     return current.get().url(name, **kwargs)
 
 
+class RecordActions:
+    """Context-bound standard actions for record views."""
+
+    def __init__(self, ctx: Context):
+        self._ctx = ctx
+
+    @property
+    def save(self) -> ui.Save:
+        c = ui.Save()
+        c.name = "save"
+        return c
+
+    @property
+    def save_add(self) -> ui.Save:
+        c = ui.Save("Save and add another", destination="create", variant="default", icon=None)
+        c.name = "save_add"
+        return c
+
+    @property
+    def save_continue(self) -> ui.Save:
+        c = ui.Save(
+            "Save and continue editing", destination="update", variant="default", icon=None
+        )
+        c.name = "save_continue"
+        return c
+
+    @property
+    def save_next(self) -> ui.Save:
+        c = ui.Save("Save and open next", destination="next", variant="default", icon=None)
+        c.name = "save_next"
+        return c
+
+    @property
+    def delete(self) -> ui.Link:
+        c = ui.Link(
+            action="delete",
+            label="Delete",
+            icon="ti-trash",
+            color="danger",
+            variant="outline",
+        )
+        c.name = "delete"
+        return c
+
+
 class Context:
     spec: RouteSpec
     base_queryset: Any = None
     queryset: Any = None
     obj: Any = None
-    locked = False
+    readonly = False
+    can_delete = True
     tabs: dict[str, list[tuple[str, list[RouteSpec]]]]
     queries: int = 0
+
+    @property
+    def actions(self) -> RecordActions:
+        return RecordActions(self)
 
     @property
     def request(self) -> Request:
@@ -519,8 +569,7 @@ class Context:
         return self.user
 
     def scope(self, m: type[Model]):
-        fn = getattr(getattr(m, "_policy", None), "scope", None)
-        return where(m, fn(self) if fn and not self.elevated else None, self)
+        return where(m, m.scope(self) if not self.elevated else None, self)
 
     def q(self, m: type[Model]):
         stmt = select(m).where(self.scope(m))
@@ -538,10 +587,7 @@ class Context:
     async def delete(self, m: type[Model], where: Any):
         from .query import where as compile_where
 
-        lock = getattr(getattr(m, "_policy", None), "lock_when", None)
         stmt = delete(m).where(self.scope(m), compile_where(m, where, self))
-        if lock:
-            stmt = stmt.where(~lock.sql(m, self))
 
         result = await self.db.execute(stmt)
         keys = await self.db.run_sync(lambda session: list(remove_orphans(self.database, session)))

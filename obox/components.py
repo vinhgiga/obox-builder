@@ -23,7 +23,7 @@ from .db import Choices, Model
 from .i18n import gettext_noop
 from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
 from .screens import bulk, link, related_route, value
-from .views import Page, uses_layout
+from .views import CreateView, DeleteView, Page, uses_layout
 
 
 def dependencies(c: Component):
@@ -457,8 +457,6 @@ async def component(
         return HTMLResponse(html, 422, headers={"HX-Reswap": "none"})
     ctx.values = values
     if post and partial and isinstance(c, ui.Button):
-        if ctx.locked:
-            raise HTTPException(409)
         if c.selection:
             return await bulk(ctx, c)
         record_obj = (
@@ -469,10 +467,7 @@ async def component(
         if record_obj is not None:
             m = type(record_obj)
             pk = record_obj.id
-            lock = getattr(getattr(m, "_policy", None), "lock_when", None)
             guard = update(m).where(m.id == pk, ctx.scope(m)).values(id=pk)
-            if lock:
-                guard = guard.where(~lock.sql(m, ctx))
             if c.when:
                 guard = guard.where(c.when.sql(m, ctx))
             result = await ctx.db.scalar(
@@ -533,7 +528,9 @@ async def component(
     )
 
 
-async def visible(ctx: Context, c: Component, nodes: dict[str, Component]) -> bool:
+async def visible(
+    ctx: Context, c: Component, nodes: dict[str, Component], *, check_when: bool = True
+) -> bool:
     if not permitted(ctx, c, nodes):
         return False
     if isinstance(c, ui.Button):
@@ -543,12 +540,23 @@ async def visible(ctx: Context, c: Component, nodes: dict[str, Component]) -> bo
             dest = link_spec(ctx, c)
             if dest is None or not ctx.has_perm(dest.perm):
                 return False
-            if c.action == "delete" and (ctx.locked or ctx.spec.action != "update"):
+            if c.action == "delete":
+                if ctx.spec.action != "update" or ctx.obj is None:
+                    return False
+                if issubclass(dest.view, DeleteView) and not await call(
+                    dest.view.can_delete, ctx, ctx.obj
+                ):
+                    return False
+            elif (
+                c.action == "create"
+                and issubclass(dest.view, CreateView)
+                and not await call(dest.view.can_create, ctx)
+            ):
                 return False
             if _needs_id(dest.path) and (ctx.obj is None or not getattr(ctx.obj, "id", None)):
                 return False
         elif isinstance(c, ui.Save):
-            if ctx.locked or ctx.spec.action not in ("create", "update"):
+            if ctx.readonly or ctx.spec.action not in ("create", "update"):
                 return False
             if c.destination in ("create", "update"):
                 if ctx.spec.perm is None or not hasattr(ctx.spec.view, "model"):
@@ -556,9 +564,26 @@ async def visible(ctx: Context, c: Component, nodes: dict[str, Component]) -> bo
                 dest = related_route(ctx, ctx.spec.view.model, c.destination)
                 if dest is None or not ctx.has_perm(dest.perm):
                     return False
-        elif c.type == "submit" and ctx.locked:
+                if (
+                    c.destination == "create"
+                    and issubclass(dest.view, CreateView)
+                    and not await call(dest.view.can_create, ctx)
+                ):
+                    return False
+            elif c.destination == "next":
+                if ctx.spec.action != "update" or not hasattr(ctx.spec.view, "model"):
+                    return False
+                dest = related_route(ctx, ctx.spec.view.model, "list")
+                if dest is None or not ctx.has_perm(dest.perm):
+                    return False
+        elif c.fill and ctx.readonly:
             return False
-        if c.when:
+        elif c.type == "submit":
+            if ctx.spec.action == "delete" and not ctx.can_delete:
+                return False
+            if ctx.spec.action == "update" and ctx.readonly:
+                return False
+        if check_when and c.when:
             return (
                 ctx.obj is not None
                 and ctx.obj.id is not None
@@ -751,27 +776,42 @@ async def render_layout(
     leaves = [tree] if isinstance(tree, ui.Component) else (
         list(tree.iter_components()) if isinstance(tree, ui.LayoutNode) else []
     )
+    active = dict(nodes)
     needed: list[str] = []
     for comp in leaves:
         name = getattr(comp, "name", None)
-        if not name or nodes.get(name) is not comp:
+        if not name:
             raise ValueError(
                 f"{owner.__name__}: leaf components inside layout() "
                 "must be declared as class attributes"
             )
+        if active.get(name) is not comp:
+            if (
+                isinstance(comp, ui.Button)
+                and not comp.onclick
+                and not comp.selection
+                and not comp.keys
+                and not comp.lazy
+            ):
+                active[name] = comp
+            else:
+                raise ValueError(
+                    f"{owner.__name__}: leaf components inside layout() "
+                    "must be declared as class attributes"
+                )
         if name not in needed:
             needed.append(name)
     has_partial = isinstance(tree, ui.LayoutNode) and tree.has_partial()
     to_render = (
         [
             k
-            for k, c in nodes.items()
+            for k, c in active.items()
             if c.parent is None and not (isinstance(c, ui.Button) and c.selection)
         ]
         if has_partial
         else needed
     )
-    parts = {k: await part(ctx, nodes[k], nodes) for k in to_render}
+    parts = {k: await part(ctx, active[k], active) for k in to_render}
     html = _render_node(tree, ctx, parts, extra_context or {}, [0])
     return html, parts
 
@@ -850,15 +890,13 @@ async def partial(ctx: Context):
         raise HTTPException(404)
     if not permitted(ctx, c, nodes):
         raise HTTPException(403)
-    if (
+    post_action = (
         ctx.request.method == "POST"
-        and ctx.locked
         and isinstance(c, ui.Button)
         and not isinstance(c, ui.Save)
-        and c.onclick
-    ):
-        raise HTTPException(409)
-    if not await visible(ctx, c, nodes):
+        and bool(c.onclick)
+    )
+    if not await visible(ctx, c, nodes, check_when=not post_action):
         raise HTTPException(403)
     result = await component(ctx, c, nodes, True, options)
     return result if isinstance(result, Response) else HTMLResponse(result)

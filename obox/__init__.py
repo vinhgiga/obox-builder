@@ -1,4 +1,4 @@
-from .auth import LOGIN, AllOf, AnyOf, AuthBackend, PasswordError, PasswordValidator, policy
+from .auth import LOGIN, AllOf, AnyOf, AuthBackend, PasswordError, PasswordValidator
 from .core import ConflictError, Context, Settings, ValidationError, on, url_for
 from .db import Choices
 from .views import (
@@ -46,7 +46,6 @@ __all__ = [
     "create_app",
     "get_context",
     "on",
-    "policy",
     "require",
     "route",
     "url_for",

@@ -1020,6 +1020,9 @@ msgstr "Lưu và thêm mới"
 msgid "Save and continue editing"
 msgstr "Lưu và tiếp tục chỉnh sửa"
 
+msgid "Save and open next"
+msgstr "Lưu và mở tiếp theo"
+
 #: obox/contrib/auth/templates/obox/reset_password.html:13
 msgid "Save password"
 msgstr "Lưu mật khẩu"

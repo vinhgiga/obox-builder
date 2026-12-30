@@ -47,26 +47,12 @@ async def test_matrix(client):
                 expected = 303 if not principal else 403
                 if allowed:
                     expected = 200
-                    prefix = s.name.rsplit(".", 1)[0]
                     if "{id}" in s.path and (
                         s.name.split(".")[1] in ["schedule", "survey"] or principal == "inspector"
                     ):
                         expected = 404
-                    elif (
-                        (url.endswith("/_c/approve") and principal == "admin")
-                        or (url.endswith("/_c/add_schedules") and principal == "inspector")
-                        or (
-                            url.endswith("/_c/save_add")
-                            and (s.perm is None or f"{prefix}.create" not in c.reg.routes)
-                        )
-                        or (
-                            url.endswith("/_c/save_edit")
-                            and (s.perm is None or f"{prefix}.update" not in c.reg.routes)
-                        )
-                        or (
-                            url.endswith("/_c/delete")
-                            and (s.action != "update" or f"{prefix}.delete" not in c.reg.routes)
-                        )
+                    elif (url.endswith("/_c/approve") and principal == "admin") or (
+                        url.endswith("/_c/add_schedules") and principal == "inspector"
                     ):
                         expected = 403
                     elif url.endswith("/_c/results"):

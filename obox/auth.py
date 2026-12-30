@@ -561,11 +561,3 @@ class AnyOf(AllOf):
 
 
 LOGIN = "login"
-
-
-def policy(model: type[Model]):
-    def register(cls: Any):
-        model._policy = cls()
-        return cls
-
-    return register

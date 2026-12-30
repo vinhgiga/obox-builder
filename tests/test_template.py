@@ -53,7 +53,7 @@ async def test_create_and_continue(client):
             "items-new-1-id": "",
             "items-new-1-name": "Battery",
             "items-new-1-order": 1,
-            "intent": "save_edit",
+            "intent": "save_continue",
         },
     )
     assert response.status_code == 204

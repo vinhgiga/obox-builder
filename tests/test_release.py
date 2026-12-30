@@ -66,11 +66,7 @@ async def test_files(shop, monkeypatch):
 
 
 async def test_scoped_write_and_hook_error(shop, monkeypatch):
-    class Scope:
-        def scope(self, ctx):
-            return {"category_id": 1}
-
-    monkeypatch.setattr(Entry, "_policy", Scope(), raising=False)
+    monkeypatch.setattr(Entry, "scope", classmethod(lambda cls, ctx: {"category_id": 1}))
     assert (await shop.post("/sample/category/new", data={"name": "B"})).status_code == 303
     assert (await shop.post(BASE + "/new", data=DATA)).status_code == 303
     for suffix in ("/new", "/1/edit"):
@@ -139,11 +135,7 @@ async def test_lookup(shop, monkeypatch):
     assert "Category 19999" in (await shop.get(BASE + "/1/edit")).text
     assert (await shop.post(url, data={**DATA, "category_id": "30000"})).status_code == 422
 
-    class Scope:
-        def scope(self, ctx):
-            return {"id": 1}
-
-    monkeypatch.setattr(Category, "_policy", Scope(), raising=False)
+    monkeypatch.setattr(Category, "scope", classmethod(lambda cls, ctx: {"id": 1}))
     assert "Category 19999" not in (await shop.get(BASE)).text
     assert (await shop.post(url, data={**DATA, "category_id": "20001"})).status_code == 422
 

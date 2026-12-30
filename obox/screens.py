@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
-from sqlalchemy import false, func, inspect, select
+from sqlalchemy import func, inspect, select
 
 from . import ui
 from .core import call
@@ -23,7 +23,16 @@ from .db import Choices
 from .i18n import gettext_noop
 from .query import Count, FilterError, Query, Search, coerce, field, loaders, path, where
 from .uploads import is_attachment
-from .views import CalendarEvent, CalendarView, field_names, uses_layout
+from .views import (
+    CalendarEvent,
+    CalendarView,
+    CreateView,
+    DeleteView,
+    DetailView,
+    UpdateView,
+    field_names,
+    uses_layout,
+)
 
 CLIENT_MESSAGES = [
     gettext_noop("Drag to reorder or use ↑ ↓"),
@@ -112,12 +121,7 @@ async def foreign_labels(ctx: Context, references: list[tuple[Any, Any, Any, Any
 
 
 def fields(m: type[Model]):
-    return [
-        c.key
-        for c in inspect(m).columns
-        if not c.info.get("hidden")
-        and c.key not in getattr(getattr(m, "_policy", None), "hidden_fields", ())
-    ]
+    return [c.key for c in inspect(m).columns if not c.info.get("hidden")]
 
 
 def related_route(ctx: Context, m: type[Model], action: str) -> RouteSpec | None:
@@ -233,9 +237,6 @@ async def bulk(ctx: Context, action: Button):
             )
         )
 
-    lock = getattr(getattr(model, "_policy", None), "lock_when", None)
-    if lock and await ctx.db.scalar(stmt.where(lock.sql(model, ctx))):
-        raise HTTPException(409)
     values: dict[str, Any] = {}
     if form_cls:
         for name, node in form_nodes.items():
@@ -386,11 +387,38 @@ async def grid(ctx: Context):
     ctx.queryset = stmt = statement(order_by=order)
     if "component" in ctx.request.path_params:
         return await partial(ctx)
-    lock = getattr(getattr(m, "_policy", None), "lock_when", None)
+    update_spec = related_route(ctx, m, "update")
+    update_view = (
+        update_spec.view
+        if update_spec
+        and issubclass(update_spec.view, UpdateView)
+        and ctx.has_perm(update_spec.perm)
+        else None
+    )
+    delete_spec = related_route(ctx, m, "delete")
+    delete_view = (
+        delete_spec.view
+        if delete_spec
+        and issubclass(delete_spec.view, DeleteView)
+        and ctx.has_perm(delete_spec.perm)
+        else None
+    )
+    has_custom_check = (
+        update_view is not None and update_view.can_update is not UpdateView.can_update
+    ) or (delete_view is not None and delete_view.can_delete is not DeleteView.can_delete)
 
-    def record_url(pk: int, locked: bool):
-        edit = None if locked else link(ctx, m, "update", pk)
-        return edit or link(ctx, m, "read", pk)
+    async def record_url(pk: int, obj: Any | None = None):
+        if (
+            update_spec is not None
+            and update_view is not None
+            and (
+                obj is None
+                or await call(update_view.can_update, ctx, obj)
+                or (delete_view is not None and await call(delete_view.can_delete, ctx, obj))
+            )
+        ):
+            return ctx.url(update_spec.name, id=pk)
+        return link(ctx, m, "read", pk)
 
     if "_neighbors" in p:
         try:
@@ -407,17 +435,24 @@ async def grid(ctx: Context):
             stmt.order_by(None)
             .with_only_columns(
                 m.id,
-                *(
-                    fn(col).over(order_by=ordering_columns)
-                    for fn in (func.lag, func.lead)
-                    for col in (m.id, lock.sql(m, ctx) if lock else false())
-                ),
+                func.lag(m.id).over(order_by=ordering_columns),
+                func.lead(m.id).over(order_by=ordering_columns),
             )
             .subquery()
         )
         row = (await ctx.db.execute(select(neighbors).where(neighbors.c.id == current))).first()
+        neighbor_ids = [pk for pk in (row[1], row[2]) if pk is not None] if row else []
+        neighbor_objs: dict[int, Any] = {}
+        if neighbor_ids and has_custom_check:
+            neighbor_objs = {
+                item.id: item
+                for item in await ctx.db.scalars(ctx.q(m).where(m.id.in_(neighbor_ids)))
+            }
         return JSONResponse(
-            [record_url(row[i], row[i + 1]) if row and row[i] is not None else None for i in (1, 3)]
+            [
+                await record_url(pk, neighbor_objs.get(pk)) if pk is not None else None
+                for pk in ((row[1], row[2]) if row else (None, None))
+            ]
         )
     total = (
         (await ctx.db.execute(statement(aggregates={"total_rows": Count(), **v.summary})))
@@ -435,8 +470,6 @@ async def grid(ctx: Context):
         for a in v.row_actions
         if ctx.has_perm(getattr(a, "perm", None)) and ctx.has_perm(ctx.reg.routes[a.target].perm)
     ]
-    if lock:
-        stmt = stmt.add_columns(lock.sql(m, ctx))
     for a in actions:
         stmt = stmt.add_columns(a.when.sql(m, ctx) if a.when else m.id)
     try:
@@ -446,24 +479,40 @@ async def grid(ctx: Context):
     size = getattr(v, "page_size", 25)
     rows: list[Any] = []
     previous: list[Any] = []
+
+    async def row_action_allowed(action: ui.Link, obj: Any) -> bool:
+        target_view = ctx.reg.routes[action.target].view
+        if issubclass(target_view, UpdateView):
+            return bool(await call(target_view.can_update, ctx, obj))
+        if issubclass(target_view, DeleteView):
+            return bool(await call(target_view.can_delete, ctx, obj))
+        if issubclass(target_view, DetailView):
+            return bool(await call(target_view.can_read, ctx, obj))
+        return True
+
     for obj, *flags in await ctx.db.execute(
         stmt.options(*loaders(m, names)).limit(size).offset((page - 1) * size)
     ):
         keys = flags[: len(grouping) * 2 : 2]
         counts = flags[1 : len(grouping) * 2 : 2]
         del flags[: len(grouping) * 2]
-        locked = bool(lock and flags.pop(0))
         links = [
             (a.label, ctx.url(a.target, id=obj.id))
             for a, flag in zip(actions, flags, strict=True)
-            if flag and not locked
+            if flag and await row_action_allowed(a, obj)
         ]
         headers = [
             (keys[i], counts[i]) for i in range(len(keys)) if previous[: i + 1] != keys[: i + 1]
         ]
         previous = keys
         rows.append(
-            (obj.id, headers, links, record_url(obj.id, locked), [value(obj, k) for k in names])
+            (
+                obj.id,
+                headers,
+                links,
+                await record_url(obj.id, obj),
+                [value(obj, k) for k in names],
+            )
         )
 
     columns = [path(m, k)[1] for k in names]
@@ -510,6 +559,18 @@ async def grid(ctx: Context):
         elif k in allowed and isinstance(col_typ, type) and issubclass(col_typ, enum.Enum):
             filter_choices[k] = {str(member.value): str(member.value) for member in col_typ}
 
+    create_spec = related_route(ctx, m, "create")
+    create_url = (
+        ctx.url(create_spec.name)
+        if create_spec
+        and ctx.has_perm(create_spec.perm)
+        and (
+            not issubclass(create_spec.view, CreateView)
+            or await call(create_spec.view.can_create, ctx)
+        )
+        else None
+    )
+
     return await render(
         ctx,
         "grid.html",
@@ -533,7 +594,7 @@ async def grid(ctx: Context):
         rows=rows,
         names=names,
         sort_url=sort_url,
-        create=link(ctx, m, "create"),
+        create=create_url,
         total=total,
         page=page,
         size=size,
@@ -559,13 +620,39 @@ async def month(ctx: Context):
     cal_fields = field_names(v) or ()
     stmt = ctx.queryset.options(*loaders(m, cal_fields))
     format_event = v.event if issubclass(v, CalendarView) else None
+    update_spec = related_route(ctx, m, "update")
+    update_view = (
+        update_spec.view
+        if update_spec
+        and issubclass(update_spec.view, UpdateView)
+        and ctx.has_perm(update_spec.perm)
+        else None
+    )
+    delete_spec = related_route(ctx, m, "delete")
+    delete_view = (
+        delete_spec.view
+        if delete_spec
+        and issubclass(delete_spec.view, DeleteView)
+        and ctx.has_perm(delete_spec.perm)
+        else None
+    )
     events: dict[date, list[tuple[str | CalendarEvent, str | None]]] = {}
     for obj in await ctx.db.scalars(stmt):
         event = format_event(obj) if format_event else None
+        event_url = (
+            ctx.url(update_spec.name, id=obj.id)
+            if update_spec is not None
+            and update_view is not None
+            and (
+                await call(update_view.can_update, ctx, obj)
+                or (delete_view is not None and await call(delete_view.can_delete, ctx, obj))
+            )
+            else link(ctx, m, "read", obj.id)
+        )
         events.setdefault(getattr(obj, v.date_field), []).append(
             (
                 event or " · ".join(str(ctx.locale.format(value(obj, f))) for f in cal_fields),
-                link(ctx, m, "update", obj.id) or link(ctx, m, "read", obj.id),
+                event_url,
             )
         )
 

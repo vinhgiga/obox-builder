@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from .db import Model
     from .query import Aggregate
-    from .ui import Inline
+    from .ui import Inline, Link
 
-from .ui import Button, Group, Link, Save
+from .ui import Button, Group
 
 
 class ViewNode:
@@ -165,19 +165,10 @@ class CalendarView(View):
 
 
 class _RecordBottomToolbar(ViewNode):
-    save = Save()
-    save_add = Save("Save and add another", destination="create", variant="default", icon=None)
-    save_edit = Save(
-        "Save and continue editing", destination="update", variant="default", icon=None
-    )
-    delete = Link(
-        action="delete", label="Delete", icon="ti-trash", color="danger", variant="outline"
-    )
-
     def layout(self, ctx: Any) -> Any:
         return Group(justify="between")[
-            Group(gap="sm")[self.save, self.save_add, self.save_edit],
-            self.delete,
+            Group(gap="sm")[ctx.actions.save, ctx.actions.save_add, ctx.actions.save_continue],
+            ctx.actions.delete,
         ]
 
 
@@ -188,20 +179,36 @@ class _DeleteBottomToolbar(ViewNode):
 class DetailView(View):
     action = "read"
 
+    @staticmethod
+    def can_read(ctx: Any, obj: Any) -> Any:
+        return True
+
 
 class CreateView(View):
     action = "create"
     bottom_toolbar = _RecordBottomToolbar
+
+    @staticmethod
+    def can_create(ctx: Any) -> Any:
+        return True
 
 
 class UpdateView(View):
     action = "update"
     bottom_toolbar = _RecordBottomToolbar
 
+    @staticmethod
+    def can_update(ctx: Any, obj: Any) -> Any:
+        return True
+
 
 class DeleteView(View):
     action = "delete"
     bottom_toolbar = _DeleteBottomToolbar
+
+    @staticmethod
+    def can_delete(ctx: Any, obj: Any) -> Any:
+        return True
 
 
 class AppConfig:
