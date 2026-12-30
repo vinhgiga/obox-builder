@@ -232,7 +232,13 @@ class ExecutionBottomToolbar(ViewNode):
 
     def layout(self, ctx):
         return Group(justify="between")[
-            Group(gap="sm")[self.all_ok, self.smart_fill, ctx.actions.save, self.approve],
+            Group(gap="sm")[
+                self.all_ok,
+                self.smart_fill,
+                ctx.actions.save,
+                ctx.actions.save_next("Lưu và thực hiện tiếp theo"),
+                self.approve,
+            ],
             ctx.actions.delete,
         ]
 
