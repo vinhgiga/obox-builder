@@ -21,7 +21,7 @@ from .components import build_tree, tree_values
 from .core import call
 from .db import Choices, Stamped
 from .i18n import gettext_noop
-from .query import Query, coerce, field, loaders, path, where
+from .query import Query, coerce, field, field_label, loaders, path, where
 from .screens import fields, foreign_labels, link, related_route, render, value
 from .uploads import files, is_attachment, purge
 from .views import CreateView, DeleteView, DetailView, UpdateView, View, field_sections, uses_layout
@@ -243,7 +243,7 @@ async def inputs(
         widget = (widgets or {}).get(key)
         if key in readonly_fields and not is_attachment(m, key):
             col_obj = path(m, key)[1]
-            label = ctx.spec.view.labels.get(key) or col_obj.info.get("label") or key
+            label = field_label(m, key, ctx.spec.view.labels)
             _, option_labels, default_colors = _choice_meta(col_obj.type.python_type)
             result.append(
                 {
@@ -307,7 +307,7 @@ async def inputs(
                         v for v in ctx.form.getlist(name) if isinstance(v, str) and v != ""
                     )
                 )
-                label = ctx.spec.view.labels.get(key) or c.info.get("label") or key
+                label = field_label(m, key, ctx.spec.view.labels)
                 default = getattr(c.default, "arg", None)
                 if not raw_list and not c.nullable and default is None:
                     raise HTTPException(
@@ -352,7 +352,7 @@ async def inputs(
                 options, nodes, _ = await multi_choices(ctx, c, widget, enum_options, False, [])
             result.append(
                 {
-                    "key": ctx.spec.view.labels.get(key) or c.info.get("label") or key,
+                    "key": field_label(m, key, ctx.spec.view.labels),
                     "name": name,
                     "kind": kind,
                     "options": options,
@@ -400,7 +400,7 @@ async def inputs(
                 if callable(default):
                     continue
                 raw = str(default)
-            label = ctx.spec.view.labels.get(key) or c.info.get("label") or key
+            label = field_label(m, key, ctx.spec.view.labels)
             if not raw and not c.nullable and default is None and typ is not bool:
                 raise HTTPException(
                     422,
@@ -443,7 +443,7 @@ async def inputs(
             setattr(obj, key, parsed)
         result.append(
             {
-                "key": ctx.spec.view.labels.get(key) or c.info.get("label") or key,
+                "key": field_label(m, key, ctx.spec.view.labels),
                 "name": name,
                 "kind": kind,
                 "options": options,

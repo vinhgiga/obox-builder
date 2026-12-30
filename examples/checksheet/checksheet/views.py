@@ -53,7 +53,6 @@ class ScheduleModal(ViewNode):
 
 
 class ItemBase:
-    label = "Thiết bị"
     model = Item
 
 
@@ -92,7 +91,6 @@ class ItemDelete(ItemBase, DeleteView):
 
 
 class TemplateBase:
-    label = "Biểu mẫu"
     model = Template
 
 
@@ -126,7 +124,6 @@ class TemplateDelete(TemplateBase, DeleteView):
 
 
 class ScheduleBase:
-    label = "Lịch định kỳ"
     model = Schedule
 
 
@@ -241,16 +238,6 @@ class ExecutionToolbar(ViewNode):
 class ExecutionGrid(GridView):
     toolbar = ExecutionToolbar
     label = "Danh sách"
-    labels = {
-        "planned_date": "Ngày kế hoạch",
-        "check_date": "Ngày kiểm tra",
-        "item.code": "Mã",
-        "item.name": "Thiết bị",
-        "template.name": "Biểu mẫu",
-        "approved_by.display_name": "Người duyệt",
-        "approved_at": "Ngày duyệt",
-        "item.category": "Nhóm",
-    }
     model = Execution
     fields = [
         "planned_date",

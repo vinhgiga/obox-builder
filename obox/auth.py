@@ -20,7 +20,7 @@ from pwdlib.exceptions import UnknownHashError
 from sqlalchemy import delete, inspect, select
 from starlette.responses import Response
 
-from .db import Mapped, Model, col, fk, utcnow
+from .db import Mapped, Model, ModelConfig, col, fk, utcnow
 from .ui import Link
 from .views import (
     AppConfig,
@@ -180,8 +180,11 @@ class PasswordBackend(AuthBackend):
 
 
 class User(Model):
-    __tablename__ = "obox_user"
-    __public_fields__ = {"id", "username", "display_name"}
+    model_config = ModelConfig(
+        table="obox_user",
+        label="User",
+        public_fields=["id", "username", "display_name"],
+    )
     username: Mapped[str] = col(label="Username", unique=True)
     email: Mapped[str | None] = col(label="Email")
     display_name: Mapped[str] = col(label="Display name")
@@ -205,12 +208,12 @@ def fk_user(**kw: Any):
 
 
 class Role(Model):
-    __tablename__ = "obox_role"
+    model_config = ModelConfig(table="obox_role", label="Role")
     name: Mapped[str] = col(label="Role name", unique=True)
 
 
 class Permission(Model):
-    __tablename__ = "obox_permission"
+    model_config = ModelConfig(table="obox_permission")
     code: Mapped[str] = col(unique=True)
 
     def __str__(self):
@@ -218,13 +221,13 @@ class Permission(Model):
 
 
 class UserRole(Model):
-    __tablename__ = "obox_user_role"
+    model_config = ModelConfig(table="obox_user_role")
     user_id: Mapped[int] = fk_user(ondelete="CASCADE")
     role_id: Mapped[int] = fk(Role, ondelete="CASCADE")
 
 
 class RolePermission(Model):
-    __tablename__ = "obox_role_permission"
+    model_config = ModelConfig(table="obox_role_permission")
     role_id: Mapped[int] = fk(Role, ondelete="CASCADE")
     permission_id: Mapped[int] = fk(Permission, ondelete="CASCADE")
 
@@ -235,25 +238,16 @@ class Users(GridView):
     model = User
     fields = ["username", "display_name", "email", "is_active", "is_superuser"]
     search = ["username", "display_name", "email"]
-    labels = {
-        "username": "Username",
-        "display_name": "Display name",
-        "email": "Email",
-        "is_active": "Active",
-        "is_superuser": "Superuser",
-    }
 
 
 @route()
 class UserRead(DetailView):
-    label = "User"
     model = User
     fields = ["username", "display_name", "email", "is_active", "is_superuser"]
 
 
 @route()
 class UserCreate(CreateView):
-    label = "User"
     model = User
     fields = ["username", "display_name", "email", "is_active"]
     template_name = "user_admin.html"
@@ -273,12 +267,10 @@ class UserCreate(CreateView):
 
 @route()
 class UserUpdate(UpdateView):
-    label = "User"
     model = User
     fields = ["is_superuser", "username", "display_name", "email", "is_active"]
     readonly_fields = ["is_superuser"]
     template_name = "user_admin.html"
-    labels = {"is_superuser": "Superuser"}
 
     @staticmethod
     async def context(ctx: Context, queryset: Any) -> dict[str, Any]:
@@ -299,20 +291,17 @@ class Roles(GridView):
     model = Role
     fields = ["name"]
     search = ["name"]
-    labels = {"name": "Role name"}
     row_actions = [Link("auth.role.delete", label="Delete", perm="auth.role.delete")]
 
 
 @route()
 class RoleRead(DetailView):
-    label = "Role"
     model = Role
     fields = ["name"]
 
 
 @route()
 class RoleCreate(CreateView):
-    label = "Role"
     model = Role
     fields = ["name"]
     template_name = "role_admin.html"
@@ -332,7 +321,6 @@ class RoleCreate(CreateView):
 
 @route()
 class RoleUpdate(UpdateView):
-    label = "Role"
     model = Role
     fields = ["name"]
     template_name = "role_admin.html"
@@ -356,7 +344,6 @@ class RoleDelete(DeleteView):
     async def before_delete(ctx: Context, obj: Role):
         await check_roles(ctx, {obj.id})
 
-    label = "Role"
     model = Role
 
 

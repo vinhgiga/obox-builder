@@ -21,7 +21,18 @@ from . import ui
 from .core import call
 from .db import Choices
 from .i18n import gettext_noop
-from .query import Count, FilterError, Query, Search, coerce, field, loaders, path, where
+from .query import (
+    Count,
+    FilterError,
+    Query,
+    Search,
+    coerce,
+    field,
+    field_label,
+    loaders,
+    path,
+    where,
+)
 from .uploads import is_attachment
 from .views import (
     CalendarEvent,
@@ -207,7 +218,7 @@ async def bulk(ctx: Context, action: Button):
         extra: dict[str, Any] = {
             "picker": {
                 "name": form_cls.selection_name,
-                "label": view.label or model.__name__,
+                "label": view.label or model.__label__ or model.__name__,
                 "value": {str(row.id): row for row in rows},
             },
             "options": [(str(row.id), str(row)) for row in choices],
@@ -581,7 +592,7 @@ async def grid(ctx: Context):
         config={
             "fields": names,
             "labels": {
-                k: ctx.locale.gettext(v.labels.get(k) or path(m, k)[1].info.get("label") or k)
+                k: ctx.locale.gettext(field_label(m, k, v.labels))
                 for k in group_fields
             },
             "messages": {message: ctx.locale.gettext(message) for message in CLIENT_MESSAGES},

@@ -264,7 +264,12 @@ class RouteSpec:
 
     @property
     def title(self) -> str | None:
-        return self.label if self.label is not None else self.view.label
+        if self.label is not None:
+            return self.label
+        if self.view.label is not None:
+            return self.view.label
+        model = getattr(self.view, "model", None)
+        return getattr(model, "__label__", None) if model is not None else None
 
 
 def derive(app: str, source: str, action: str):

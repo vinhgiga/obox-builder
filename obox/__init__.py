@@ -1,6 +1,6 @@
 from .auth import LOGIN, AllOf, AnyOf, AuthBackend, PasswordError, PasswordValidator
 from .core import ConflictError, Context, Settings, ValidationError, on, url_for
-from .db import Choices
+from .db import Choices, ModelConfig
 from .views import (
     AppConfig,
     CalendarEvent,
@@ -34,6 +34,7 @@ __all__ = [
     "DeleteView",
     "DetailView",
     "GridView",
+    "ModelConfig",
     "OboxRoute",
     "Page",
     "PasswordError",

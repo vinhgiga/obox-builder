@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from collections.abc import Collection, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, cast
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,12 +13,22 @@ from enum import StrEnum
 from importlib import import_module
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import DateTime, ForeignKey, MetaData, Table, TypeDecorator, event
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    MetaData,
+    Table,
+    TypeDecorator,
+    UniqueConstraint,
+    event,
+)
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
+    MappedColumn,
+    Relationship,
     Session,
     declared_attr,
     mapped_column,
@@ -26,6 +37,100 @@ from sqlalchemy.orm import (
 from sqlalchemy.sql import visitors
 
 from .theme import Color
+
+
+class ModelConfig(TypedDict, total=False):
+    label: str
+    unique: Sequence[Sequence[str]]
+    table: str
+    source: str
+    database: str
+    public_fields: Collection[str]
+
+
+_MODEL_CONFIG_KEYS = frozenset({"label", "unique", "table", "source", "database", "public_fields"})
+_MODEL_CONFIG_DUNDERS = (
+    ("table", "__tablename__"),
+    ("source", "__source__"),
+    ("database", "__database__"),
+    ("public_fields", "__public_fields__"),
+)
+
+
+def _merge_unique_constraints(cls: type[Model], constraints: list[UniqueConstraint]) -> None:
+    existing = vars(cls).get("__table_args__")
+    if existing is None:
+        merged: Any = tuple(constraints)
+    elif isinstance(existing, dict):
+        merged = (*constraints, existing)
+    elif isinstance(existing, tuple):
+        if existing and isinstance(existing[-1], dict):
+            merged = (*existing[:-1], *constraints, existing[-1])
+        else:
+            merged = (*existing, *constraints)
+    else:
+        raise TypeError(f"{cls.__name__}.__table_args__ must be a tuple or dict")
+    cls.__table_args__ = merged
+
+
+def _apply_model_config(cls: type[Model], raw_cfg: object) -> bool:
+    if not isinstance(raw_cfg, Mapping):
+        raise TypeError(f"{cls.__name__}.model_config must be a mapping")
+    cfg = cast("Mapping[str, Any]", raw_cfg)
+    unknown = set(cfg) - _MODEL_CONFIG_KEYS
+    if unknown:
+        raise ValueError(f"{cls.__name__}.model_config has unknown keys: {sorted(unknown)}")
+    ns = vars(cls)
+    for cfg_key, dunder in _MODEL_CONFIG_DUNDERS:
+        if cfg_key in cfg and dunder in ns:
+            raise ValueError(f"{cls.__name__}: set either model_config[{cfg_key!r}] or {dunder}")
+    has_label = "label" in cfg
+    if has_label:
+        val = cfg["label"]
+        if not isinstance(val, str):
+            raise TypeError(f"{cls.__name__}.model_config['label'] must be a str")
+        cls.__label__ = val
+    for cfg_key, dunder in _MODEL_CONFIG_DUNDERS[:3]:
+        if cfg_key in cfg:
+            val = cfg[cfg_key]
+            if not isinstance(val, str):
+                raise TypeError(f"{cls.__name__}.model_config[{cfg_key!r}] must be a str")
+            setattr(cls, dunder, val)
+    if "public_fields" in cfg:
+        raw_fields = cfg["public_fields"]
+        if isinstance(raw_fields, (str, bytes)) or not isinstance(raw_fields, Collection):
+            raise TypeError(
+                f"{cls.__name__}.model_config['public_fields'] must be a collection of str"
+            )
+        field_items = list(cast("Collection[object]", raw_fields))
+        if not all(isinstance(item, str) for item in field_items):
+            raise TypeError(
+                f"{cls.__name__}.model_config['public_fields'] must be a collection of str"
+            )
+        cls.__public_fields__ = set(cast("list[str]", field_items))
+    if "unique" in cfg:
+        raw_unique = cfg["unique"]
+        if isinstance(raw_unique, (str, bytes)) or not isinstance(raw_unique, Sequence):
+            raise TypeError(
+                f"{cls.__name__}.model_config['unique'] must be a sequence of field sequences"
+            )
+        constraints: list[UniqueConstraint] = []
+        for group in cast("Sequence[object]", raw_unique):
+            if isinstance(group, (str, bytes)) or not isinstance(group, Sequence) or not group:
+                raise ValueError(
+                    f"{cls.__name__}.model_config['unique'] entries must be "
+                    "non-empty field sequences"
+                )
+            cols = list(cast("Sequence[object]", group))
+            if not all(isinstance(col_name, str) and col_name for col_name in cols):
+                raise ValueError(
+                    f"{cls.__name__}.model_config['unique'] entries must contain "
+                    "non-empty str names"
+                )
+            constraints.append(UniqueConstraint(*cast("list[str]", cols)))
+        if constraints:
+            _merge_unique_constraints(cls, constraints)
+    return has_label
 
 
 def snake(name: str):
@@ -78,7 +183,11 @@ def _choice_values(enum_cls: type[Choices]) -> list[str]:
 
 
 class Model(DeclarativeBase):
+    model_config: ClassVar[ModelConfig] = {}
+    __label__: ClassVar[str | None] = None
     __source__: ClassVar[str]
+    __public_fields__: ClassVar[set[str]]
+    __database__: ClassVar[str]
     type_annotation_map = {
         datetime: UTCDateTime(),
         Choices: SAEnum(native_enum=False, values_callable=_choice_values),
@@ -97,9 +206,59 @@ class Model(DeclarativeBase):
         return mapped_column(primary_key=True)
 
     def __init_subclass__(cls, **kw: Any):
-        if "__tablename__" not in vars(cls):
+        ns = vars(cls)
+        raw_cfg = ns.get("model_config")
+        has_label = _apply_model_config(cls, raw_cfg) if raw_cfg is not None else False
+        if not has_label:
+            cls.__label__ = ns.get("__label__", None)
+        if "__tablename__" not in vars(cls) and not vars(cls).get("__abstract__"):
             cls.__tablename__ = label(cls) + "_" + snake(cls.__name__)
-        cls.__source__ = cls.__dict__.get("__source__", snake(cls.__name__))
+        cls.__source__ = vars(cls).get("__source__", snake(cls.__name__))
+        ns = vars(cls)
+        for name, val in list(ns.items()):
+            if isinstance(val, Relationship) and (spec := val.info.pop("_ref", None)) is not None:
+                fk_col = ns.get(f"{name}_id")
+                if isinstance(fk_col, MappedColumn):
+                    mapped_fk = cast("MappedColumn[Any]", fk_col)
+                    if mapped_fk.column.foreign_keys:
+                        r_args, r_guarded, r_kw = cast(
+                            "tuple[tuple[Any, ...], bool, dict[str, Any]]", spec
+                        )
+                        setattr(
+                            cls,
+                            name,
+                            ref(*r_args, guarded=r_guarded, foreign_keys=[mapped_fk], **r_kw),
+                        )
+        for name, val in list(ns.items()):
+            if not isinstance(val, MappedColumn):
+                continue
+            mapped_col = cast("MappedColumn[Any]", val)
+            if (fk_spec := mapped_col.column.info.get("_fk")) is not None:
+                target, rel_opt, guarded = cast("tuple[type[Model], str | bool, bool]", fk_spec)
+                if isinstance(rel_opt, str):
+                    rel_name = rel_opt
+                    if hasattr(cls, rel_name):
+                        raise ValueError(
+                            f"{cls.__name__}: relationship {rel_name!r} for {name} "
+                            "collides with existing attribute"
+                        )
+                elif name.endswith("_id") and len(name) > 3:
+                    rel_name = name[:-3]
+                    if hasattr(cls, rel_name):
+                        continue
+                else:
+                    continue
+                setattr(
+                    cls,
+                    rel_name,
+                    relationship(
+                        target,
+                        foreign_keys=[mapped_col],
+                        lazy="raise_on_sql",
+                        viewonly=True,
+                        info={"guarded": guarded},
+                    ),
+                )
         super().__init_subclass__(**kw)
 
     def __str__(self):
@@ -116,21 +275,52 @@ def col(
     hidden: bool = False,
     readonly: bool = False,
     choices: Any = None,
+    info: dict[str, Any] | None = None,
     **kw: Any,
 ):
-    return mapped_column(
-        *args,
-        info={"label": label, "hidden": hidden, "readonly": readonly, "choices": choices},
-        **kw,
-    )
+    merged_info: dict[str, Any] = {
+        **(info or {}),
+        "label": label,
+        "hidden": hidden,
+        "readonly": readonly,
+        "choices": choices,
+    }
+    return mapped_column(*args, info=merged_info, **kw)
 
 
-def fk(model: type[Model], ondelete: str = "RESTRICT", **kw: Any):
-    return col(ForeignKey(model.id, ondelete=ondelete), **kw)
+def fk(
+    model: type[Model],
+    ondelete: str = "RESTRICT",
+    *,
+    rel: str | bool = True,
+    guarded: bool = False,
+    info: dict[str, Any] | None = None,
+    **kw: Any,
+):
+    rel_arg = cast("object", rel)
+    if isinstance(rel_arg, str):
+        if not rel_arg.isidentifier() or rel_arg.startswith("_"):
+            raise ValueError(f"Invalid relationship name {rel_arg!r}")
+    elif not isinstance(rel_arg, bool):
+        raise TypeError("fk() rel must be a bool or valid identifier string")
+    if rel is False and guarded:
+        raise ValueError("fk() guarded=True requires rel not to be False")
+    merged_info = dict(info) if info else {}
+    if rel is not False:
+        merged_info["_fk"] = (model, rel, guarded)
+    return col(ForeignKey(model.id, ondelete=ondelete), info=merged_info, **kw)
 
 
-def ref(*args: Any, guarded: bool = False, **kw: Any):
-    return relationship(*args, lazy="raise_on_sql", info={"guarded": guarded}, **kw)
+def ref(
+    *args: Any,
+    guarded: bool = False,
+    info: dict[str, Any] | None = None,
+    **kw: Any,
+):
+    merged_info: dict[str, Any] = {**(info or {}), "guarded": guarded}
+    if "foreign_keys" not in kw and "primaryjoin" not in kw:
+        merged_info["_ref"] = (args, guarded, kw)
+    return relationship(*args, lazy="raise_on_sql", info=merged_info, **kw)
 
 
 def owned(*args: Any, **kw: Any):

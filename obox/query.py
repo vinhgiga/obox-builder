@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
@@ -82,6 +82,29 @@ def path(m: type[Model], name: str):
     if rels:
         check_reference(m, parts[-1])
     return rels, field(m, parts[-1])
+
+
+_DISPLAY_COLUMNS = frozenset({"name", "display_name", "title"})
+
+
+def field_label(m: type[Model], key: str, overrides: Mapping[str, str] | None = None) -> str:
+    if overrides and key in overrides:
+        return overrides[key]
+    rels, column = path(m, key)
+    col_label = column.info.get("label")
+    if rels and key.rsplit(".", 1)[-1] in _DISPLAY_COLUMNS:
+        prop = rels[-1].property
+        if len(prop.local_columns) == 1:
+            fk_label = next(iter(prop.local_columns)).info.get("label")
+            if fk_label:
+                return str(fk_label)
+        if col_label:
+            return str(col_label)
+        target_label = getattr(prop.mapper.class_, "__label__", None)
+        if target_label:
+            return str(target_label)
+        return key
+    return str(col_label) if col_label else key
 
 
 def loaders(m: type[Model], fields: Sequence[str]):
