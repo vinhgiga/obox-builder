@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, Response
 from markupsafe import Markup, escape
-from sqlalchemy import update
+from sqlalchemy import String, or_, update
 
 from . import theme, ui
 from .core import call
@@ -249,10 +249,16 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
             .distinct()
         )
         if isinstance(c, ui.Autocomplete):
-            term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, ""))
+            term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip()
             if not options or len(term) < c.min_chars:
                 return {"options": []}
-            stmt = stmt.where(field(m, cols[-1]).icontains(term, autoescape=True)).limit(c.limit)
+            if term:
+                text_cols = [col for col in cols if isinstance(field(m, col).type, String)]
+                if text_cols:
+                    stmt = stmt.where(
+                        or_(*(field(m, col).icontains(term, autoescape=True) for col in text_cols))
+                    )
+            stmt = stmt.limit(c.limit)
         return {"options": [(r[0], r[-1]) for r in await ctx.db.execute(stmt)]}
     if m is None:
         handler = getattr(c, "render", None)

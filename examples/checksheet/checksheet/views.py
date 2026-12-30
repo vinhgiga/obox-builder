@@ -415,7 +415,12 @@ class QueryPage(Page):
 @route()
 class LookupPage(Page):
     label = "Tìm thiết bị"
-    device = Autocomplete(data=Item, value="code", label="name")
+    device = Autocomplete(
+        data=Item,
+        value="code",
+        label="name",
+        placeholder="Nhập mã hoặc tên thiết bị...",
+    )
 
 
 @route()
