@@ -56,6 +56,7 @@ dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backd
 .obox-layout .card .component,.obox-group .component,.obox-tabs .component,.bulk-field .component{padding:0;margin:0;border:0;background:transparent}
 .obox-grid .component{height:100%}
 .component-slot{display:contents}
+small[id^="error-"]:empty{display:none}
 .obox-xs{font-size:10px}.obox-sm{font-size:11px}.obox-md{font-size:12px}.obox-lg{font-size:14px}.obox-xl{font-size:16px}
 .radius-xs{border-radius:2px}.radius-sm{border-radius:4px}.radius-md{border-radius:8px}.radius-lg{border-radius:12px}.radius-xl{border-radius:99px}
 .account-form{max-width:420px}.chart{height:270px}.chart-summary{display:flex;justify-content:center;gap:1.5rem;margin-top:.5rem;font-size:.875rem}

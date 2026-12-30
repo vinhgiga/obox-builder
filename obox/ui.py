@@ -335,7 +335,6 @@ class Button(Component):
 
 class Save(Button):
     type: Literal["button", "submit", "reset"] = "submit"
-    icon: str | Component | None = "ti-device-floppy"
     destination: str = ""
 
     def __init__(self, label: str = "", *, destination: str = _UNSET, **options: Any):

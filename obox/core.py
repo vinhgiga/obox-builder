@@ -428,21 +428,19 @@ class RecordActions:
 
     @property
     def save_add(self) -> ui.Save:
-        c = ui.Save("Save and add another", destination="create", variant="default", icon=None)
+        c = ui.Save("Save and add another", destination="create", variant="default")
         c.name = "save_add"
         return c
 
     @property
     def save_continue(self) -> ui.Save:
-        c = ui.Save(
-            "Save and continue editing", destination="update", variant="default", icon=None
-        )
+        c = ui.Save("Save and continue editing", destination="update", variant="default")
         c.name = "save_continue"
         return c
 
     @property
     def save_next(self) -> ui.Save:
-        c = ui.Save("Save and open next", destination="next", variant="default", icon=None)
+        c = ui.Save("Save and open next", destination="next", variant="default")
         c.name = "save_next"
         return c
 
@@ -451,7 +449,6 @@ class RecordActions:
         c = ui.Link(
             action="delete",
             label="Delete",
-            icon="ti-trash",
             color="danger",
             variant="outline",
         )
