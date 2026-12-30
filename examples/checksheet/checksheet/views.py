@@ -276,7 +276,6 @@ class ExecutionGrid(GridView):
         "item.category": "Nhóm",
     }
     model = Execution
-    modal = True
     fields = [
         "planned_date",
         "check_date",
@@ -308,6 +307,7 @@ class OverdueGrid(ExecutionGrid):
 class ExecutionCalendar(CalendarView):
     label = "Lịch"
     model = Execution
+    modal = False
     date_field = "planned_date"
     fields = ["item.code", "template.name"]
     day_actions = [
