@@ -33,9 +33,11 @@ from .query import (
     path,
     where,
 )
-from .screens import bulk, fields, link, related_route, value
+from .screens import fields, link, related_route, value
 from .uploads import is_attachment
 from .views import CreateView, DeleteView, Page, View, field_names, uses_layout
+
+_UNSET: Any = object()
 
 
 def dependencies(c: Component):
@@ -183,7 +185,14 @@ def _needs_id(path_str: str) -> bool:
     return "{id}" in path_str or "{id:" in path_str
 
 
-async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
+async def data(
+    ctx: Context,
+    c: Component,
+    options: bool,
+    *,
+    base: Any = None,
+    fallback_model: type[Model] | None = None,
+) -> dict[str, Any]:
     if isinstance(c, ui.Link):
         dest = link_spec(ctx, c)
         if dest is None:
@@ -192,7 +201,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
         if _needs_id(dest.path):
             kw["id"] = ctx.obj.id
         return {"href": ctx.url(dest.name, **kw)}
-    m = c.data
+    m = c.data or fallback_model
     condition = await call(c.where, ctx, ctx.queryset) if callable(c.where) else c.where
     if c.query and c.query.where:
         condition = {"AND": [c.query.where, condition]}
@@ -224,7 +233,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                     order_by=[*groups, "id"],
                     search=c.query.search if c.query else None,
                 )
-                .compile(ctx)
+                .compile(ctx, base=base)
                 .options(*loaders(m, groups))
             )
             return {
@@ -249,7 +258,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                 order_by=cols,
                 search=c.query.search if c.query else None,
             )
-            .compile(ctx)
+            .compile(ctx, base=base)
             .distinct()
         )
         tree_rows = (await ctx.db.execute(stmt)).mappings()
@@ -285,7 +294,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                 where=condition,
                 order_by=["id"],
                 search=c.query.search if c.query else None,
-            ).compile(ctx)
+            ).compile(ctx, base=base)
             if isinstance(c, ui.Autocomplete):
                 term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip()
                 if not options or len(term) < c.min_chars:
@@ -312,7 +321,7 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
                 order_by=cols,
                 search=c.query.search if c.query else None,
             )
-            .compile(ctx)
+            .compile(ctx, base=base)
             .distinct()
         )
         if isinstance(c, ui.Autocomplete):
@@ -552,7 +561,15 @@ def _clear_params(ctx: Context, c: ui.Button) -> list[str]:
 
 
 async def component(
-    ctx: Context, c: Component, nodes: dict[str, Component], partial: bool, options: bool = False
+    ctx: Context,
+    c: Component,
+    nodes: dict[str, Component],
+    partial: bool,
+    options: bool = False,
+    *,
+    in_form: bool = False,
+    initial: Mapping[str, Any] | None = None,
+    bases: Mapping[str, tuple[type[Model], Any]] | None = None,
 ):
     post = ctx.request.method == "POST"
     if (
@@ -577,8 +594,6 @@ async def component(
         return HTMLResponse(html, 422, headers={"HX-Reswap": "none"})
     ctx.values = values
     if post and partial and isinstance(c, ui.Button):
-        if c.selection:
-            return await bulk(ctx, c)
         record_obj = (
             ctx.obj
             if isinstance(ctx.obj, Model) and getattr(ctx.obj, "id", None) is not None
@@ -623,7 +638,12 @@ async def component(
     if not buttons:
         triggers.extend("obox:change-" + k + " from:body" for k in inputs)
     lazy = c.lazy and not partial
-    params = {} if waiting or lazy else await data(ctx, c, options)
+    base_model, base_stmt = bases.get(c.name, (None, None)) if bases else (None, None)
+    params = (
+        {}
+        if waiting or lazy
+        else await data(ctx, c, options, base=base_stmt, fallback_model=base_model)
+    )
     if (
         isinstance(c, ui.Save)
         and c.when is not None
@@ -646,6 +666,17 @@ async def component(
     if not (waiting or lazy or options):
         for key in c.slots:
             slots[key] = await part(ctx, nodes[f"{c.name}--{key}"], nodes)
+    field_key = getattr(c, "field_name", None) or c.name
+    initial_val: Any = _UNSET
+    if initial is not None:
+        if field_key in initial:
+            initial_val = initial[field_key]
+        elif c.name in initial:
+            initial_val = initial[c.name]
+    default_show_label = True if in_form or isinstance(c, ui.MultiSelect) else getattr(
+        c, "show_label", False
+    )
+    show_label = bool(vars(c).get("show_label", default_show_label))
     return Markup(  # noqa: S704 - autoescaped Jinja component
         ctx.render(
             "component.html",
@@ -654,13 +685,15 @@ async def component(
             kind=next(cls.__name__ for cls in type(c).__mro__ if cls.__module__ == ui.__name__),
             slots=SimpleNamespace(**slots) if slots else None,
             values=values,
-            nested=c.parent is not None
-            or (isinstance(c, ui.Button) and (ctx.obj is not None or c.selection)),
+            nested=c.parent is not None or (isinstance(c, ui.Button) and ctx.obj is not None),
             waiting=waiting,
             lazy=lazy,
             triggers=", ".join(triggers),
             include=",".join("#c-" + k for k in inputs),
             options_only=options,
+            show_label=show_label,
+            has_initial=initial_val is not _UNSET,
+            initial_value=None if initial_val is _UNSET else initial_val,
             **params,
         )
     )
@@ -672,8 +705,6 @@ async def visible(
     if not permitted(ctx, c, nodes):
         return False
     if isinstance(c, ui.Button):
-        if c.selection and ctx.spec.action != "list":
-            return False
         if isinstance(c, ui.Link):
             dest = link_spec(ctx, c)
             if dest is None or not ctx.has_perm(dest.perm):
@@ -730,12 +761,22 @@ async def visible(
     return True
 
 
-async def part(ctx: Context, c: Component, nodes: dict[str, Component]) -> str:
+async def part(
+    ctx: Context,
+    c: Component,
+    nodes: dict[str, Component],
+    *,
+    in_form: bool = False,
+    initial: Mapping[str, Any] | None = None,
+    bases: Mapping[str, tuple[type[Model], Any]] | None = None,
+) -> str:
     if not await visible(ctx, c, nodes):
         if c.denied == "placeholder":
             return ctx.locale.gettext(gettext_noop("You do not have permission"))
         return ""
-    result = await component(ctx, c, nodes, False)
+    result = await component(
+        ctx, c, nodes, False, in_form=in_form, initial=initial, bases=bases
+    )
     if isinstance(result, Response):
         raise TypeError("Unexpected response during initial render")
     return result
@@ -905,6 +946,9 @@ async def render_layout(
     nodes: dict[str, Component],
     *,
     extra_context: dict[str, Any] | None = None,
+    in_form: bool = False,
+    initial: Mapping[str, Any] | None = None,
+    bases: Mapping[str, tuple[type[Model], Any]] | None = None,
 ) -> tuple[Markup, dict[str, str]]:
     tree = await call(ctx.view_instance(owner).layout, ctx)
     if tree is None:
@@ -927,7 +971,6 @@ async def render_layout(
             if (
                 isinstance(comp, ui.Button)
                 and not comp.onclick
-                and not comp.selection
                 and not comp.keys
                 and not comp.lazy
             ):
@@ -941,15 +984,12 @@ async def render_layout(
             needed.append(name)
     has_partial = isinstance(tree, ui.LayoutNode) and tree.has_partial()
     to_render = (
-        [
-            k
-            for k, c in active.items()
-            if c.parent is None and not (isinstance(c, ui.Button) and c.selection)
-        ]
-        if has_partial
-        else needed
+        [k for k, c in active.items() if c.parent is None] if has_partial else needed
     )
-    parts = {k: await part(ctx, active[k], active) for k in to_render}
+    parts = {
+        k: await part(ctx, active[k], active, in_form=in_form, initial=initial, bases=bases)
+        for k in to_render
+    }
     html = _render_node(tree, ctx, parts, extra_context or {}, [0])
     return html, parts
 
@@ -987,9 +1027,6 @@ async def node_context(ctx: Context) -> dict[str, Any]:
     for k, c in nodes.items():
         if c.parent is None and k not in laid_out and k not in parts:
             parts[k] = await part(ctx, c, nodes)
-    selection = [
-        k for k, c in nodes.items() if isinstance(c, ui.Button) and c.selection and parts.get(k)
-    ]
     controls = parts.copy()
     if ctx.spec.action in ("read", "update"):
         for name, step, title, glyph in [
@@ -1004,16 +1041,9 @@ async def node_context(ctx: Context) -> dict[str, Any]:
     owned = toolbar_keys | bottom_keys
     return {
         "c": SimpleNamespace(**controls),
-        "parts": [
-            html for k, html in parts.items() if html and k not in selection and k not in owned
-        ],
-        "toolbar_parts": [
-            html for k, html in parts.items() if html and k in toolbar_keys and k not in selection
-        ],
-        "bottom_parts": [
-            html for k, html in parts.items() if html and k in bottom_keys and k not in selection
-        ],
-        "selection": [parts[k] for k in selection],
+        "parts": [html for k, html in parts.items() if html and k not in owned],
+        "toolbar_parts": [html for k, html in parts.items() if html and k in toolbar_keys],
+        "bottom_parts": [html for k, html in parts.items() if html and k in bottom_keys],
         "guard_alerts": list(dict.fromkeys(ctx.guard_alerts)),
         "queryset": ctx.queryset,
         **extra,

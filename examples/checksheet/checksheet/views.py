@@ -3,10 +3,12 @@ from obox import (
     CreateView,
     DeleteView,
     DetailView,
+    Form,
     GridView,
     Page,
     UpdateView,
     ViewNode,
+    grid,
     route,
 )
 from obox import ui as c
@@ -37,18 +39,25 @@ from .models import Execution, Item, Schedule, Survey, Template
 from .services import ExecutionService, ScheduleService, TemplateService
 
 
-class ScheduleModal(ViewNode):
-    selection_name = "items"
-    submit_label = "Lưu lịch"
-    template_id = Select(
-        "Biểu mẫu", data=Template, required=True, show_label=True
-    )
-    interval_pattern = Textarea(
-        "Chu kỳ",
-        required=True,
-        show_label=True,
-        rows=3,
-        maxlength=512,
+class ScheduleForm(Form):
+    items = MultiSelect("Thiết bị", data=Item, required=True)
+    template_id = Select("Biểu mẫu", data=Template, required=True)
+    interval_pattern = Textarea("Chu kỳ", required=True, rows=3, maxlength=512)
+
+
+@grid.action(
+    "Thêm lịch",
+    perm="checksheet.schedule.create",
+    form=ScheduleForm,
+    selection_field="items",
+    submit_label="Lưu lịch",
+)
+async def add_schedules(ctx, queryset, form):
+    await ScheduleService.add_schedules(
+        ctx,
+        queryset,
+        template_id=form.template_id,
+        interval_pattern=form.interval_pattern,
     )
 
 
@@ -60,14 +69,8 @@ class ItemBase:
 class ItemGrid(ItemBase, GridView):
     modal = True
     filters = ["category"]
-    add_schedules = Button(
-        "Thêm lịch",
-        perm="checksheet.schedule.create",
-        selection=True,
-        form=ScheduleModal,
-        onclick=ScheduleService.add_schedules,
-    )
     search = ["code", "name"]
+    actions = [add_schedules]
 
 
 @route()

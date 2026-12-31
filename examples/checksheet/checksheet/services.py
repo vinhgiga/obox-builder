@@ -76,13 +76,13 @@ class ExecutionService:
 
 class ScheduleService:
     @staticmethod
-    async def add_schedules(ctx, queryset):
+    async def add_schedules(ctx, queryset, *, template_id, interval_pattern):
         for item in await ctx.db.scalars(queryset):
             schedule = ctx.add(
                 Schedule(
                     item_id=item.id,
-                    template_id=ctx.values.template_id,
-                    interval_pattern=ctx.values.interval_pattern,
+                    template_id=template_id,
+                    interval_pattern=interval_pattern,
                     created_by_id=ctx.user.id,
                 )
             )

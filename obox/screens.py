@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from .core import Context
     from .db import Model
-    from .ui import Button
     from .views import RouteSpec
 import calendar
 import enum
@@ -176,23 +175,35 @@ async def render(ctx: Context, template: str, **data: Any):
     )
 
 
-async def bulk(ctx: Context, action: Button):
+async def bulk(ctx: Context):
     from .components import data, part, read, render_layout, tree_values
 
     view = ctx.spec.view
+    action_name = ctx.request.path_params["action"]
+    action = ctx.reg.actions.get(view, {}).get(action_name)
+    if action is None:
+        raise HTTPException(404)
+    if not ctx.has_perm(action.perm):
+        raise HTTPException(403)
+
     model = view.model
     form_cls = action.form
+    needs_modal = form_cls is not None or action.confirm is not None
     available = ctx.base_queryset
     apply = ctx.text("_apply") == "1"
-    across = not apply and ctx.text("_all") == "1"
+    if apply and not needs_modal:
+        raise HTTPException(422, gettext_noop("Invalid item"))
+
     raw: list[Any]
-    if apply:
-        if form_cls is None:
-            raise HTTPException(422, gettext_noop("Invalid item"))
-        raw = ctx.form.getlist(form_cls.selection_name)
+    raw_ids = ""
+    across = False
+    if apply and action.selection_field is not None:
+        raw = ctx.form.getlist(action.selection_field)
     else:
+        across = ctx.text("_all") == "1"
+        raw_ids = ctx.text("_ids")
         try:
-            raw = json.loads(ctx.text("_ids"))
+            raw = json.loads(raw_ids)
         except (ValueError, RecursionError) as exc:
             raise HTTPException(422, gettext_noop("Invalid item")) from exc
     if type(raw) is not list:
@@ -201,47 +212,70 @@ async def bulk(ctx: Context, action: Button):
         ids = {int(str(x)) for x in raw}
     except ValueError as exc:
         raise HTTPException(422, gettext_noop("Invalid item")) from exc
-    stmt = (available if apply else ctx.queryset).where(
-        ~model.id.in_(ids) if across else model.id.in_(ids)
-    )
+    source = available if (apply and action.selection_field is not None) else ctx.queryset
+    stmt = source.where(~model.id.in_(ids) if across else model.id.in_(ids))
     selected = {row.id: row for row in await ctx.db.scalars(stmt.order_by(model.id))}
     if not selected or (not across and ids != selected.keys()):
         raise HTTPException(422, gettext_noop("Invalid item"))
     rows = list(selected.values())
+
     form_nodes: dict[str, ui.Component] = (
         (ctx.reg.nodes[form_cls] if form_cls in ctx.reg.nodes else ui.graph(form_cls))
         if form_cls is not None
         else {}
     )
-    if form_cls and not apply:
-        choices = await ctx.db.scalars(available.order_by(model.id))
+    bases: dict[str, tuple[type[Model], Any]] = {}
+    if action.selection_field is not None:
+        sel_node = form_nodes[action.selection_field]
+        if sel_node.data is None or sel_node.data is model:
+            bases[action.selection_field] = (model, available)
+
+    if needs_modal and not apply:
+        selection_label = view.label or model.__label__ or model.__name__
         extra: dict[str, Any] = {
-            "picker": {
-                "name": form_cls.selection_name,
-                "label": view.label or model.__label__ or model.__name__,
-                "value": {str(row.id): row for row in rows},
-            },
-            "options": [(str(row.id), str(row)) for row in choices],
-            "submit_label": form_cls.submit_label,
+            "selection_label": selection_label,
+            "submit_label": action.submit_label,
         }
-        if hook := getattr(ctx.view_instance(form_cls), "context", None):
-            extra.update(await call(hook, ctx, rows, available) or {})
-        if uses_layout(form_cls):
-            form_html, form_parts = await render_layout(
-                ctx, form_cls, form_nodes, extra_context=extra
-            )
-            extra["form_html"] = form_html
-        else:
-            form_parts = {
-                k: await part(ctx, c, form_nodes)
-                for k, c in form_nodes.items()
-                if c.parent is None
-            }
+        initial: dict[str, Any] = (
+            {action.selection_field: [str(row.id) for row in rows]}
+            if action.selection_field is not None
+            else {}
+        )
+        form_parts: dict[str, str] = {}
+        if form_cls is not None:
+            if hook := getattr(ctx.view_instance(form_cls), "context", None):
+                extra.update(await call(hook, ctx, rows, available) or {})
+            if uses_layout(form_cls):
+                form_html, form_parts = await render_layout(
+                    ctx,
+                    form_cls,
+                    form_nodes,
+                    extra_context=extra,
+                    in_form=True,
+                    initial=initial,
+                    bases=bases,
+                )
+                extra["form_html"] = form_html
+            else:
+                form_parts = {
+                    k: await part(
+                        ctx, c, form_nodes, in_form=True, initial=initial, bases=bases
+                    )
+                    for k, c in form_nodes.items()
+                    if c.parent is None
+                }
+        template = (
+            action.template_name
+            or (form_cls.template_name if form_cls is not None else None)
+            or "bulk.html"
+        )
         return HTMLResponse(
             ctx.render(
-                form_cls.template_name or "bulk.html",
+                template,
                 action=action,
                 rows=rows,
+                raw_ids=raw_ids,
+                across=across,
                 c=SimpleNamespace(**form_parts),
                 parts=[html for html in form_parts.values() if html],
                 **extra,
@@ -249,7 +283,7 @@ async def bulk(ctx: Context, action: Button):
         )
 
     values: dict[str, Any] = {}
-    if form_cls:
+    if form_cls is not None:
         for name, node in form_nodes.items():
             if node.parent is not None or not isinstance(node, ui.TextInput):
                 continue
@@ -289,7 +323,13 @@ async def bulk(ctx: Context, action: Button):
                     raise HTTPException(422, {"field": field_name, "message": label})
                 val = val.strip()
             if isinstance(node, ui.Select) and not empty:
-                payload = await data(ctx, node, False)
+                base_entry = bases.get(name)
+                base_model: type[Model] | None = base_entry[0] if base_entry is not None else None
+                base_stmt: Any = base_entry[1] if base_entry is not None else None
+                payload = await data(
+                    ctx, node, False, base=base_stmt, fallback_model=base_model
+                )
+                target_model = node.data or base_model
                 if isinstance(node, ui.TreeSelect):
                     allowed = tree_values(payload.get("nodes", []))
                 else:
@@ -307,8 +347,8 @@ async def bulk(ctx: Context, action: Button):
                                 ),
                             },
                         )
-                    if node.data is not None:
-                        col = field(node.data, node.value)
+                    if target_model is not None:
+                        col = field(target_model, node.value)
                         val = [coerce(col, str(item), ctx) for item in selected_items]
                 else:
                     if str(val) not in allowed:
@@ -322,16 +362,27 @@ async def bulk(ctx: Context, action: Button):
                                 ),
                             },
                         )
-                    if node.data is not None:
-                        val = coerce(field(node.data, node.value), str(val), ctx)
+                    if target_model is not None:
+                        val = coerce(field(target_model, node.value), str(val), ctx)
             values[name] = val
+        form_data = SimpleNamespace(**values)
         if clean_hook := getattr(ctx.view_instance(form_cls), "clean", None):
-            cleaned = await call(clean_hook, ctx, rows)
+            cleaned = await call(clean_hook, ctx, rows, form_data)
             if cleaned:
                 values.update(cleaned)
-    ctx.values = SimpleNamespace(**values)
+                form_data = SimpleNamespace(**values)
+    else:
+        form_data = None
+
+    fn = action.handler
+    is_view_method = any(vars(cls).get(fn.__name__) is fn for cls in view.__mro__)
+    bound_handler = getattr(ctx.view_instance(view), fn.__name__) if is_view_method else fn
     ctx.queryset = stmt
-    response = await call(action.onclick, ctx, stmt)
+    response = (
+        await call(bound_handler, ctx, stmt, form_data)
+        if form_cls is not None
+        else await call(bound_handler, ctx, stmt)
+    )
     if response is not None:
         return response
     ctx.emit("obox:saved", count=len(rows))
@@ -398,6 +449,8 @@ async def grid(ctx: Context):
     ctx.queryset = stmt = statement(order_by=order)
     if "component" in ctx.request.path_params:
         return await partial(ctx)
+    if "action" in ctx.request.path_params:
+        return await bulk(ctx)
     update_spec = related_route(ctx, m, "update")
     update_view = (
         update_spec.view
@@ -586,9 +639,14 @@ async def grid(ctx: Context):
         else None
     )
 
+    grid_actions = [
+        act for act in ctx.reg.actions.get(v, {}).values() if ctx.has_perm(act.perm)
+    ]
+
     return await render(
         ctx,
         "grid.html",
+        actions=grid_actions,
         groups=[k.removeprefix("-") for k in grouping],
         kinds={k: path(m, k)[1].type.python_type.__name__ for k in names},
         choice_labels=choice_labels,

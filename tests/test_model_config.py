@@ -22,7 +22,6 @@ from obox.auth import User
 from obox.db import Mapped, Model, Stamped, col, fk, owned, ref
 from obox.query import field_label, where
 from obox.testing import TestApp
-from obox.ui import Button
 from obox.views import resolve
 from sqlalchemy import UniqueConstraint, inspect, select
 from sqlalchemy.orm import configure_mappers, selectinload
@@ -288,7 +287,13 @@ def test_field_label_resolution():
 
 
 async def test_auto_rel_query_and_label_inheritance(monkeypatch, tmp_path):
-    async def noop(ctx, queryset):
+    from obox import Form, grid
+
+    class SimpleBulk(Form):
+        pass
+
+    @grid.action("Run", form=SimpleBulk)
+    async def act(ctx, queryset, form):
         return None
 
     @route()
@@ -296,7 +301,7 @@ async def test_auto_rel_query_and_label_inheritance(monkeypatch, tmp_path):
         model = McChild
         fields = ["code", "parent.name", "approver.display_name"]
         filters = ["parent.name"]
-        act = Button("Run", selection=True, onclick=noop)
+        actions = [act]
 
     @route()
     class ChildDetail(DetailView):
@@ -396,15 +401,9 @@ async def test_auto_rel_query_and_label_inheritance(monkeypatch, tmp_path):
             assert res.status_code == 200
             assert "<h2>Child Item</h2>" in res.text
 
-        # Bulk picker fallback uses model.__label__
-        from obox.views import ViewNode
-
-        class SimpleBulk(ViewNode):
-            pass
-
-        ChildGrid.act.form = SimpleBulk
+        # Bulk modal selection label fallback uses model.__label__
         bulk_res = await t.post(
-            "/mcapp/mc_child/_c/act",
+            "/mcapp/mc_child/_a/act",
             data={"_ids": json.dumps([child_id])},
         )
         assert bulk_res.status_code == 200

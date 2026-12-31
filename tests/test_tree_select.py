@@ -12,17 +12,18 @@ from obox import (
     Context,
     CreateView,
     DetailView,
+    Form,
     GridView,
     Page,
     Settings,
     UpdateView,
     ValidationError,
-    ViewNode,
+    grid,
     route,
 )
 from obox.db import Mapped, Model, col, fk, owned, ref
 from obox.testing import TestApp
-from obox.ui import Button, Inline, MultiSelect, Select, Stack, TreeSelect
+from obox.ui import Inline, MultiSelect, Select, Stack, TreeSelect
 from obox.uploads import attachments
 from sqlalchemy import select
 
@@ -290,15 +291,15 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
             }
         ]
 
-    class BulkTreeForm(ViewNode):
-        submit_label = "Apply"
+    class BulkTreeForm(Form):
         targets = TreeSelect("Targets", data=TsKit, group_by="category", text="code")
 
         def layout(self, ctx: Context):
             return Stack(gap="sm")[self.targets]
 
-    async def apply_bulk(ctx: Context, queryset) -> None:
-        captured.append(list(ctx.values.targets))
+    @grid.action("Run", name="run_bulk", form=BulkTreeForm, submit_label="Apply")
+    async def apply_bulk(ctx: Context, queryset, form) -> None:
+        captured.append(list(form.targets))
 
     @route(path="/tspage/search", name="tspage.search")
     class SearchPage(Page):
@@ -311,7 +312,7 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
         label = "Kits"
         model = TsKit
         fields = ["code", "category"]
-        run_bulk = Button("Run", selection=True, form=BulkTreeForm, onclick=apply_bulk)
+        actions = [apply_bulk]
 
     @route(path="/tspage/multi/new", name="tspage.multi.create")
     class FlatMultiCreate(CreateView):
@@ -352,20 +353,25 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
         assert "Node Ten" in page.text
 
         # Bulk modal with TreeSelect validates and coerces IDs
-        bulk_url = "/tspage/ts_kit/_c/run_bulk"
+        bulk_url = "/tspage/ts_kit/_a/run_bulk"
         modal = await t.post(bulk_url, data={"_ids": json.dumps([id1])})
         assert modal.status_code == 200
         assert '<ul class="obox-picker-tree">' in modal.text
 
         bad_bulk = await t.post(
             bulk_url,
-            data={"_apply": "1", "_selected": [str(id1)], "targets": ["999"]},
+            data={"_apply": "1", "_ids": json.dumps([id1]), "_all": "0", "targets": ["999"]},
         )
         assert bad_bulk.status_code == 422
 
         ok_bulk = await t.post(
             bulk_url,
-            data={"_apply": "1", "_selected": [str(id1)], "targets": [str(id1), str(id2)]},
+            data={
+                "_apply": "1",
+                "_ids": json.dumps([id1]),
+                "_all": "0",
+                "targets": [str(id1), str(id2)],
+            },
         )
         assert ok_bulk.status_code == 204
         assert captured == [[id1, id2]]

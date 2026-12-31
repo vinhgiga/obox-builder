@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from .query import Aggregate
     from .ui import Inline, Link
 
+from .theme import Color, Variant
 from .ui import Button, Group
 
 
@@ -19,11 +20,84 @@ class ViewNode:
 
     template_name: str | None = None
     context: Any
-    selection_name: str = "_selected"
-    submit_label: str | None = None
 
     def layout(self, ctx: Any) -> Any:
         return None
+
+
+class Form(ViewNode):
+    """Declarative form rendered with field labels enabled by default."""
+
+
+@dataclass(frozen=True)
+class GridAction:
+    name: str
+    label: str
+    handler: Callable[..., Any]
+    perm: object = None
+    form: type[Form] | None = None
+    selection_field: str | None = None
+    submit_label: str | None = None
+    confirm: str | None = None
+    color: Color = "primary"
+    variant: Variant = "filled"
+    icon: str | None = None
+    template_name: str | None = None
+
+
+class _GridNamespace:
+    @staticmethod
+    def action(
+        label: str = "",
+        *,
+        name: str | None = None,
+        perm: object = None,
+        form: type[Form] | None = None,
+        selection_field: str | None = None,
+        submit_label: str | None = None,
+        confirm: str | None = None,
+        color: Color = "primary",
+        variant: Variant = "filled",
+        icon: str | None = None,
+        template_name: str | None = None,
+    ):
+        def register[F: Callable[..., Any]](fn: F) -> F:
+            if not inspect.isfunction(fn):
+                raise TypeError(f"@grid.action() requires a function, got {fn!r}")
+            action_name = name or fn.__name__
+            if not re.fullmatch(r"[a-z][a-z0-9_]*", action_name):
+                raise ValueError(f"Invalid action name: {action_name!r}")
+            action_label = label or action_name.replace("_", " ").capitalize()
+            raw_form = cast("object", form)
+            if raw_form is not None and (
+                not isinstance(raw_form, type) or not issubclass(raw_form, Form)
+            ):
+                raise TypeError(f"{action_name}: form must be a Form subclass")
+            if selection_field is not None and form is None:
+                raise ValueError(f"{action_name}: selection_field requires form")
+            raw_tpl = cast("object", template_name)
+            if raw_tpl is not None and not isinstance(raw_tpl, str):
+                raise TypeError(f"{action_name}: template_name must be a string")
+            vars(fn)["grid_action"] = GridAction(
+                name=action_name,
+                label=action_label,
+                handler=fn,
+                perm=perm,
+                form=form,
+                selection_field=selection_field,
+                submit_label=submit_label,
+                confirm=confirm,
+                color=color,
+                variant=variant,
+                icon=icon,
+                template_name=template_name,
+            )
+            return cast("F", fn)
+
+        return register
+
+
+grid = _GridNamespace()
 
 
 def uses_layout(cls: type[ViewNode]) -> bool:
@@ -143,6 +217,7 @@ class Page(View):
 
 class GridView(View):
     action = "list"
+    actions: Sequence[Callable[..., Any]] = ()
 
 
 @dataclass(frozen=True)

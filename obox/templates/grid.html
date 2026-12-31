@@ -27,7 +27,7 @@
 <div class="grid-table">
 <div class="grid-scroll">
 <table class="table table-vcenter mb-0">
-<thead><tr><th class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if selection %}<input type="checkbox" data-select-all aria-label="{{ _('Select loaded records') }}" {% if not total.total_rows %}disabled{% endif %}>{% endif %}</th>
+<thead><tr><th class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if actions %}<input type="checkbox" data-select-all aria-label="{{ _('Select loaded records') }}" {% if not total.total_rows %}disabled{% endif %}>{% endif %}</th>
 {% set types={"date":"ti-calendar","datetime":"ti-clock","bool":"ti-checkbox","int":"ti-hash","float":"ti-hash","Decimal":"ti-hash"} %}
 {% for n in names %}
 <th data-field="{{ n }}"><a href="{{ sort_url(n) }}" title="{{ config.labels[n] }}">{{ icon(types.get(kinds[n],"ti-letter-case")) }}<span>{{ config.labels[n] }}</span></a></th>
@@ -41,18 +41,18 @@
 {% set group_val = (choice_labels.get(group_key, {}).get(key|string) if choice_labels is defined else none) or (localize(key,kinds.get(group_key)) if key is not none else _('(Empty)')) %}
 <tr data-level="{{ level }}"><td colspan="{{ names|length+1 }}"><button type="button" aria-expanded="true">{{ config.labels[group_key] }} · {{ group_val }} ({{ localize(n) }})</button></td></tr>
 {% endfor %}
-<tr><td class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if selection %}<input type="checkbox" data-select-row value="{{ pk }}" aria-label="{{ _('Select record {id}', id=pk) }}">{% endif %}<span>{{ localize((page-1)*size+loop.index) }}</span>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}{% set fname = names[loop.index0] %}{% set display = (choice_labels.get(fname, {}).get(cell|string) if choice_labels is defined else none) %}{% set text = display if display is not none else localize(cell) %}{% set badge = (choice_colors.get(fname, {}).get(cell|string) if choice_colors is defined else none) %}<td data-field="{{ fname }}" title="{{ text }}"{% if badge %} data-badge="{{ badge }}"{% endif %}>{% if loop.first and record_url %}<a class="grid-record-link" href="{{ record_url }}" data-id="{{ pk }}" {% if modal %}hx-get="{{ record_url }}" hx-target="#modal"{% endif %}>{% if badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</a>{% elif badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</td>{% endfor %}</tr>
+<tr><td class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if actions %}<input type="checkbox" data-select-row value="{{ pk }}" aria-label="{{ _('Select record {id}', id=pk) }}">{% endif %}<span>{{ localize((page-1)*size+loop.index) }}</span>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}{% set fname = names[loop.index0] %}{% set display = (choice_labels.get(fname, {}).get(cell|string) if choice_labels is defined else none) %}{% set text = display if display is not none else localize(cell) %}{% set badge = (choice_colors.get(fname, {}).get(cell|string) if choice_colors is defined else none) %}<td data-field="{{ fname }}" title="{{ text }}"{% if badge %} data-badge="{{ badge }}"{% endif %}>{% if loop.first and record_url %}<a class="grid-record-link" href="{{ record_url }}" data-id="{{ pk }}" {% if modal %}hx-get="{{ record_url }}" hx-target="#modal"{% endif %}>{% if badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</a>{% elif badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</td>{% endfor %}</tr>
 {% else %}<tr><td colspan="{{ names|length+1 }}">{{ _('No data.') }}</td></tr>{% endfor %}
 </tbody></table>
 </div>
 {% if create %}<div class="grid-add">{{ anchor("Add",create) }}</div>{% endif %}
 <footer class="grid-footer">
-{% if selection %}
+{% if actions %}
 <form data-bulk hidden>
   <input type="hidden" name="_ids"><input type="hidden" name="_all">
   <strong aria-live="polite"><span data-selected></span> {{ _('selected') }}</strong>
   <button type="button" class="btn btn-link btn-sm" data-across>{{ _('Select all {count} records', count=total.total_rows) }}</button>
-  {% for button in selection %}{{ button }}{% endfor %}
+  {% for act in actions %}<button type="button" class="{{ button_classes(act.color, act.variant, 'md', 'sm') }}" hx-post="{{ ctx.action_url(act.name) }}" hx-target="#modal">{% if act.icon %}{{ icon(act.icon) }}{% endif %}{{ _(act.label) }}</button>{% endfor %}
   <button type="button" class="btn btn-sm" data-reset>{{ _('Clear all') }}</button>
 </form>
 {% endif %}

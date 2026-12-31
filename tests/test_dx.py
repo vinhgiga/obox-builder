@@ -18,12 +18,14 @@ from obox import (
     CreateView,
     DeleteView,
     DetailView,
+    Form,
     GridView,
     Page,
     Settings,
     UpdateView,
     ValidationError,
     ViewNode,
+    grid,
     route,
 )
 from obox.db import Mapped, Model, col, fk, owned, ref
@@ -278,14 +280,15 @@ async def test_validation_error_conflict_error_and_require_user(monkeypatch, tmp
         ctx.require_user()
         return {"ok": True}
 
-    async def failing_bulk(ctx: Context, queryset):
+    @grid.action("Fail bulk")
+    async def fail_bulk(ctx: Context, queryset):
         raise ValidationError("Cannot process item", field="template_id")
 
     @route()
     class DxBulkItems(GridView):
         model = Item
         fields = ["code", "name"]
-        fail_bulk = Button("Fail bulk", selection=True, onclick=failing_bulk)
+        actions = [fail_bulk]
 
     _register_temp_app(
         monkeypatch,
@@ -348,7 +351,7 @@ async def test_validation_error_conflict_error_and_require_user(monkeypatch, tmp
             item_id = item.id
 
         bulk_res = await t.post(
-            "/dxerr/item/_c/fail_bulk",
+            "/dxerr/item/_a/fail_bulk",
             data={"_ids": json.dumps([item_id])},
             headers={"HX-Request": "true"},
         )
@@ -996,22 +999,23 @@ async def test_view_method_hooks_self_super_and_isolation(monkeypatch, tmp_path)
         def can_create(ctx: Context) -> bool:
             return ctx.params.get("deny") != "1"
 
-    class MethodBulkForm(ViewNode):
+    class MethodBulkForm(Form):
         def context(self, ctx: Context, rows, available):
             self.note = f"count={len(rows)}"
             return {"submit_label": f"Apply ({len(rows)})"}
 
-        def clean(self, ctx: Context, rows):
+        def clean(self, ctx: Context, rows, data):
             return {"bulk_tag": f"rows={len(rows)}"}
 
-    async def apply_bulk(ctx: Context, queryset):
-        events.append(("bulk", ctx.values.bulk_tag))
+    @grid.action("Bulk", name="act", form=MethodBulkForm)
+    async def apply_bulk(ctx: Context, queryset, form):
+        events.append(("bulk", form.bulk_tag))
 
     @route(path="/dxmeth/item", name="dxmeth.item.list")
     class MethodGrid(GridView):
         model = Item
         fields = ["code", "name"]
-        act = Button("Bulk", selection=True, form=MethodBulkForm, onclick=apply_bulk)
+        actions = [apply_bulk]
 
     _register_temp_app(
         monkeypatch,
@@ -1059,14 +1063,14 @@ async def test_view_method_hooks_self_super_and_isolation(monkeypatch, tmp_path)
             item_id = item.id
 
         preview = await t.post(
-            "/dxmeth/item/_c/act", data={"_ids": json.dumps([item_id])}
+            "/dxmeth/item/_a/act", data={"_ids": json.dumps([item_id])}
         )
         assert preview.status_code == 200
         assert "Apply (1)" in preview.text
 
         applied = await t.post(
-            "/dxmeth/item/_c/act",
-            data={"_apply": "1", "_selected": [str(item_id)]},
+            "/dxmeth/item/_a/act",
+            data={"_apply": "1", "_ids": json.dumps([item_id]), "_all": "0"},
         )
         assert applied.status_code == 204
         assert events[-1] == ("bulk", "rows=1")

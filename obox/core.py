@@ -13,7 +13,7 @@ import importlib
 import inspect
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -39,6 +39,8 @@ from .query import encode, path, where
 from .uploads import is_attachment, remove_orphans
 from .views import (
     AppConfig,
+    GridAction,
+    GridView,
     Page,
     Tab,
     View,
@@ -178,6 +180,7 @@ class Registry:
         for code in self.settings.PERMISSIONS:
             self.permissions.update(codes(code))
         self.nodes: dict[type[ViewNode], dict[str, ui.Component]] = {}
+        self.actions: dict[type[View], dict[str, GridAction]] = {}
         modules: dict[str, list[ModuleType | None]] = {}
         dirs = [Path("templates")]
         locale_dirs = [Path("locale")]
@@ -260,6 +263,8 @@ class Registry:
                     uses_layout(obj)
                     self.nodes[obj] = nodes = ui.graph(obj, *toolbars)
                     self._validate_nodes(nodes, obj)
+                    if issubclass(obj, GridView) and obj.actions:
+                        self.actions[obj] = self._validate_actions(obj)
                     if obj.template_name:
                         self.env.get_template(obj.template_name)
                     declared = field_names(obj) if hasattr(obj, "model") else None
@@ -365,6 +370,46 @@ class Registry:
                         "or choice column"
                     )
 
+    def _validate_actions(self, view: type[GridView]) -> dict[str, GridAction]:
+        raw_actions: Any = view.actions
+        if isinstance(raw_actions, str) or not isinstance(raw_actions, Sequence):
+            raise TypeError(f"{view.__name__}.actions must be a sequence of @grid.action functions")
+        actions: dict[str, GridAction] = {}
+        for entry in cast("Sequence[Any]", raw_actions):
+            act = getattr(entry, "grid_action", None)
+            if not isinstance(act, GridAction):
+                raise TypeError(
+                    f"{view.__name__}.actions entries must be decorated with @grid.action()"
+                )
+            if act.name in actions:
+                raise ValueError(f"{view.__name__}: duplicate action {act.name!r}")
+            self.permissions.update(codes(act.perm))
+            if act.template_name:
+                self.env.get_template(act.template_name)
+            if act.form is not None:
+                uses_layout(act.form)
+                if act.form.template_name:
+                    self.env.get_template(act.form.template_name)
+                if act.form not in self.nodes:
+                    self.nodes[act.form] = form_nodes = ui.graph(act.form)
+                    self._validate_nodes(form_nodes)
+                else:
+                    form_nodes = self.nodes[act.form]
+                if act.selection_field is not None:
+                    sel_node = form_nodes.get(act.selection_field)
+                    if (
+                        sel_node is None
+                        or sel_node.parent is not None
+                        or not isinstance(sel_node, ui.MultiSelect)
+                    ):
+                        raise ValueError(
+                            f"{view.__name__}.{act.name}: selection_field "
+                            f"{act.selection_field!r} must be a top-level MultiSelect or "
+                            f"TreeSelect on {act.form.__name__}"
+                        )
+            actions[act.name] = act
+        return actions
+
     def _validate_nodes(
         self, nodes: dict[str, ui.Component], owner: type[View] | None = None
     ) -> None:
@@ -412,16 +457,6 @@ class Registry:
                         path(c.data, key)
                 if isinstance(c, ui.Bar):
                     path(c.data, getattr(c.x, "field", c.x))
-            if isinstance(c, ui.Button) and c.form is not None:
-                form_cls: Any = c.form
-                if not isinstance(form_cls, type) or not issubclass(form_cls, ViewNode):
-                    raise TypeError(f"{c.name}: form must be a ViewNode subclass")
-                uses_layout(form_cls)
-                if form_cls.template_name:
-                    self.env.get_template(form_cls.template_name)
-                if form_cls not in self.nodes:
-                    self.nodes[form_cls] = form_nodes = ui.graph(form_cls)
-                    self._validate_nodes(form_nodes)
 
     def find(self, m: type[Model], action: str):
         return next(
@@ -689,6 +724,11 @@ class Context:
 
     def toast(self, message: str, *, color: theme.Color = "success") -> None:
         self.emit("obox:toast", message=self.locale.gettext(message), color=color)
+
+    def action_url(self, name: str) -> str:
+        url = self.request.url
+        base = url.path.split("/_a/")[0].split("/_c/")[0] + "/_a/" + name
+        return base + ("?" + url.query if url.query else "")
 
     def component_url(
         self,

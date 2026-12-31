@@ -597,6 +597,8 @@ def create_app(settings: Settings | ModuleType):
                 methods.append("POST")
             mount(path + "/_c/{component}", spec.name + ".component", methods, spec)
             mount(path + "/_c/{component}/options", spec.name + ".options", ["GET"], spec)
+        if spec.handler is None and reg.actions.get(spec.view):
+            mount(path + "/_a/{action}", spec.name + ".action", ["POST"], spec)
 
     for route in reg.auth_backend.routes():
         path = "/auth/" + route.path

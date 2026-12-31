@@ -176,17 +176,21 @@ async def test_table_sortable(make_client, monkeypatch):
 
 
 async def test_bulk_modal_with_layout_and_validation(client, monkeypatch):
-    from checksheet.views import ScheduleModal
+    from checksheet.views import ScheduleForm
 
     def modal_layout(self, ctx):
-        return c.Grid(cols=2, gap="sm")[self.template_id, self.interval_pattern]
+        return c.Stack(gap="sm")[
+            self.items,
+            c.Grid(cols=2, gap="sm")[self.template_id, self.interval_pattern],
+        ]
 
-    monkeypatch.setattr(ScheduleModal, "layout", modal_layout)
-    url = "/checksheet/item/_c/add_schedules"
+    monkeypatch.setattr(ScheduleForm, "layout", modal_layout)
+    url = "/checksheet/item/_a/add_schedules"
     preview = await client.post(url, data={"_ids": "[1]"})
     assert preview.status_code == 200
     assert "obox-grid" in preview.text
     assert "row-cols-md-2" in preview.text
+    assert 'name="items"' in preview.text
     assert 'name="template_id"' in preview.text
     assert "<textarea" in preview.text
     assert 'maxlength="512"' in preview.text

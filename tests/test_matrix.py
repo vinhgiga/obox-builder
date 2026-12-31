@@ -37,8 +37,6 @@ async def test_matrix(client):
             )
             paths = [path]
             for name, node in c.reg.nodes[s.view].items():
-                if isinstance(node, ui.Button) and node.selection and s.action != "list":
-                    continue
                 paths.append(path + "/_c/" + name)
                 if isinstance(node, ui.Autocomplete):
                     paths.append(paths[-1] + "/options")
@@ -51,8 +49,6 @@ async def test_matrix(client):
                         s.name.split(".")[1] in ["schedule", "survey"] or principal == "inspector"
                     ):
                         expected = 404
-                    elif url.endswith("/_c/add_schedules") and principal == "inspector":
-                        expected = 403
                     elif url.endswith("/_c/results"):
                         expected = 422
                 assert r.status_code == expected, (principal, url, r.status_code, r.text[:160])

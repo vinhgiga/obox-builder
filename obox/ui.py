@@ -331,8 +331,6 @@ class Button(Component):
     variant: Variant = "filled"
     client: str | None = None
     onclick: Any = None
-    selection = False
-    form: type[ViewNode] | None = None
     type: Literal["button", "submit", "reset"] = "button"
 
     def __init__(
@@ -347,8 +345,6 @@ class Button(Component):
         clear: str | Sequence[str] | None = _UNSET,
         client: str | None = _UNSET,
         onclick: Any = _UNSET,
-        selection: bool = _UNSET,
-        form: type[ViewNode] | None = _UNSET,
         **options: Any,
     ):
         options.update(
@@ -363,8 +359,6 @@ class Button(Component):
                     ("clear", clear),
                     ("client", client),
                     ("onclick", onclick),
-                    ("selection", selection),
-                    ("form", form),
                 )
                 if value is not _UNSET
             }

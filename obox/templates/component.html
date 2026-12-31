@@ -3,7 +3,10 @@
 {% from "datepicker.html" import datepicker with context %}
 {% from "selects.html" import multi_select, tree_select with context %}
 {% set name=c.field_name|default(none) or c.name %}
-{% macro choices() %}{% for k,l in options %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}{% endmacro %}
+{% set show_label=show_label|default(c.show_label|default(false)) %}
+{% set has_initial=has_initial|default(false) %}
+{% set initial_value=initial_value|default(none) %}
+{% macro choices() %}{% for k,l in options %}<option value="{{ k }}"{% if has_initial and initial_value|string == k|string %} selected{% endif %}>{{ _(l) }}</option>{% endfor %}{% endmacro %}
 {% macro leading() -%}
   {%- if slots.icon is defined %}{{ slots.icon }}{% elif c.icon %}{{ icon(c.icon) }}{% endif -%}
   {{- slots.left_section|default('') -}}
@@ -26,10 +29,12 @@
 {% elif kind=='Bar' %}<div class="chart"><canvas role="img" aria-label="{{ _(c.title or c.name) }}" data-chart-label="{{ _('Count') }}" data-chart='{{ points|tojson }}'></canvas></div>{% if summary|default([]) %}<div class="chart-summary">{% for item in summary %}<span>{{ _(item.label) }}: <strong>{{ localize(item.value) }}</strong></span>{% endfor %}</div>{% endif %}
 {% elif kind=='Link' %}<a class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}" href="{{ href }}">{{ caption() }}</a>
 {% elif kind=='FileInput' %}<input type="file" name="{{ name }}" multiple>
-{% elif kind=='NumberInput' %}<input type="number" class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}"{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} {{ 'required' if c.required }}>
+{% elif kind=='NumberInput' %}
+{% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
+<input id="input-{{ c.name }}" type="number" class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}"{% if has_initial and initial_value is not none %} value="{{ initial_value }}"{% endif %}{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} {{ 'required' if c.required }}>
 {% elif kind=='RadioGroup' %}
-{{ radio_group(name, options, label=c.label, value=ctx.params.get(name, c.default), description=c.description,
-               option_descriptions=c.option_descriptions, required=c.required, id="radio-" ~ c.name, show_label=c.show_label) }}
+{{ radio_group(name, options, label=c.label, value=(initial_value if has_initial else ctx.params.get(name, c.default)), description=c.description,
+               option_descriptions=c.option_descriptions, required=c.required, id="radio-" ~ c.name, show_label=show_label) }}
 {% elif kind=='SegmentedControl' %}
 <div class="segmented-control" role="group" aria-label="{{ _(c.label) }}">
   {% if c.label %}<span>{{ _(c.label) }}</span>{% endif %}
@@ -44,34 +49,35 @@
 <button type="{{ c.type }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius) }}"
         {% if c.fill %}data-fill='{{ c.fill|tojson }}'
         {% elif clear_params|default([]) %}data-clear='{{ clear_params|tojson }}'
-        {% elif c.selection %}hx-post="{{ ctx.component_url(c.name) }}" hx-target="#modal"
         {% elif c.onclick %}hx-post="{{ ctx.component_url(c.name) }}" hx-swap="none"{% if include %} hx-include="{{ include }}"{% endif %}
         {% elif c.client %}onclick="{{ c.client }}"{% endif %}>{{ caption() }}</button>
-{% elif kind=='DatePickerInput' and c.mode=='single' %}{{ datepicker('date', c.label or c.name, name=name, required=c.required) }}
+{% elif kind=='DatePickerInput' and c.mode=='single' %}
+{% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
+{{ datepicker('date', c.label or c.name, value=(initial_value if has_initial else none), name=name, id=('input-' ~ c.name) if (c.label and show_label) else none, required=c.required) }}
 {% elif kind=='DatePickerInput' %}<div class="d-flex flex-wrap gap-1" data-date-range>{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
 {% elif kind=='Autocomplete' %}<input class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}" list="opts-{{ c.name }}"{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} hx-get="{{ ctx.component_url(c.name,options=true) }}" hx-trigger="{{ 'focus once, ' if not c.min_chars else '' }}input changed delay:300ms" hx-target="#opts-{{ c.name }}" hx-swap="innerHTML"><datalist id="opts-{{ c.name }}"></datalist>
-{% elif kind=='TreeSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":ctx.params.getlist(name),"required":c.required} %}{{ tree_select(field, nodes, c.placeholder or _('All'), c.searchable) }}
-{% elif kind=='MultiSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":ctx.params.getlist(name),"required":c.required} %}{{ multi_select(field, options, c.placeholder or _('All')) }}
+{% elif kind=='TreeSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":(initial_value if has_initial else ctx.params.getlist(name)),"required":c.required} %}{{ tree_select(field, nodes, c.placeholder or _('All'), c.searchable, show_label=show_label) }}
+{% elif kind=='MultiSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":(initial_value if has_initial else ctx.params.getlist(name)),"required":c.required} %}{{ multi_select(field, options, c.placeholder or _('All'), show_label=show_label) }}
 {% elif kind=='Select' %}
-{% if c.label and c.show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
-<select id="input-{{ c.name }}" class="form-select" name="{{ name }}" {{ 'required' if c.required }}><option selected value="">{{ _('Select {field}', field=_(c.label or c.name)) }}</option>{{ choices() }}</select>
+{% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
+<select id="input-{{ c.name }}" class="form-select" name="{{ name }}" {{ 'required' if c.required }}><option{% if not has_initial or initial_value in (none, '') %} selected{% endif %} value="">{{ _('Select {field}', field=_(c.label or c.name)) }}</option>{{ choices() }}</select>
 {% elif kind=='Textarea' %}
-{% if c.label and c.show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
-<textarea id="input-{{ c.name }}" class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}"{% if c.rows %} rows="{{ c.rows }}"{% endif %}{% if c.maxlength %} maxlength="{{ c.maxlength }}"{% endif %}{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} {{ 'required' if c.required }}>{{ ctx.params.get(name,'') }}</textarea>
+{% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
+<textarea id="input-{{ c.name }}" class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}"{% if c.rows %} rows="{{ c.rows }}"{% endif %}{% if c.maxlength %} maxlength="{{ c.maxlength }}"{% endif %}{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} {{ 'required' if c.required }}>{{ initial_value if has_initial else ctx.params.get(name,'') }}</textarea>
 {% elif kind=='Table' %}
 <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th></th>{% for h in headers %}<th>{% if sort_urls|default({}) and h in sort_urls %}<a href="#" hx-get="{{ sort_urls[h] }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML"{% if include %} hx-include="{{ include }}"{% endif %}>{{ _(h) }}{% if sort == h %} ↑{% elif sort == '-' ~ h %} ↓{% endif %}</a>{% else %}{{ _(h) }}{% endif %}</th>{% endfor %}</tr></thead><tbody>
 {% for url,cells in rows %}<tr><td>{% if url %}<a href="{{ url }}">{{ _('View') }}</a>{% endif %}</td>{% for cell in cells %}<td>{{ localize(cell) }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ headers|length + 1 }}" class="text-secondary">{{ _('No data.') }}</td></tr>{% endfor %}</tbody></table></div>
 {% if page > 1 or more %}<div class="d-flex gap-2 mt-2">{% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button type="button" class="btn btn-sm" hx-get="{{ ctx.component_url(c.name,page=n,sort=sort or none) }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}</div>{% endif %}
 {% elif custom is defined %}{{ custom }}
 {% elif kind=='TextInput' and c.kind!='checkbox' %}
-{{ text_input(name, c.label, ctx.params.get(name,''), c.placeholder, c.description, required=c.required, id="input-" ~ c.name,
-              type=c.kind, show_label=c.show_label, classes=input_classes(c.size, c.radius),
+{{ text_input(name, c.label, initial_value if has_initial else ctx.params.get(name,''), c.placeholder, c.description, required=c.required, id="input-" ~ c.name,
+              type=c.kind, show_label=show_label, classes=input_classes(c.size, c.radius),
               left=leading() if (slots or c.icon) else "", right=slots.right_section|default('')) }}
 {% else %}
 {% if slots or c.icon %}<div class="input-group">{{ leading() }}{% endif %}
 <input class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}" type="{{ c.kind }}"
        aria-label="{{ _(c.label or c.name) }}" placeholder="{{ _(c.placeholder) }}"
-       {% if c.kind=='checkbox' %}{{ 'checked' if ctx.params.get(name) }}{% else %}value="{{ ctx.params.get(name,'') }}"{% endif %} {{ 'required' if c.required }}>
+       {% if c.kind=='checkbox' %}{{ 'checked' if (initial_value if has_initial else ctx.params.get(name)) }}{% else %}value="{{ initial_value if has_initial else ctx.params.get(name,'') }}"{% endif %} {{ 'required' if c.required }}>
 {% if slots or c.icon %}{{ slots.right_section|default('') }}</div>{% endif %}
 {% endif %}
 {{ slots.footer|default('') }}
