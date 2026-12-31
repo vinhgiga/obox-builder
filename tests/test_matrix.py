@@ -51,9 +51,7 @@ async def test_matrix(client):
                         s.name.split(".")[1] in ["schedule", "survey"] or principal == "inspector"
                     ):
                         expected = 404
-                    elif (url.endswith("/_c/approve") and principal == "admin") or (
-                        url.endswith("/_c/add_schedules") and principal == "inspector"
-                    ):
+                    elif url.endswith("/_c/add_schedules") and principal == "inspector":
                         expected = 403
                     elif url.endswith("/_c/results"):
                         expected = 422
@@ -161,17 +159,18 @@ async def test_grid_toolbar(client, monkeypatch, tmp_path):
     params = {"f.item.category": "A", "sort": "planned_date", "page": "1"}
     html = (await client.get(url, params=params)).text
     assert html.index("<h2>") < html.index('class="grid-custom"') < html.index('data-menu="fields"')
-    assert 'name="sort" value="planned_date"' in html
-    assert 'name="page"' not in html
-    assert 'href="/checksheet/execution?sort=planned_date"' in html
+    assert 'name="f.item.category"' in html
+    assert 'data-emit="obox:filter"' in html
+    assert 'data-debounce="300"' in html
+    assert 'data-clear=\'["f.item.category"]\'' in html
     assert "1 phiếu" in html
-    assert 'id="c-clear--icon"' in html
     assert "grid-custom" not in (await client.get("/checksheet/template")).text
 
     async def context(self, ctx, queryset):
         return {"note": ctx.params["note"]}
 
     toolbar = client.reg.routes["checksheet.execution.list"].view.toolbar
+    monkeypatch.delattr(toolbar, "layout")
     monkeypatch.setattr(toolbar, "context", context, raising=False)
     monkeypatch.setattr(toolbar, "template_name", "custom.html")
     (tmp_path / "custom.html").write_text("<button>{{ note }}</button>")

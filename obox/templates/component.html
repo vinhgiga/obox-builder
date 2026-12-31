@@ -39,10 +39,11 @@
   {% endfor %}</div>
 </div>
 {% elif kind=='Save' %}
-<button type="submit" name="intent" value="{{ c.name }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}">{{ caption() if c.label else (leading() ~ _('Save')) }}</button>
+<button type="submit" name="intent" value="{{ c.name }}"{% if record_form %} form="record-form"{% endif %}{% if when_disabled|default(false) %} disabled{% endif %}{% if when_rule is defined %} data-when='{{ when_rule|tojson }}' data-when-message="{{ when_message }}"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}">{{ caption() if c.label else (leading() ~ _('Save')) }}</button>
 {% elif kind=='Button' %}
 <button type="{{ c.type }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius) }}"
-        {% if c.fill %}onclick='obox.fill({{ c.fill[0]|tojson }}, {{ c.fill[1]|tojson }}, this.form)'
+        {% if c.fill %}data-fill='{{ c.fill|tojson }}'
+        {% elif clear_params|default([]) %}data-clear='{{ clear_params|tojson }}'
         {% elif c.selection %}hx-post="{{ ctx.component_url(c.name) }}" hx-target="#modal"
         {% elif c.onclick %}hx-post="{{ ctx.component_url(c.name) }}" hx-swap="none"{% if include %} hx-include="{{ include }}"{% endif %}
         {% elif c.client %}onclick="{{ c.client }}"{% endif %}>{{ caption() }}</button>

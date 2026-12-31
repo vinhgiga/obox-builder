@@ -26,6 +26,9 @@ body>header .navbar-brand>.icon{font-size:1.5rem}
 .view-body{flex:1;min-width:0;min-height:0;overflow:auto;background:#f5f7fa}
 .view-body:has(>.grid-table){padding:0;overflow:hidden}
 .view-bottom{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:.5rem;padding:10px 16px;background:white;border-top:1px solid var(--grid-line)}
+.view-alerts{display:flex;flex:none;flex-direction:column;gap:6px;padding:8px 16px;background:white;border-top:1px solid var(--grid-line)}
+.record-alerts{display:flex;flex-direction:column;gap:6px;margin-top:.75rem}
+.view-alerts[hidden],.record-alerts[hidden]{display:none}
 .view-bottom .component{padding:0;margin:0;border:0;background:transparent}
 .view-bottom>.obox-layout,.record-actions>.obox-layout{flex:1;min-width:0}
 dialog{width:min(840px,96vw);padding:0;border:0;border-radius:14px}dialog::backdrop{background:#12253975}

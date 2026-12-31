@@ -52,9 +52,12 @@
 {% block content %}{% endblock %}
 {% if workspace %}</div>
 {% block bottom_toolbar %}
+{% set guard_messages = guard_alerts|default([]) %}
 {% if bottom_toolbar_html is defined and bottom_toolbar_html %}
+<div class="view-alerts" data-guard-alerts role="status" aria-live="polite"{% if not guard_messages %} hidden{% endif %}>{% for msg in guard_messages %}<div class="alert alert-warning mb-0 py-2 px-3 d-flex align-items-center gap-2">{{ icon("ti-alert-circle") }}<span>{{ msg }}</span></div>{% endfor %}</div>
 <div class="view-bottom">{{ bottom_toolbar_html }}</div>
 {% elif view is defined and view.bottom_toolbar and (view.bottom_toolbar.template_name or bottom_parts|default([])) %}
+<div class="view-alerts" data-guard-alerts role="status" aria-live="polite"{% if not guard_messages %} hidden{% endif %}>{% for msg in guard_messages %}<div class="alert alert-warning mb-0 py-2 px-3 d-flex align-items-center gap-2">{{ icon("ti-alert-circle") }}<span>{{ msg }}</span></div>{% endfor %}</div>
 <div class="view-bottom">{% if view.bottom_toolbar.template_name %}{% include view.bottom_toolbar.template_name %}{% else %}{% for part in bottom_parts %}{{ part }}{% endfor %}{% endif %}</div>
 {% endif %}
 {% endblock %}

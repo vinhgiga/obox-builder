@@ -15,15 +15,27 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, Response
 from markupsafe import Markup, escape
-from sqlalchemy import String, or_, update
+from sqlalchemy import String, inspect, or_, update
 
 from . import theme, ui
 from .core import call
 from .db import Choices, Model
 from .i18n import gettext_noop
-from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
+from .query import (
+    Bucket,
+    Count,
+    Predicate,
+    Query,
+    coerce,
+    compile_guard,
+    field,
+    loaders,
+    path,
+    where,
+)
 from .screens import bulk, fields, link, related_route, value
-from .views import CreateView, DeleteView, Page, uses_layout
+from .uploads import is_attachment
+from .views import CreateView, DeleteView, Page, View, field_names, uses_layout
 
 
 def dependencies(c: Component):
@@ -494,6 +506,51 @@ async def data(ctx: Context, c: Component, options: bool) -> dict[str, Any]:
     return {}
 
 
+def _editable_form_fields(view: type[View]) -> tuple[set[str], dict[str, set[str]]]:
+    model = view.model
+    columns = inspect(model).columns
+    declared = field_names(view)
+    names = declared if declared is not None else fields(model)
+    readonly = set(view.readonly_fields)
+    editable = {
+        k
+        for k in names
+        if k != "id"
+        and k not in readonly
+        and not is_attachment(model, k)
+        and (col := columns.get(k)) is not None
+        and not col.primary_key
+        and not col.info.get("readonly")
+    }
+    inlines: dict[str, set[str]] = {}
+    for inline in view.inlines:
+        rel = getattr(model, inline.relation).property
+        child = rel.mapper.class_
+        child_cols = inspect(child).columns
+        child_ro = set(inline.readonly_fields)
+        inlines[inline.relation] = {
+            k
+            for k in inline.fields
+            if k not in child_ro
+            and not is_attachment(child, k)
+            and (col := child_cols.get(k)) is not None
+            and not col.primary_key
+            and not col.info.get("readonly")
+        }
+    return editable, inlines
+
+
+def _clear_params(ctx: Context, c: ui.Button) -> list[str]:
+    if not c.clear:
+        return []
+    keys = [c.clear] if isinstance(c.clear, str) else list(c.clear)
+    view_filters = set(ctx.spec.view.filters)
+    return [
+        f"f.{k}" if k in view_filters and not k.startswith("f.") else k
+        for k in keys
+    ]
+
+
 async def component(
     ctx: Context, c: Component, nodes: dict[str, Component], partial: bool, options: bool = False
 ):
@@ -567,6 +624,24 @@ async def component(
         triggers.extend("obox:change-" + k + " from:body" for k in inputs)
     lazy = c.lazy and not partial
     params = {} if waiting or lazy else await data(ctx, c, options)
+    if (
+        isinstance(c, ui.Save)
+        and c.when is not None
+        and ctx.obj is not None
+        and hasattr(ctx.spec.view, "model")
+    ):
+        editable, inlines = _editable_form_fields(ctx.spec.view)
+        when_rule, initial_ok = await compile_guard(
+            ctx, ctx.spec.view.model, ctx.obj, c.when, editable, inlines
+        )
+        when_message = ctx.locale.gettext(c.message or gettext_noop("Condition not met"))
+        params["when_rule"] = when_rule
+        params["when_disabled"] = not initial_ok
+        params["when_message"] = when_message
+        if not initial_ok and when_message not in ctx.guard_alerts:
+            ctx.guard_alerts.append(when_message)
+    elif isinstance(c, ui.Button) and c.clear:
+        params["clear_params"] = _clear_params(ctx, c)
     slots: dict[str, str] = {}
     if not (waiting or lazy or options):
         for key in c.slots:
@@ -646,7 +721,7 @@ async def visible(
                 return False
             if ctx.spec.action == "update" and ctx.readonly:
                 return False
-        if check_when and c.when:
+        if check_when and c.when and not isinstance(c, ui.Save):
             return (
                 ctx.obj is not None
                 and ctx.obj.id is not None
@@ -939,6 +1014,7 @@ async def node_context(ctx: Context) -> dict[str, Any]:
             html for k, html in parts.items() if html and k in bottom_keys and k not in selection
         ],
         "selection": [parts[k] for k in selection],
+        "guard_alerts": list(dict.fromkeys(ctx.guard_alerts)),
         "queryset": ctx.queryset,
         **extra,
     }

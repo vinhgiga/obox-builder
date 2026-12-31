@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from .core import Context
     from .db import Model
+import enum
 import json
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -335,6 +336,250 @@ class Predicate:
 
     def __invert__(self):
         return Predicate({"NOT": self.where})
+
+
+def _serialize_scalar(value: Any) -> Any:
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return value
+
+
+def _normalize_actual(value: Any) -> Any:
+    if value == "":
+        return None
+    return _serialize_scalar(value)
+
+
+def _resolve_ops(column: Any, value: Any, ctx: Context) -> dict[str, Any]:
+    raw: dict[str, Any] = (
+        cast("dict[str, Any]", value)
+        if isinstance(value, dict) and "$" not in value
+        else {"equals": value}
+    )
+    resolved: dict[str, Any] = {}
+    for k, v in raw.items():
+        if k in ("mode", "empty", "filled"):
+            resolved[k] = v
+        elif k == "not":
+            resolved[k] = _resolve_ops(column, v, ctx)
+        elif k in ("in", "notIn"):
+            resolved[k] = [
+                _serialize_scalar(coerce(column, x, ctx)) for x in cast("list[Any]", v)
+            ]
+        elif k in ("contains", "startsWith", "endsWith"):
+            resolved[k] = str(v)
+        else:
+            resolved[k] = _serialize_scalar(coerce(column, v, ctx))
+    return resolved
+
+
+def _eval_ops(actual: Any, ops: dict[str, Any]) -> bool:
+    val = _normalize_actual(actual)
+    insensitive = ops.get("mode") == "insensitive"
+    for k, target in ops.items():
+        if k == "mode":
+            continue
+        if k == "empty":
+            ok = val is None or val == ""
+            if not ok:
+                return False
+        elif k == "filled":
+            ok = val is not None and val != ""
+            if not ok:
+                return False
+        elif k == "not":
+            if _eval_ops(val, cast("dict[str, Any]", target)):
+                return False
+        elif k == "equals":
+            if (val is None) != (target is None):
+                return False
+            if val is not None and str(val) != str(target):
+                return False
+        elif k in ("in", "notIn"):
+            items = [None if x is None else str(x) for x in cast("list[Any]", target)]
+            matched = (None if val is None else str(val)) in items
+            if (k == "in" and not matched) or (k == "notIn" and matched):
+                return False
+        elif k in ("contains", "startsWith", "endsWith"):
+            if val is None:
+                return False
+            left = str(val).lower() if insensitive else str(val)
+            right = str(target).lower() if insensitive else str(target)
+            if (
+                (k == "contains" and right not in left)
+                or (k == "startsWith" and not left.startswith(right))
+                or (k == "endsWith" and not left.endswith(right))
+            ):
+                return False
+        elif k in ("lt", "lte", "gt", "gte"):
+            if val is None or target is None:
+                return False
+            try:
+                lhs: Any = float(val) if isinstance(target, (int, float)) else str(val)
+                rhs: Any = float(target) if isinstance(target, (int, float)) else str(target)
+            except ValueError:
+                return False
+            if (
+                (k == "lt" and not (lhs < rhs))
+                or (k == "lte" and not (lhs <= rhs))
+                or (k == "gt" and not (lhs > rhs))
+                or (k == "gte" and not (lhs >= rhs))
+            ):
+                return False
+    return True
+
+
+async def compile_guard(
+    ctx: Context,
+    model: type[Model],
+    obj: Any,
+    predicate: Predicate,
+    editable_fields: set[str],
+    inline_fields: Mapping[str, set[str]],
+) -> tuple[Any, bool]:
+    """Compile a Predicate into a JSON-serializable client form rule and its initial result."""
+
+    async def compile_node(
+        m: type[Model],
+        current_obj: Any,
+        node: dict[str, Any],
+        editable: set[str],
+        inlines: Mapping[str, set[str]],
+        *,
+        is_root: bool,
+    ) -> tuple[Any, bool]:
+        if not node:
+            return True, True
+        clauses: list[Any] = []
+        ok = True
+        mapper = inspect(m)
+        for key, v in node.items():
+            if key in ("AND", "OR"):
+                sub_rules: list[Any] = []
+                sub_oks: list[bool] = []
+                for part in cast("list[dict[str, Any]]", v):
+                    r, r_ok = await compile_node(
+                        m, current_obj, part, editable, inlines, is_root=is_root
+                    )
+                    sub_oks.append(r_ok)
+                    if key == "AND":
+                        if r is False:
+                            return False, False
+                        if r is not True:
+                            sub_rules.append(r)
+                    else:
+                        if r is True:
+                            sub_rules = [True]
+                            break
+                        if r is not False:
+                            sub_rules.append(r)
+                branch_ok = all(sub_oks) if key == "AND" else any(sub_oks)
+                ok = ok and branch_ok
+                if key == "OR" and sub_rules == [True]:
+                    continue
+                if not sub_rules:
+                    if key == "OR":
+                        return False, False
+                    continue
+                clauses.append(sub_rules[0] if len(sub_rules) == 1 else {key: sub_rules})
+            elif key == "NOT":
+                r, r_ok = await compile_node(
+                    m,
+                    current_obj,
+                    cast("dict[str, Any]", v),
+                    editable,
+                    inlines,
+                    is_root=is_root,
+                )
+                ok = ok and (not r_ok)
+                if isinstance(r, bool):
+                    if r:
+                        return False, False
+                    continue
+                clauses.append({"NOT": r})
+            elif "." in key:
+                head, tail = key.split(".", 1)
+                r, r_ok = await compile_node(
+                    m, current_obj, {head: {tail: v}}, editable, inlines, is_root=is_root
+                )
+                ok = ok and r_ok
+                if r is False:
+                    return False, False
+                if r is not True:
+                    clauses.append(r)
+            elif key in mapper.relationships:
+                rel = mapper.relationships[key]
+                if rel.uselist and key in inlines:
+                    child_m = rel.mapper.class_
+                    child_editable = inlines[key]
+                    children = (
+                        list(getattr(current_obj, key) or ())
+                        if current_obj is not None
+                        else []
+                    )
+                    rel_rule: dict[str, Any] = {}
+                    for op, sub in cast("dict[str, dict[str, Any]]", v).items():
+                        template_rule, _ = await compile_node(
+                            child_m, None, sub, child_editable, {}, is_root=False
+                        )
+                        child_oks = [
+                            (
+                                await compile_node(
+                                    child_m, child, sub, child_editable, {}, is_root=False
+                                )
+                            )[1]
+                            for child in children
+                        ]
+                        if op == "some":
+                            op_ok = any(child_oks)
+                        elif op == "none":
+                            op_ok = not any(child_oks)
+                        elif op == "every":
+                            op_ok = all(child_oks)
+                        else:
+                            op_ok = False
+                        ok = ok and op_ok
+                        rel_rule[op] = template_rule
+                    clauses.append({key: rel_rule})
+                else:
+                    if is_root and current_obj is not None and getattr(current_obj, "id", None):
+                        rel_ok = await Predicate({key: v}).check(ctx, m, current_obj.id)
+                    else:
+                        rel_ok = False
+                    ok = ok and rel_ok
+                    if not rel_ok:
+                        return False, False
+            else:
+                column = field(m, key)
+                ops = _resolve_ops(column, v, ctx)
+                actual = getattr(current_obj, key, None) if current_obj is not None else None
+                if (
+                    is_root
+                    and current_obj is not None
+                    and not getattr(current_obj, "id", None)
+                    and actual is None
+                    and key in editable
+                ):
+                    actual = ctx.params.get("initial." + key)
+                field_ok = _eval_ops(actual, ops)
+                ok = ok and field_ok
+                if key in editable:
+                    clauses.append({key: ops})
+                elif not field_ok:
+                    return False, False
+        if not clauses:
+            return True, ok
+        if len(clauses) == 1:
+            return clauses[0], ok
+        return {"AND": clauses}, ok
+
+    return await compile_node(
+        model, obj, predicate.where, editable_fields, inline_fields, is_root=True
+    )
 
 
 @dataclass

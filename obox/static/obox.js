@@ -1,15 +1,167 @@
+function formOf(el) {
+  return el?.form || el?.closest?.("form") || el?.closest?.("obox-view, dialog")?.querySelector("form") || null
+}
+function scopeOf(form) {
+  return form?.closest?.("dialog, obox-view") || form?.parentElement || document
+}
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+function applyControlValue(input, value) {
+  if (input.closest("template")) return
+  if (input.type === "radio") input.checked = input.value === String(value ?? "")
+  else if (input.type === "checkbox") input.checked = Boolean(value)
+  else input.value = value ?? ""
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  input.dispatchEvent(new Event("change", { bubbles: true }))
+}
 window.obox = {
   fill(selector, value, root = document) {
-    root.querySelectorAll(selector).forEach(input => {
-      if (input.type === "radio") input.checked = input.value === value
-      else input.value = value
-      input.dispatchEvent(new Event("change", { bubbles: true }))
-    })
+    root.querySelectorAll(selector).forEach(input => applyControlValue(input, value))
+    const form = root?.matches?.("form") ? root : root?.querySelector?.("form")
+    if (form) syncGuards(form)
+  },
+  patch(values, root = document) {
+    for (const [key, value] of Object.entries(values || {})) {
+      if (key === "elt") continue
+      if (key.includes(".*.")) {
+        const [rel, field] = key.split(".*.", 2)
+        const pattern = new RegExp(`^${escapeRegex(rel)}-(?:\\d+|new-\\d+)-${escapeRegex(field)}$`)
+        root.querySelectorAll("[name]").forEach(input => {
+          if (!input.disabled && pattern.test(input.name)) applyControlValue(input, value)
+        })
+      } else {
+        root.querySelectorAll('[name="' + CSS.escape(key) + '"]').forEach(input => applyControlValue(input, value))
+      }
+    }
+    const form = root?.matches?.("form") ? root : root?.querySelector?.("form")
+    if (form) syncGuards(form)
   },
   refresh(name) {
     const el = document.getElementById("c-" + name)
     if (el) htmx.trigger(el, "obox:refresh")
   }
+}
+function readFormField(form, name) {
+  const controls = Array.from(form.elements).filter(el => el.name === name && !el.disabled)
+  if (!controls.length) return null
+  if (controls[0].type === "radio") {
+    const checked = controls.find(el => el.checked)
+    return checked ? checked.value : null
+  }
+  if (controls[0].type === "checkbox") {
+    if (controls.length === 1) return controls[0].checked
+    const vals = controls.filter(el => el.checked).map(el => el.value)
+    return vals.length ? vals : null
+  }
+  const picker = controls[0].closest("obox-datepicker")
+  if (picker) return picker.value || null
+  const val = controls[0].value
+  return val === "" ? null : val
+}
+function inlinePrefixes(form, rel) {
+  const pattern = new RegExp(`^${escapeRegex(rel)}-(?:\\d+|new-\\d+)-id$`)
+  const prefixes = []
+  for (const el of form.elements) {
+    if (!el.name || !pattern.test(el.name)) continue
+    const prefix = el.name.slice(0, -2)
+    const del = form.elements.namedItem(prefix + "delete")
+    if (del && del.checked) continue
+    prefixes.push(prefix)
+  }
+  return prefixes
+}
+function evalGuardOps(actual, ops) {
+  const val = actual === "" ? null : actual
+  const insensitive = ops.mode === "insensitive"
+  for (const [k, target] of Object.entries(ops)) {
+    if (k === "mode") continue
+    if (k === "empty") {
+      if (val !== null && val !== "") return false
+    } else if (k === "filled") {
+      if (val === null || val === "") return false
+    } else if (k === "not") {
+      if (evalGuardOps(val, target)) return false
+    } else if (k === "equals") {
+      if ((val === null) !== (target === null)) return false
+      if (val !== null && String(val) !== String(target)) return false
+    } else if (k === "in" || k === "notIn") {
+      const items = target.map(x => x === null ? null : String(x))
+      const matched = items.includes(val === null ? null : String(val))
+      if ((k === "in" && !matched) || (k === "notIn" && matched)) return false
+    } else if (k === "contains" || k === "startsWith" || k === "endsWith") {
+      if (val === null) return false
+      const left = insensitive ? String(val).toLowerCase() : String(val)
+      const right = insensitive ? String(target).toLowerCase() : String(target)
+      if (k === "contains" && !left.includes(right)) return false
+      if (k === "startsWith" && !left.startsWith(right)) return false
+      if (k === "endsWith" && !left.endsWith(right)) return false
+    } else if (k === "lt" || k === "lte" || k === "gt" || k === "gte") {
+      if (val === null || target === null) return false
+      const numeric = typeof target === "number"
+      const lhs = numeric ? Number(val) : String(val)
+      const rhs = numeric ? target : String(target)
+      if (numeric && Number.isNaN(lhs)) return false
+      if (k === "lt" && !(lhs < rhs)) return false
+      if (k === "lte" && !(lhs <= rhs)) return false
+      if (k === "gt" && !(lhs > rhs)) return false
+      if (k === "gte" && !(lhs >= rhs)) return false
+    }
+  }
+  return true
+}
+function evalGuardRule(rule, form, prefix = "") {
+  if (typeof rule === "boolean") return rule
+  if (!rule || typeof rule !== "object") return true
+  for (const [k, v] of Object.entries(rule)) {
+    if (k === "AND") {
+      if (!v.every(part => evalGuardRule(part, form, prefix))) return false
+    } else if (k === "OR") {
+      if (!v.some(part => evalGuardRule(part, form, prefix))) return false
+    } else if (k === "NOT") {
+      if (evalGuardRule(v, form, prefix)) return false
+    } else if (v && typeof v === "object" && ("some" in v || "none" in v || "every" in v)) {
+      const prefixes = inlinePrefixes(form, prefix + k)
+      if ("some" in v && !prefixes.some(p => evalGuardRule(v.some, form, p))) return false
+      if ("none" in v && prefixes.some(p => evalGuardRule(v.none, form, p))) return false
+      if ("every" in v && !prefixes.every(p => evalGuardRule(v.every, form, p))) return false
+    } else {
+      if (!evalGuardOps(readFormField(form, prefix + k), v)) return false
+    }
+  }
+  return true
+}
+function syncGuards(form) {
+  if (!form) return
+  const scope = scopeOf(form)
+  const buttons = [...scope.querySelectorAll("[data-when]")].filter(btn => formOf(btn) === form)
+  if (!buttons.length) return
+  const messages = []
+  for (const btn of buttons) {
+    btn._whenRule ??= JSON.parse(btn.dataset.when)
+    const ok = evalGuardRule(btn._whenRule, form)
+    btn.disabled = !ok
+    if (!ok && btn.dataset.whenMessage && !messages.includes(btn.dataset.whenMessage))
+      messages.push(btn.dataset.whenMessage)
+  }
+  const alerts = scope.querySelector("[data-guard-alerts]")
+  if (!alerts) return
+  alerts.hidden = !messages.length
+  alerts.replaceChildren(...messages.map(msg => {
+    const box = document.createElement("div")
+    box.className = "alert alert-warning mb-0 py-2 px-3 d-flex align-items-center gap-2"
+    const ico = document.createElement("i")
+    ico.className = "icon ti ti-alert-circle"
+    ico.setAttribute("aria-hidden", "true")
+    const text = document.createElement("span")
+    text.textContent = msg
+    box.append(ico, text)
+    return box
+  }))
+}
+function syncAllGuards(root = document) {
+  const forms = root?.matches?.("form") ? [root] : [...(root?.querySelectorAll?.("form") ?? [])]
+  for (const form of forms) syncGuards(form)
 }
 document.addEventListener("click", e => {
   if (e.target.closest(".navbar-account")) return
@@ -85,6 +237,7 @@ function trackUnsavedForms(root = document) {
   for (const form of forms) form.initialSnapshot = formSnapshot(form)
 }
 trackUnsavedForms()
+syncAllGuards()
 function leaveRecord(form, action) {
   if (!form?.matches("[data-confirm-unsaved]") || form.initialSnapshot === formSnapshot(form)) return action()
   const dialog = document.getElementById("discard")
@@ -119,11 +272,28 @@ document.addEventListener("click", e => {
     order.value = 1 + Math.max(0, ...Array.from(orders, input => Number(input.value)))
   }
   row.querySelector("input[type=text]")?.focus()
+  syncGuards(add.closest("form"))
 })
 document.addEventListener("change", e => {
   if (!e.target.matches("[data-delete-row]")) return
   const inputs = e.target.closest("tr").querySelectorAll(".form-control, .form-select, input[type=radio]")
   for (const input of inputs) input.disabled = e.target.checked
+  syncGuards(e.target.form)
+})
+document.addEventListener("click", e => {
+  const fillBtn = e.target.closest("[data-fill]")
+  if (fillBtn) {
+    const spec = JSON.parse(fillBtn.dataset.fill)
+    const form = formOf(fillBtn) || document
+    if (Array.isArray(spec)) obox.fill(spec[0], spec[1], form)
+    else obox.patch(spec, form)
+    return
+  }
+  const clearBtn = e.target.closest("[data-clear]")
+  if (clearBtn) {
+    for (const name of JSON.parse(clearBtn.dataset.clear))
+      htmx.trigger(clearBtn, "obox:filter", { name, value: "" })
+  }
 })
 function recordList(list) {
   const url = new URL(list, location.href)
@@ -194,8 +364,7 @@ document.addEventListener("obox:saved", e => {
   if (main?.querySelector(".month, .table")) htmx.ajax("GET", location.href, {target: main, swap: "innerHTML"})
 })
 document.addEventListener("obox:patch", e => {
-  for (const [name, value] of Object.entries(e.detail))
-    if (name !== "elt") obox.fill('[name="' + CSS.escape(name) + '"]', value)
+  obox.patch(e.detail, formOf(e.target) || document)
 })
 async function recordNavigation(modal) {
   const nav = modal.querySelector(".record-nav")
@@ -246,6 +415,7 @@ document.addEventListener("htmx:after:swap", e => {
   }
   if (target?.id === "main" || target === document.body) pageNavigation()
   trackUnsavedForms(target)
+  syncAllGuards(target)
   charts()
 })
 document.addEventListener("htmx:after:request", e => {
@@ -317,8 +487,14 @@ document.addEventListener("htmx:after:request", e => {
   notice.textContent = result.body.textContent
   setTimeout(() => modal ? notice.remove() : notice.textContent = "", 5000)
 })
-document.addEventListener("input", clearFieldFeedback)
-document.addEventListener("change", clearFieldFeedback)
+document.addEventListener("input", e => {
+  clearFieldFeedback(e)
+  if (e.target.form) syncGuards(e.target.form)
+})
+document.addEventListener("change", e => {
+  clearFieldFeedback(e)
+  if (e.target.form) syncGuards(e.target.form)
+})
 function clearFieldFeedback(e) {
   const picker = e.target.closest?.("obox-picker")
   if (picker) {
@@ -376,22 +552,41 @@ document.addEventListener("obox:toast", e => {
   }, 4000)
 })
 const debounceTimers = new WeakMap()
+const lastEmitted = new WeakMap()
+function emitComponent(component, target) {
+  const { name, value, type, checked } = target
+  const next = type === "checkbox" && !checked ? "" : value
+  if (component.hasAttribute("data-debounce")) {
+    if (lastEmitted.get(target) === next) return
+    lastEmitted.set(target, next)
+  }
+  const signal = component.dataset.emit
+  if (signal) htmx.trigger(component, signal, { name, value: next })
+  htmx.trigger(document.body, "obox:change-" + component.id.slice(2))
+}
 document.addEventListener("input", e => {
   const component = e.target.closest(".component[data-debounce]")
   if (!component) return
   const delay = Number(component.dataset.debounce) || 300
   clearTimeout(debounceTimers.get(component))
   debounceTimers.set(component, setTimeout(() => {
-    htmx.trigger(document.body, "obox:change-" + component.id.slice(2))
+    debounceTimers.delete(component)
+    emitComponent(component, e.target)
   }, delay))
 })
 document.addEventListener("change", e => {
   const component = e.target.closest(".component")
   if (!component) return
-  const {name, value, type, checked} = e.target
-  const signal = component.dataset.emit
-  if (signal) htmx.trigger(component, signal, {name, value: type === "checkbox" && !checked ? "" : value})
-  htmx.trigger(document.body, "obox:change-" + component.id.slice(2))
+  if (component.hasAttribute("data-debounce")) {
+    const timer = debounceTimers.get(component)
+    if (timer) {
+      clearTimeout(timer)
+      debounceTimers.delete(component)
+      emitComponent(component, e.target)
+    }
+  } else {
+    emitComponent(component, e.target)
+  }
   const error = component.querySelector("small")
   if (error) error.textContent = ""
 })

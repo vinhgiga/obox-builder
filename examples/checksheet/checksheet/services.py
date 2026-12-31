@@ -66,8 +66,11 @@ class ExecutionService:
     def smart_fill(ctx, queryset):
         obj = ctx.obj
         return {
-            "check_date": ctx.today().isoformat(),
-            **{f"items-{i}-status": row.status or "OK" for i, row in enumerate(obj.items)},
+            "check_date": ctx.text("check_date") or ctx.today().isoformat(),
+            **{
+                f"items-{i}-status": ctx.text(f"items-{i}-status") or row.status or "OK"
+                for i, row in enumerate(obj.items)
+            },
         }
 
 

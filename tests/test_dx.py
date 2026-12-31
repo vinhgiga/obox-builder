@@ -392,18 +392,28 @@ async def test_record_hidden_save_actions_and_base_blocks(monkeypatch, tmp_path)
             await db.commit()
             id1, id2 = i1.id, i2.id
 
-        # When custom Save button is hidden by when=, no fallback default Save button renders
-        hidden_res = await t.get(f"/dxblocks/item/{id1}/edit")
-        assert hidden_res.status_code == 200
-        main_html = hidden_res.text.split('<main id="main">', 1)[1].split("</main>", 1)[0]
-        assert "Approve" not in main_html
-        assert 'type="submit"' not in main_html
+        # When custom Save button is guarded by when=, it renders disabled with an alert
+        # right above the bottom toolbar and no fallback default Save button renders
+        guarded_res = await t.get(f"/dxblocks/item/{id1}/edit")
+        assert guarded_res.status_code == 200
+        main_html = guarded_res.text.split('<main id="main">', 1)[1].split("</main>", 1)[0]
+        assert "Approve" in main_html
+        assert 'name="intent" value="approve" form="record-form" disabled' in main_html
+        assert "data-when=" in main_html
+        assert (
+            'class="view-alerts" data-guard-alerts role="status" aria-live="polite">' in main_html
+        )
+        assert main_html.index('class="view-body"') < main_html.index('class="view-alerts"')
+        assert main_html.index('class="view-alerts"') < main_html.index('class="view-bottom"')
+        assert main_html.count('type="submit"') == 1
 
-        # When when= matches, the custom Save button renders
+        # When when= matches, the custom Save button renders enabled and alert is hidden
         shown_res = await t.get(f"/dxblocks/item/{id2}/edit")
         assert shown_res.status_code == 200
-        assert "Approve" in shown_res.text
-        assert 'name="intent" value="approve"' in shown_res.text
+        shown_main = shown_res.text.split('<main id="main">', 1)[1].split("</main>", 1)[0]
+        assert "Approve" in shown_main
+        assert 'name="intent" value="approve" form="record-form" disabled' not in shown_main
+        assert 'data-guard-alerts role="status" aria-live="polite" hidden>' in shown_main
 
         # base.html supports {% block head %} and {% block scripts %}
         loader = t.reg.env.loader

@@ -7,6 +7,68 @@ customElements.define("obox-view", class extends HTMLElement {
   }
 })
 
+window.addEventListener("popstate", () => {
+  const grid = document.querySelector("#main obox-view")
+  if (grid?._reload) grid._reload(location.href, false)
+})
+
+function isFocusedTextInput(node) {
+  const active = document.activeElement
+  return !!(
+    active &&
+    node.contains(active) &&
+    active.matches("input:not([type=radio],[type=checkbox]), textarea")
+  )
+}
+
+function syncToolbar(current, incoming) {
+  const nextChildren = [...incoming.children]
+  const curById = new Map()
+  for (const child of [...current.children]) {
+    if (child.id) curById.set(child.id, child)
+  }
+  const used = new Set()
+  let cursor = current.firstElementChild
+  for (const next of nextChildren) {
+    let existing = next.id ? curById.get(next.id) : null
+    if (
+      !existing &&
+      cursor &&
+      !cursor.id &&
+      !next.id &&
+      cursor.tagName === next.tagName &&
+      cursor.className === next.className
+    ) {
+      existing = cursor
+    }
+    if (existing) {
+      if (existing !== cursor) current.insertBefore(existing, cursor)
+      if (existing.classList.contains("obox-layout") && next.classList.contains("obox-layout")) {
+        syncToolbar(existing, next)
+        used.add(existing)
+        cursor = existing.nextElementSibling
+      } else if (isFocusedTextInput(existing)) {
+        used.add(existing)
+        cursor = existing.nextElementSibling
+      } else {
+        const clone = document.importNode(next, true)
+        existing.replaceWith(clone)
+        htmx.process(clone)
+        used.add(clone)
+        cursor = clone.nextElementSibling
+      }
+    } else {
+      const clone = document.importNode(next, true)
+      current.insertBefore(clone, cursor)
+      htmx.process(clone)
+      used.add(clone)
+    }
+  }
+  for (const child of [...current.children]) {
+    if (!used.has(child) && !isFocusedTextInput(child)) child.remove()
+  }
+}
+
 function setupView(grid) {
   const views = grid.querySelector("#grid-views")
   if (views) {
@@ -30,18 +92,73 @@ function setupView(grid) {
       for (const link of views.querySelectorAll("a")) link.hidden = !link.textContent.toLowerCase().includes(term)
     }
   }
-  let pending
-  grid.addEventListener("obox:filter", ({detail: {name, value}}) => {
+  grid.addEventListener("keydown", e => {
+    if (e.key === "Escape") e.target.closest("details")?.removeAttribute("open")
+  })
+  let pending, controller
+  async function reload(href, push) {
+    controller?.abort()
+    controller = new AbortController()
+    try {
+      const response = await fetch(href, {
+        headers: { "HX-Request": "true" },
+        signal: controller.signal,
+      })
+      const text = await response.text()
+      if (!response.ok || !grid.isConnected) return
+      const doc = new DOMParser().parseFromString(text, "text/html")
+      const incoming = doc.querySelector("obox-view")
+      if (!incoming) return
+      if (push) history.pushState({ oboxGrid: true }, "", href)
+      for (const key of ["config", "page", "total", "size"]) {
+        if (incoming.dataset[key] != null) grid.dataset[key] = incoming.dataset[key]
+        else delete grid.dataset[key]
+      }
+      const curBody = grid.querySelector(".view-body")
+      const nextBody = incoming.querySelector(".view-body")
+      if (curBody && nextBody) {
+        curBody.replaceChildren(...[...nextBody.childNodes].map(n => document.importNode(n, true)))
+        htmx.process(curBody)
+      }
+      const curTools = grid.querySelector(".grid-tools")
+      const nextTools = incoming.querySelector(".grid-tools")
+      if (curTools && nextTools) {
+        for (const nextMenu of nextTools.querySelectorAll(":scope > details[data-menu]")) {
+          const curMenu = curTools.querySelector(`:scope > details[data-menu="${nextMenu.dataset.menu}"]`)
+          if (curMenu) {
+            const clone = document.importNode(nextMenu, true)
+            curMenu.replaceWith(clone)
+            htmx.process(clone)
+          }
+        }
+        const curCustom = curTools.querySelector(".grid-custom")
+        const nextCustom = nextTools.querySelector(".grid-custom")
+        if (curCustom && nextCustom) syncToolbar(curCustom, nextCustom)
+      }
+      grid._teardown?.()
+      if (grid.dataset.config) grid._teardown = setupGrid(grid)
+    } catch (err) {
+      if (err?.name !== "AbortError") throw err
+    }
+  }
+  grid._reload = reload
+  grid.addEventListener("obox:filter", ({ detail: { name, value } }) => {
+    const first = !pending
     const url = pending ??= new URL(location.href)
     url.searchParams.delete("page")
     if (value) url.searchParams.set(name, value)
     else url.searchParams.delete(name)
-    htmx.ajax("GET", url.href, {source: grid, target: grid, swap: "outerHTML", push: "true"})
+    if (first) queueMicrotask(() => {
+      const targetUrl = pending
+      pending = null
+      if (targetUrl) reload(targetUrl.href, true)
+    })
   })
-  if (grid.dataset.config) setupGrid(grid)
+  if (grid.dataset.config) grid._teardown = setupGrid(grid)
 }
 
 function setupGrid(grid) {
+  const observers = []
   const config = JSON.parse(grid.dataset.config)
   const {fields, labels, filters} = config
   const t = message => config.messages?.[message] || message
@@ -114,9 +231,6 @@ function setupGrid(grid) {
     e.preventDefault()
     apply("q", form.elements.q.value.trim() || null)
   }
-  grid.addEventListener("keydown", e => {
-    if (e.key === "Escape") e.target.closest("details")?.removeAttribute("open")
-  })
   for (const item of grid.querySelectorAll("[data-menu]")) item.ontoggle = () => {
     if (!item.open) return
     const close = e => {
@@ -385,7 +499,9 @@ function setupGrid(grid) {
       picker.classList.toggle("show")
       lookup.focus()
     }, "ti-plus")
-    new MutationObserver(refresh).observe(list,{childList:true})
+    const listObserver = new MutationObserver(refresh)
+    listObserver.observe(list,{childList:true})
+    observers.push(listObserver)
     list.onchange = refresh
     refresh()
     editor(key).append(list,more,picker)
@@ -711,7 +827,9 @@ function setupGrid(grid) {
   }
   append(grid)
   viewport.onscroll = draw
-  new ResizeObserver(draw).observe(viewport)
+  const resizeObserver = new ResizeObserver(draw)
+  resizeObserver.observe(viewport)
+  observers.push(resizeObserver)
   draw()
 
   const find = Object.assign(el("input","form-control form-control-sm"),{type:"search",placeholder:t("Find in grid…")})
@@ -777,4 +895,5 @@ function setupGrid(grid) {
     result.after(toggle)
   }
   choices.addEventListener("change", find.oninput)
+  return () => observers.forEach(o => o.disconnect())
 }

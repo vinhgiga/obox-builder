@@ -224,3 +224,55 @@ async def test_select_label_decoupled_from_text(make_client, monkeypatch):
         # Autocomplete with value="id" and no text searches default cols and returns str(Item)
         html_auto = (await client.get(path + "auto/options?q=Mo")).text
         assert "Motor" in html_auto
+
+
+async def test_smart_fill_uses_form_draft_and_approve_guard(client):
+    import json
+
+    await create(client)
+    html = (await client.get(EDIT)).text
+    assert 'name="intent" value="approve" form="record-form" disabled' in html
+    assert "Cần ngày kiểm tra và trạng thái cho mọi hạng mục" in html
+    assert html.index('class="view-body"') < html.index('class="view-alerts"')
+    assert html.index('class="view-alerts"') < html.index('class="view-bottom"')
+    assert 'data-fill=\'{"items.*.status": "OK"}\'' in html
+
+    # smart_fill preserves unsaved draft inputs and fills empty ones
+    res = await client.post(
+        EDIT + "/_c/smart_fill",
+        data={
+            "check_date": "2026-12-30",
+            "items-0-id": "1",
+            "items-0-status": "NG",
+            "items-1-id": "2",
+        },
+    )
+    assert res.status_code == 200
+    patch = json.loads(res.headers["HX-Trigger"])["obox:patch"]
+    assert patch == {
+        "check_date": "2026-12-30",
+        "items-0-status": "NG",
+        "items-1-status": "OK",
+    }
+
+
+async def test_filter_and_fill_startup_validation(make_client, monkeypatch):
+    import pytest
+
+    class BadFilterToolbar(ViewNode):
+        bad = c.TextInput("Bad", filter="unknown_field")
+
+    monkeypatch.setattr(ExecutionGrid, "toolbar", BadFilterToolbar)
+    with pytest.raises(ValueError, match="not in filters"):
+        async with make_client():
+            pass
+
+    monkeypatch.undo()
+
+    class BadFillToolbar(ViewNode):
+        bad = c.Button("Bad", fill={"missing_rel.*.status": "OK"})
+
+    monkeypatch.setattr(ExecutionUpdate, "bottom_toolbar", BadFillToolbar)
+    with pytest.raises(ValueError, match="unknown inline relation"):
+        async with make_client():
+            pass

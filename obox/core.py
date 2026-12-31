@@ -259,7 +259,7 @@ class Registry:
                             self.env.get_template(tb.template_name)
                     uses_layout(obj)
                     self.nodes[obj] = nodes = ui.graph(obj, *toolbars)
-                    self._validate_nodes(nodes)
+                    self._validate_nodes(nodes, obj)
                     if obj.template_name:
                         self.env.get_template(obj.template_name)
                     declared = field_names(obj) if hasattr(obj, "model") else None
@@ -365,9 +365,36 @@ class Registry:
                         "or choice column"
                     )
 
-    def _validate_nodes(self, nodes: dict[str, ui.Component]) -> None:
+    def _validate_nodes(
+        self, nodes: dict[str, ui.Component], owner: type[View] | None = None
+    ) -> None:
+        model = getattr(owner, "model", None) if owner is not None else None
         for c in nodes.values():
             self.permissions.update(codes(c.permission()))
+            if (
+                isinstance(c, ui.TextInput)
+                and c.filter is not None
+                and owner is not None
+                and owner.action == "list"
+                and c.filter not in owner.filters
+            ):
+                raise ValueError(
+                    f"{owner.__name__}.{c.name}: filter '{c.filter}' is not in filters"
+                )
+            if isinstance(c, ui.Button) and isinstance(c.fill, Mapping) and model is not None:
+                mapper = sa_inspect(model)
+                for key in c.fill:
+                    if ".*." in key:
+                        rel_name, col_name = key.split(".*.", 1)
+                        rel = mapper.relationships.get(rel_name)
+                        if rel is None or not rel.uselist:
+                            raise ValueError(
+                                f"{owner.__name__ if owner else ''}.{c.name}: "
+                                f"unknown inline relation '{rel_name}'"
+                            )
+                        path(rel.mapper.class_, col_name)
+                    elif "-" not in key:
+                        path(model, key)
             if c.template_name:
                 self.env.get_template(c.template_name)
             if c.query:
@@ -461,6 +488,7 @@ class Context:
     base_queryset: Any = None
     queryset: Any = None
     obj: Any = None
+    total: int | None = None
     readonly = False
     can_delete = True
     tabs: dict[str, list[tuple[str, list[RouteSpec]]]]
@@ -503,6 +531,7 @@ class Context:
         self.user: auth.User | SimpleNamespace = SimpleNamespace(id=None, is_superuser=False)
         self.grants: set[str] = set()
         self.events: list[tuple[str, dict[str, Any]]] = []
+        self.guard_alerts: list[str] = []
         self.created: list[Path] = []
         self.removed: list[Path] = []
         self.paths: dict[str, str] = {}

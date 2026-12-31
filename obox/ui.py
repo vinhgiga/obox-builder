@@ -158,6 +158,7 @@ class TextInput(Component):
     kind = "text"
     empty_value = ""
     field_name: str | None = None
+    filter: str | None = None
     placeholder = ""
     description = ""
     show_label = False
@@ -171,6 +172,7 @@ class TextInput(Component):
         *,
         kind: str = _UNSET,
         field_name: str | None = _UNSET,
+        filter: str | None = _UNSET,  # noqa: A002
         placeholder: str = _UNSET,
         description: str = _UNSET,
         show_label: bool = _UNSET,
@@ -185,6 +187,7 @@ class TextInput(Component):
                 for key, value in (
                     ("kind", kind),
                     ("field_name", field_name),
+                    ("filter", filter),
                     ("placeholder", placeholder),
                     ("description", description),
                     ("show_label", show_label),
@@ -195,6 +198,16 @@ class TextInput(Component):
                 if value is not _UNSET
             }
         )
+        if filter is not _UNSET and filter is not None:
+            options.setdefault("field_name", f"f.{filter}")
+            options.setdefault("emit", "obox:filter")
+            effective_kind = options.get("kind", self.kind)
+            if (
+                debounce is _UNSET
+                and effective_kind in ("text", "search", "number", "textarea")
+                and not isinstance(self, (Select, DatePickerInput, Switch, FileInput))
+            ):
+                options["debounce"] = 300
         super().__init__(label, **options)
 
     def value_from_data(self, data: Mapping[str, Any], name: str) -> Any:
@@ -312,7 +325,9 @@ class Badge(Component):
 
 class Button(Component):
     when: Predicate | None = None
-    fill: tuple[str, str] | None = None
+    message: str = ""
+    fill: Mapping[str, Any] | tuple[str, str] | None = None
+    clear: str | Sequence[str] | None = None
     variant: Variant = "filled"
     client: str | None = None
     onclick: Any = None
@@ -327,7 +342,9 @@ class Button(Component):
         variant: Variant = _UNSET,
         type: Literal["button", "submit", "reset"] = _UNSET,  # noqa: A002
         when: Predicate | None = _UNSET,
-        fill: tuple[str, str] | None = _UNSET,
+        message: str = _UNSET,
+        fill: Mapping[str, Any] | tuple[str, str] | None = _UNSET,
+        clear: str | Sequence[str] | None = _UNSET,
         client: str | None = _UNSET,
         onclick: Any = _UNSET,
         selection: bool = _UNSET,
@@ -341,7 +358,9 @@ class Button(Component):
                     ("variant", variant),
                     ("type", type),
                     ("when", when),
+                    ("message", message),
                     ("fill", fill),
+                    ("clear", clear),
                     ("client", client),
                     ("onclick", onclick),
                     ("selection", selection),

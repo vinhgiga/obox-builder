@@ -6,7 +6,7 @@ import pytest
 import settings
 import uvicorn
 from checksheet.models import Item
-from checksheet.views import ItemGrid, ItemUpdate
+from checksheet.views import ExecutionCalendar, ItemGrid, ItemUpdate
 from obox.ui import SegmentedControl
 from test_app import PASSWORD, create, login
 
@@ -28,6 +28,7 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
     client = browser_client
     from playwright.async_api import async_playwright
 
+    monkeypatch.setattr(ExecutionCalendar, "modal", True)
     await create(client)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
@@ -112,12 +113,39 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             await cards.first.locator("[data-rename]").click()
             await page.fill(".file-bar .form-control", "renamed")
             await page.keyboard.press("Enter")
+            approve_btn = page.locator('#modal button[name="intent"][value="approve"]')
+            guard_alert = page.locator("#modal [data-guard-alerts]")
+            assert await approve_btn.is_visible()
+            assert await approve_btn.is_disabled()
+            assert await guard_alert.is_visible()
+            assert "Cần ngày kiểm tra và trạng thái cho mọi hạng mục" in (
+                await guard_alert.inner_text()
+            )
+            # User selects NG on first item, then clicks smart fill -> preserves NG & fills rest
+            await page.locator('#modal label[for="input-items-0-status-2"]').click()
+            assert await approve_btn.is_disabled()
             await page.get_by_text("Điền gợi ý").click()
-            await page.wait_for_selector("input[type=radio]:checked", state="attached")
+            await page.wait_for_function(
+                "() => !document.querySelector('#modal button[value=approve]').disabled"
+            )
             assert await page.input_value("[name=check_date]") == str(client.today)
+            item0_ng = page.locator('#modal input[name="items-0-status"][value="NG"]')
+            item0_ok = page.locator('#modal input[name="items-0-status"][value="OK"]')
+            item1_ok = page.locator('#modal input[name="items-1-status"][value="OK"]')
+            assert await item0_ng.is_checked()
+            assert await item1_ok.is_checked()
+            assert not await guard_alert.is_visible()
+            # Clearing check_date re-disables approve and shows alert again
+            await page.fill("[name=check_date]", "")
+            assert await approve_btn.is_disabled()
+            assert await guard_alert.is_visible()
             await page.get_by_text("Tất cả OK").click()
-            assert await page.locator("input:checked").count() == 2
+            assert await item0_ok.is_checked()
+            assert await item1_ok.is_checked()
+            assert await approve_btn.is_disabled()
             await page.fill("[name=check_date]", str(client.today))
+            assert not await approve_btn.is_disabled()
+            assert not await guard_alert.is_visible()
             await page.get_by_text("Lưu", exact=True).click()
             await page.wait_for_selector("dialog[open]", state="hidden")
             await page.wait_for_selector(".event")
@@ -161,14 +189,47 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             await canvas.click(position=pos)
             await page.wait_for_url("**/checksheet/execution?where=*")
             assert "Motor" in await page.locator("tbody").inner_text()
+            await page.goto(url + "/checksheet/execution/1/edit")
+            tools_box = await page.locator(".grid-tools").bounding_box()
+            body_box = await page.locator(".view-body").bounding_box()
+            bottom_box = await page.locator(".view-bottom").bounding_box()
+            assert tools_box is not None
+            assert body_box is not None
+            assert bottom_box is not None
+            assert tools_box["y"] < body_box["y"] < bottom_box["y"]
+            # Full-page edit: clear check_date -> approve disabled + alert between form & bottom
+            full_approve = page.locator('.view-bottom button[name="intent"][value="approve"]')
+            full_alert = page.locator(".view-alerts[data-guard-alerts]")
+            assert not await full_approve.is_disabled()
+            assert not await full_alert.is_visible()
+            await page.fill("#record-form [name=check_date]", "")
+            assert await full_approve.is_disabled()
+            assert await full_alert.is_visible()
+            alert_box = await full_alert.bounding_box()
+            assert alert_box is not None
+            assert body_box["y"] < alert_box["y"] < bottom_box["y"]
+            await page.locator('#record-form label[for="input-items-0-status-2"]').click()
+            await page.locator(".view-bottom").get_by_text("Điền gợi ý").click()
+            await page.wait_for_function(
+                "() => !document.querySelector('.view-bottom button[value=approve]').disabled"
+            )
+            assert await page.locator(
+                '#record-form input[name="items-0-status"][value="NG"]'
+            ).is_checked()
+            assert not await full_alert.is_visible()
             await page.goto(url + "/checksheet/execution?sort=item.code&page=1")
             toolbar = page.locator(".grid-custom")
-            await toolbar.locator("input[type=search]").fill("B")
-            await toolbar.locator("button").click()
+            search_input = toolbar.locator("input[type=search]")
+            await search_input.focus()
+            await search_input.fill("B")
             await page.wait_for_url(url + "/checksheet/execution?sort=item.code&f.item.category=B")
-            assert await toolbar.locator("a").inner_text() == "0 phiếu"
-            await toolbar.locator("a").click()
+            assert await search_input.evaluate("el => el === document.activeElement")
+            clear_btn = toolbar.locator("[data-clear]")
+            assert await clear_btn.inner_text() == "0 phiếu"
+            await clear_btn.click()
             await page.wait_for_url(url + "/checksheet/execution?sort=item.code")
+            assert await search_input.input_value() == ""
+            assert not await clear_btn.count()
             assert "Motor" in await page.locator("tbody").inner_text()
             await page.goto(url + "/checksheet/execution")
             filters = page.locator("[data-menu=filter]")
@@ -248,10 +309,10 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
                 await page.click('.segmented-control label[for="q-1"]')
                 await page.wait_for_url(url + "/checksheet/item?sort=code&f.category=B")
             await page.goto(url + "/checksheet/item?group=&sort=")
-            for key, field in [("group", "category"), ("sort", "code")]:
+            for key, field, label in [("group", "category", "Nhóm"), ("sort", "code", "Mã")]:
                 menu = page.locator(f"[data-menu={key}]")
                 await menu.locator("summary").click()
-                await menu.locator("input").fill(field)
+                await menu.locator("input").fill(label)
                 await menu.locator(".grid-options button:visible").click()
                 assert await menu.locator(".grid-rule select").first.input_value() == field
                 await menu.locator("[data-apply]").click()
@@ -322,9 +383,9 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             await page.wait_for_selector("dialog [name=code][value=B079]")
             await page.click(".record-nav button:last-child")
             await page.locator(".grid-scroll").evaluate("el => el.scrollTop = 0")
-            await page.get_by_text("category · B (80)").click()
+            await page.get_by_text("Nhóm · B (80)").click()
             assert await page.locator("tbody tr:not(.grid-space)").count() == 3
-            await page.get_by_text("category · B (80)").click()
+            await page.get_by_text("Nhóm · B (80)").click()
             await page.click("[data-menu=filter] summary")
             await page.get_by_text("Thêm điều kiện", exact=True).click()
             await page.fill("[data-menu=filter] .filter-line input", "A")

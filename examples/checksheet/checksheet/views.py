@@ -192,7 +192,7 @@ class ExecutionRead(Sheet, DetailView):
 
 
 class ExecutionBottomToolbar(ViewNode):
-    all_ok = Button("Tất cả OK", fill=("[name$=-status]", "OK"))
+    all_ok = Button("Tất cả OK", fill={"items.*.status": "OK"})
     smart_fill = Button("Điền gợi ý", onclick=ExecutionService.smart_fill, variant="outline")
     approve = Save(
         "Phê duyệt",
@@ -224,18 +224,28 @@ class ExecutionUpdate(Sheet, UpdateView):
 
 
 class ExecutionToolbar(ViewNode):
-    template_name = "checksheet/execution_toolbar.html"
-    category_input = c.TextInput(
+    category = c.TextInput(
         "Nhóm thiết bị",
-        field_name="f.item.category",
+        filter="item.category",
+        icon="search",
         kind="search",
         placeholder="Nhóm thiết bị",
         size="sm",
     )
-    submit = c.Button(
-        "Lọc nhanh", icon=c.Icon("search"), variant="outline", size="sm", type="submit"
+    clear = c.Button(
+        icon="x",
+        variant="light",
+        size="sm",
+        radius="xl",
+        clear="item.category",
     )
-    clear = c.Badge(icon=c.Icon("x"), variant="light", size="md", radius="xl")
+
+    def layout(self, ctx):
+        active = ctx.params.get("f.item.category")
+        return Group(gap="xs")[
+            self.category,
+            self.clear(f"{ctx.locale.format(ctx.total or 0)} phiếu") if active else None,
+        ]
 
 
 @route()

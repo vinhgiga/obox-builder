@@ -473,6 +473,7 @@ async def grid(ctx: Context):
         .mappings()
         .one()
     )
+    ctx.total = total["total_rows"]
     # Group keys are already joined by order_by. Count before LIMIT/OFFSET.
     partitions: list[Any] = []
     for key in grouping:
