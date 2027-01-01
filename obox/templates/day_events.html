@@ -1,5 +1,5 @@
 {% macro day_events(day, items, limit=3) %}
-  {% for title, url in items[:limit] %}{{ caller(title, url) }}{% endfor %}
+  {% for item in items[:limit] %}{{ caller(item[0], item[1], item[2] if item|length > 2 else none) }}{% endfor %}
   {% if items|length > limit %}
     {% set target = "events-" ~ day %}
     <button type="button" class="badge bg-secondary-lt event-more" popovertarget="{{ target }}">
@@ -11,7 +11,7 @@
         <button type="button" class="btn-close" popovertarget="{{ target }}"
                 popovertargetaction="hide" aria-label="{{ _('Close') }}"></button>
       </header>
-      {% for title, url in items[limit:] %}{{ caller(title, url) }}{% endfor %}
+      {% for item in items[limit:] %}{{ caller(item[0], item[1], item[2] if item|length > 2 else none) }}{% endfor %}
     </section>
   {% endif %}
 {% endmacro %}

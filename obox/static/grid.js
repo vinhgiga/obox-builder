@@ -252,6 +252,7 @@ function setupGrid(grid) {
     if (row.parentElement === fieldList) {
       order = [...fieldList.children].map(item => item.dataset.key)
       try { localStorage.setItem(orderPref, JSON.stringify(order)) } catch {}
+      persistPrefs()
       arrange()
       find.oninput()
     }
@@ -313,6 +314,19 @@ function setupGrid(grid) {
   const hidden = new Set()
   const widths = {}
   let order = fields
+  let prefSaveTimer = null
+  function persistPrefs() {
+    if (!config.grid_name) return
+    clearTimeout(prefSaveTimer)
+    prefSaveTimer = setTimeout(() => {
+      const token = document.querySelector('meta[name="csrf-token"]')?.content || ""
+      fetch("/_grid/" + encodeURIComponent(config.grid_name) + "/prefs", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-CSRF-Token": token},
+        body: JSON.stringify({hidden: [...hidden], order, widths}),
+      }).catch(() => {})
+    }, 300)
+  }
   function setWidth(key, width) {
     const head = heads.get(key)
     if (!head) return
@@ -330,12 +344,15 @@ function setupGrid(grid) {
       if (Object.keys(widths).length) localStorage.setItem(widthPref, JSON.stringify(widths))
       else localStorage.removeItem(widthPref)
     } catch {}
+    persistPrefs()
   }
   try {
-    const saved = JSON.parse(localStorage.getItem(orderPref) || "[]")
+    const serverPrefs = config.prefs && typeof config.prefs === "object" ? config.prefs : {}
+    const saved = Array.isArray(serverPrefs.order) ? serverPrefs.order : JSON.parse(localStorage.getItem(orderPref) || "[]")
     order = [...new Set([...saved, ...fields])].filter(key => fields.includes(key))
-    for (const key of JSON.parse(localStorage.getItem(pref) || "[]")) if (fields.includes(key)) hidden.add(key)
-    const savedWidths = JSON.parse(localStorage.getItem(widthPref) || "{}")
+    const savedHidden = Array.isArray(serverPrefs.hidden) ? serverPrefs.hidden : JSON.parse(localStorage.getItem(pref) || "[]")
+    for (const key of savedHidden) if (fields.includes(key)) hidden.add(key)
+    const savedWidths = serverPrefs.widths && typeof serverPrefs.widths === "object" ? serverPrefs.widths : JSON.parse(localStorage.getItem(widthPref) || "{}")
     if (savedWidths && typeof savedWidths === "object") {
       for (const key of fields) {
         const size = Number(savedWidths[key])
@@ -392,11 +409,12 @@ function setupGrid(grid) {
   function columns(root) {
     for (const cell of root.querySelectorAll("[data-field]")) cell.hidden = hidden.has(cell.dataset.field)
   }
-  function sync() {
+  function sync(save = true) {
     count("fields", hidden.size)
     for (const box of choices.querySelectorAll("input[type=checkbox]")) box.checked = !hidden.has(box.value)
     columns(grid)
     try { localStorage.setItem(pref, JSON.stringify([...hidden])) } catch {}
+    if (save) persistPrefs()
   }
   function fieldSearch(root, list, placeholder = t("Find a field")) {
     const lookup = Object.assign(el("input"), {type:"search",placeholder})
@@ -443,7 +461,7 @@ function setupGrid(grid) {
     box.onchange = () => {
       if (box.checked) hidden.delete(key)
       else hidden.add(key)
-      sync()
+      sync(false)
     }
     label.append(box, fieldIcon(key), labels[key])
     row.append(label,grip(row))
@@ -454,7 +472,7 @@ function setupGrid(grid) {
   actions.append(button(t("Hide all"), () => {fields.forEach(k => hidden.add(k)); sync(); find.oninput()}),
     button(t("Show all"), () => {hidden.clear(); sync(); find.oninput()}))
   choices.append(actions)
-  sync()
+  sync(false)
 
   function controls(key, read, clear) {
     menu(key).classList.toggle("has-rules", !!editor(key).querySelector(".grid-rule"))

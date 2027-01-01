@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon with context %}
+{% block content %}
+<div class="card card-body">
+  <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+    <h2 class="m-0">{{ _(spec.title or spec.name) }}</h2>
+    <div class="d-flex gap-2">
+      <a class="btn btn-outline-primary" href="{{ template_url }}">{{ icon("ti-download") }} {{ _('Download template') }}</a>
+      {% if grid_url %}<a class="btn" href="{{ grid_url }}">{{ _('Back to grid') }}</a>{% endif %}
+    </div>
+  </div>
+  {% if confirmed %}
+  <div class="alert alert-success" role="status">{{ _('Imported {count} records.', count=imported_count) }}</div>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" class="mb-4">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <div>
+        <label class="form-label" for="import-file">{{ _('Excel file (.xlsx)') }}</label>
+        <input id="import-file" class="form-control" type="file" name="file" accept=".xlsx" required>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ _('Upload and preview') }}</button>
+    </div>
+  </form>
+  {% if preview_rows %}
+  <div class="mb-3">
+    <span class="badge bg-success-lt">{{ valid_count }} {{ _('valid') }}</span>
+    {% if error_count %}<span class="badge bg-danger-lt">{{ error_count }} {{ _('errors') }}</span>{% endif %}
+  </div>
+  <div class="table-responsive mb-3">
+    <table class="table table-sm table-vcenter">
+      <thead>
+        <tr>
+          <th>#</th>
+          {% for col in import_fields %}<th>{{ col }}</th>{% endfor %}
+          <th>{{ _('Status') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in preview_rows %}
+        <tr class="{{ 'table-danger' if not item.ok else '' }}">
+          <td>{{ item.row }}</td>
+          {% for col in import_fields %}<td>{{ item.data.get(col, '') }}</td>{% endfor %}
+          <td>
+            {% if item.ok %}
+            <span class="badge bg-success-lt">OK</span>
+            {% else %}
+            {% for fname, errs in item.errors.items() %}<div class="text-danger small">{{ fname }}: {{ errs|join(', ') }}</div>{% endfor %}
+            {% for err in item.non_field_errors %}<div class="text-danger small">{{ err }}</div>{% endfor %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if error_count == 0 and valid_count > 0 %}
+  <form method="post" action="{{ confirm_url }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="_confirm" value="1">
+    <button type="submit" class="btn btn-success">{{ _('Confirm import') }} ({{ valid_count }})</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

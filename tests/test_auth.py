@@ -342,7 +342,9 @@ def test_cli_createuser_applies_password_validators(tmp_path, monkeypatch):
         PASSWORD_VALIDATORS=[{"NAME": "obox.auth.MinLength", "OPTIONS": {"min_length": 12}}],
     )
     monkeypatch.setattr("obox.cli.registry", lambda: Registry(cfg))
-    result = CliRunner().invoke(cli, ["createuser"], input="cli-user\nshort\nshort\n")
+    result = CliRunner().invoke(
+        cli, ["createsuperuser"], input="cli-user\nshort\nshort\n"
+    )
     assert result.exit_code != 0
     assert "at least 12 characters" in result.output
     assert _cli_user(cfg, "cli-user") is None
@@ -351,7 +353,7 @@ def test_cli_createuser_applies_password_validators(tmp_path, monkeypatch):
 def test_cli_skips_password_prompt_for_remote_backend(tmp_path, monkeypatch):
     cfg = _cli_settings(tmp_path, AUTH_BACKEND=f"{__name__}.RemoteBackend")
     monkeypatch.setattr("obox.cli.registry", lambda: Registry(cfg))
-    result = CliRunner().invoke(cli, ["createuser"], input="cli-remote\n")
+    result = CliRunner().invoke(cli, ["createsuperuser"], input="cli-remote\n\n")
     assert result.exit_code == 0, result.output
     user = _cli_user(cfg, "cli-remote")
     assert user
@@ -428,7 +430,7 @@ def test_optional_password_cli(tmp_path, monkeypatch):
 
 async def test_user_grants(make_client):
     roles = {
-        "inspector": ["auth.user.list", "auth.user.update", "auth.role.update", "auth.role.delete"],
+        "inspector": ["auth.user.view", "auth.user.update", "auth.role.update", "auth.role.delete"],
         "approver": ["checksheet.execution.approve"],
     }
     async with make_client(ROLES=roles) as c:
@@ -442,20 +444,20 @@ async def test_user_grants(make_client):
             (1, {"username": "admin", "password": PASSWORD, "confirm_password": PASSWORD}),
             (4, {"username": "approver", "email": "x@example.org", "roles": ids["approver"]}),
         ]:
-            response = await c.post(f"/auth/user/{uid}/edit", data={**base, **change})
+            response = await c.post(f"/auth/user/{uid}/update", data={**base, **change})
             assert response.status_code == 403, response.text
         url = "/auth/role/" + str(ids["approver"])
-        for action in ("edit", "delete"):
+        for action in ("update", "delete"):
             assert (await c.post(url + "/" + action, data={"name": "approver"})).status_code == 403
         async with c.reg.database.session() as db:
             assert (await db.get(auth.User, 2)).display_name == "inspector"
             assert (await db.get(auth.User, 4)).email is None
             assert (await db.get(auth.User, 1)).session_version == 1
-        c.reg.settings.ROLES["inspector"] = ["auth.user.list"]
+        c.reg.settings.ROLES["inspector"] = ["auth.user.view"]
         await auth.sync(c.reg)
-        assert (await c.get("/auth/user/2/edit")).status_code == 200
+        assert (await c.get("/auth/user/2/update")).status_code == 200
         await auth.sync(c.reg, reapply=True)
-        assert (await c.get("/auth/user/2/edit")).status_code == 403
+        assert (await c.get("/auth/user/2/update")).status_code == 403
 
 
 async def test_logout_invalidates_cookie(client):

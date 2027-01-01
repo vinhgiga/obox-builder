@@ -7,7 +7,7 @@ from obox.views import CreateView, GridView, UpdateView, derive, resolve, route
 
 
 def test_conventions():
-    assert derive("poll", "question", "calendar").perm == "poll.question.list"
+    assert derive("poll", "question", "calendar").perm == "poll.question.view"
 
     @route(path="/members")
     class Users(GridView):

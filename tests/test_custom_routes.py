@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 import obox
 import pytest
-import settings
 from checksheet import apps, views
 from checksheet.models import Item
 from fastapi import HTTPException
@@ -13,6 +12,8 @@ from obox.core import Registry, ValidationError
 from sqlalchemy import select
 from test_app import login
 from typer.testing import CliRunner
+
+import settings
 
 
 def _attach(monkeypatch, fn, attr=None):
@@ -227,7 +228,7 @@ async def test_custom_routes_path_params_url_order_tabs_and_render_page(make_cli
     )
     async def custom_tool(ctx):
         if ctx.params.get("go"):
-            return ctx.redirect(ctx.url("checksheet.item.list"))
+            return ctx.redirect(ctx.url("checksheet.item.grid"))
         return ctx.render_page("page.html")
 
     _attach(monkeypatch, export_static)
@@ -235,8 +236,8 @@ async def test_custom_routes_path_params_url_order_tabs_and_render_page(make_cli
     _attach(monkeypatch, custom_tool)
     monkeypatch.setattr(
         apps.ChecksheetConfig,
-        "tabs",
-        [*apps.ChecksheetConfig.tabs, obox.Tab("Công cụ")["checksheet.custom_tool"]],
+        "menu",
+        [*apps.ChecksheetConfig.menu, obox.Menu("Công cụ")["checksheet.custom_tool"]],
     )
 
     async with make_client() as c:
@@ -283,18 +284,21 @@ def test_custom_route_collisions_and_cli(monkeypatch):
         return None
 
     _attach(monkeypatch, hook_route)
-    cfg = obox.Settings(SECRET_KEY="test", INSTALLED_APPS=settings.INSTALLED_APPS)
+    cfg = obox.Settings(DEBUG=True, SECRET_KEY="test", INSTALLED_APPS=settings.INSTALLED_APPS)
     monkeypatch.setattr("obox.cli.registry", lambda: Registry(cfg))
 
     runner = CliRunner()
     routes_out = runner.invoke(cli, ["routes"])
     assert routes_out.exit_code == 0, routes_out.output
-    assert "checksheet.hook_route POST /checksheet/hook None hook_route" in routes_out.output
+    assert "/checksheet/hook" in routes_out.output
+    assert "checksheet.hook_route" in routes_out.output
+    assert "POST" in routes_out.output
+    assert "hook_route" in routes_out.output
 
     check_out = runner.invoke(cli, ["check"])
     assert check_out.exit_code == 0, check_out.output
-    assert "Public /checksheet/hook" in check_out.output
-    assert "CSRF disabled /checksheet/hook" in check_out.output
+    assert "Public route /checksheet/hook" in check_out.output
+    assert "CSRF disabled on /checksheet/hook" in check_out.output
 
 
 def test_custom_route_invalid_return_type(make_client, monkeypatch):

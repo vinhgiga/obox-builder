@@ -1,54 +1,86 @@
 from __future__ import annotations
 
-from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast
-
-if TYPE_CHECKING:
-    from fastapi import Request
-    from sqlalchemy.ext.asyncio import AsyncSession
-
-    from .views import RouteSpec
 import enum
 import importlib
 import inspect
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
 
-from fastapi import HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import with_loader_criteria
 from starlette.datastructures import FormData, QueryParams
+from starlette.exceptions import HTTPException
+from starlette.responses import HTMLResponse, RedirectResponse
 
 from . import auth, theme, ui
-from .assets import route_url, static_url
-from .db import Database, Model, label
-from .i18n import Localization
+from .assets import StaticResolver, route_url, static_url
+from .cache import CacheBackend, build_cache_backend
+from .db import Database, Model, SoftDeleteMixin, label
+from .i18n import LazyString, Localization, Localizer
+from .mail import EmailBackend, build_email_backend
+from .plugins import Plugin, discover_plugins
 from .query import encode, path, where
+from .sessions import SessionBackend, SessionData, build_session_backend
+from .settings import Settings, build_backend, settings_from
+from .storage import StorageBackend, build_storage_backend
 from .uploads import is_attachment, remove_orphans
 from .views import (
+    RESERVED_APP_NAMES,
     AppConfig,
+    CrudPage,
     GridAction,
-    GridView,
+    GridAnnotation,
+    GridDisplay,
+    GridPage,
+    GridRowAction,
     Page,
-    Tab,
+    RouteSpec,
     View,
     ViewNode,
+    expand_crud,
     field_names,
     resolve,
     uses_layout,
 )
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+
+__all__ = [
+    "ConflictError",
+    "Context",
+    "RecordActions",
+    "Registry",
+    "Settings",
+    "ValidationError",
+    "add_message",
+    "call",
+    "codes",
+    "context",
+    "current",
+    "get_db",
+    "get_locale",
+    "get_request",
+    "get_timezone",
+    "get_user",
+    "on",
+    "on_commit",
+    "optional",
+    "settings_from",
+    "url_for",
+]
 
 
 class ValidationError(ValueError):
@@ -56,17 +88,18 @@ class ValidationError(ValueError):
 
     def __init__(
         self,
-        message: str | Mapping[str, str],
+        message: str | LazyString | Mapping[str, str],
         *,
         field: str | None = None,
         **params: object,
-    ):
+    ) -> None:
         ctx = current.get(None)
 
-        def translate(text: str) -> str:
+        def translate(text: str | LazyString) -> str:
             if ctx:
                 return ctx.locale.gettext(text, **params)
-            return text.format(**params) if params else text
+            s = str(text)
+            return s.format(**params) if params else s
 
         if isinstance(message, Mapping):
             if field is not None:
@@ -88,55 +121,17 @@ class ValidationError(ValueError):
 class ConflictError(ValueError):
     """A user-facing conflict failure (HTTP 409)."""
 
-    def __init__(self, message: str, **params: object):
+    def __init__(self, message: str | LazyString, **params: object) -> None:
         ctx = current.get(None)
-        self.message = (
-            ctx.locale.gettext(message, **params)
-            if ctx
-            else message.format(**params)
-            if params
-            else message
-        )
+        if ctx:
+            self.message = ctx.locale.gettext(message, **params)
+        else:
+            s = str(message)
+            self.message = s.format(**params) if params else s
         super().__init__(self.message)
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-    SECRET_KEY: str
-    DEBUG: bool = False
-    STATIC_BASE_URL: str | None = None
-    LOGO: str | None = None
-    FAVICON: str | None = None
-    INSTALLED_APPS: list[str] = ["obox.auth"]
-    DATABASES: dict[str, str | dict[str, Any]] = {"default": "sqlite+aiosqlite:///db.sqlite3"}
-    DATABASE_ROUTERS: list[str] = []
-    TIMEZONE: str = "Asia/Ho_Chi_Minh"
-    LANGUAGE: str = "vi"
-    SUPPORTED_LOCALES: list[str] = ["en"]
-    ROLES: dict[str, list[str]] = {}
-    PERMISSIONS: list[str] = []
-    AUTH_BACKEND: str | dict[str, Any] = "obox.auth.PasswordBackend"
-    PASSWORD_VALIDATORS: list[str | dict[str, Any]] = [
-        {"NAME": "obox.auth.MinLength", "OPTIONS": {"min_length": 8}}
-    ]
-    MEDIA_ROOT: Path = Path("media")
-    MAX_REQUEST_SIZE: int = 64 * 1024 * 1024
-    FK_AUTOCOMPLETE_THRESHOLD: int = 100
-    MAX_FILE_SIZE: int = 10485760
-    MAX_FILES_PER_FIELD: int = 10
-    ALLOWED_TYPES: list[str] = ["png", "jpg", "jpeg", "webp", "pdf", "txt"]
-    SESSION_IDLE: int = 1209600
-    SESSION_MAX: int = 1209600
-    HORIZON: int = 90
-
-
-def settings_from(module: Settings | ModuleType):
-    if isinstance(module, Settings):
-        return module
-    return Settings(**{k: getattr(module, k) for k in Settings.model_fields if hasattr(module, k)})
-
-
-def optional(name: str):
+def optional(name: str) -> ModuleType | None:
     try:
         return importlib.import_module(name)
     except ModuleNotFoundError as e:
@@ -145,15 +140,15 @@ def optional(name: str):
         return None
 
 
-def on(name: str):
-    def register(fn: Any):
+def on(name: str) -> Callable[[Any], Any]:
+    def register(fn: Any) -> Any:
         fn._event = name
         return fn
 
     return register
 
 
-async def call(fn: Any, *args: Any, **kw: Any):
+async def call(fn: Any, *args: Any, **kw: Any) -> Any:
     if fn:
         value = fn(*args, **kw)
         return await value if inspect.isawaitable(value) else value
@@ -170,54 +165,157 @@ def codes(perm: Any) -> Iterator[str]:
         yield perm
 
 
+def menu_groups(config: type[AppConfig]) -> list[Any]:
+    if "tabs" in vars(config) and config.tabs:
+        return list(config.tabs)
+    if config.menu:
+        return list(config.menu)
+    if config.tabs:
+        return list(config.tabs)
+    return []
+
+
 class Registry:
-    def __init__(self, settings: Settings | ModuleType):
+    def __init__(self, settings: Settings | ModuleType) -> None:
         self.settings = settings_from(settings)
+        self.plugins: list[Plugin] = discover_plugins(self.settings.PLUGINS)
         self.routes: dict[str, RouteSpec] = {}
         self.apps: dict[str, type[AppConfig]] = {}
+        self.app_packages: dict[str, str] = {}
         self.handlers: dict[str, list[Callable[..., Any]]] = {}
         self.permissions: set[str] = set()
+        self.custom_routes: list[Any] = []
+        self.plugin_components: dict[str, type[Any]] = {}
         for code in self.settings.PERMISSIONS:
             self.permissions.update(codes(code))
         self.nodes: dict[type[ViewNode], dict[str, ui.Component]] = {}
         self.actions: dict[type[View], dict[str, GridAction]] = {}
+        self.row_actions_map: dict[type[View], dict[str, GridRowAction]] = {}
+        self.annotations_map: dict[type[View], dict[str, GridAnnotation]] = {}
+        self.displays_map: dict[type[View], dict[str, GridDisplay]] = {}
+
+        # Import built-in framework models so their tables live in Model.metadata
+        builtin_pkgs = [
+            "obox.auth",
+            "obox.files",
+            "obox.sessions",
+            "obox.cache",
+            "obox.history",
+            "obox.comments",
+            "obox.tasks",
+            "obox.views",
+        ]
+        plugin_apps = [app_pkg for p in self.plugins for app_pkg in p.apps]
+        all_pkgs = list(dict.fromkeys([*builtin_pkgs, *self.settings.INSTALLED_APPS, *plugin_apps]))
+
         modules: dict[str, list[ModuleType | None]] = {}
-        dirs = [Path("templates")]
-        locale_dirs = [Path("locale")]
-        for pkg in dict.fromkeys(["obox.auth", "obox.files", *self.settings.INSTALLED_APPS]):
+        template_dirs: list[Path] = [Path("templates")]
+        app_static_dirs: list[Path] = []
+        plugin_static_dirs: list[Path] = []
+        locale_dirs: list[Path] = [Path("locale")]
+
+        for pkg in all_pkgs:
             root = importlib.import_module(pkg)
-            if pkg not in ("obox.auth", "obox.files"):
+            is_builtin = pkg in builtin_pkgs
+            if not is_builtin:
                 root_dir = Path(root.__file__ or ".").parent
-                dirs.append(root_dir / "templates")
-                locale_dirs.append(root_dir / "locale")
-            modules[pkg] = (
-                [root] if pkg in ("obox.auth", "obox.files") else [optional(pkg + ".models")]
-            )
-        locale_dirs.append(Path(__file__).parent / "locale")
+                if (root_dir / "templates").is_dir():
+                    template_dirs.append(root_dir / "templates")
+                if (root_dir / "static").is_dir():
+                    app_static_dirs.append(root_dir / "static")
+                if (root_dir / "locale").is_dir():
+                    locale_dirs.append(root_dir / "locale")
+            modules[pkg] = [root] if is_builtin else [optional(pkg + ".models")]
+
+        for plugin in self.plugins:
+            self.plugin_components.update(plugin.components)
+            if plugin.templates_dir and plugin.templates_dir.is_dir():
+                template_dirs.append(plugin.templates_dir)
+            if plugin.static_dir and plugin.static_dir.is_dir():
+                plugin_static_dirs.append(plugin.static_dir)
+            if plugin.locale_dir and plugin.locale_dir.is_dir():
+                locale_dirs.append(plugin.locale_dir)
+
+        framework_dir = Path(__file__).parent
+        template_dirs.append(framework_dir / "templates")
+        locale_dirs.append(framework_dir / "locale")
+
+        # Static override order (§11): project -> app -> plugin -> framework
+        self.static_dirs: list[Path] = [
+            p
+            for p in [
+                Path("static"),
+                *app_static_dirs,
+                *plugin_static_dirs,
+                framework_dir / "static",
+            ]
+            if p.is_dir()
+        ]
+        self.locale_dirs: list[Path] = list(dict.fromkeys(locale_dirs))
         self.localization = Localization(
             self.settings.LANGUAGE,
-            self.settings.SUPPORTED_LOCALES,
-            list(dict.fromkeys(locale_dirs)),
+            self.settings.effective_locales(),
+            self.locale_dirs,
             self.settings.TIMEZONE,
         )
-        models = [
-            m.class_
+
+        # User model (UC24.8)
+        self.user_model = auth.get_user_model(self.settings.USER_MODEL)
+
+        models: list[type[Model]] = [
+            cast("type[Model]", m.class_)
             for m in Model.registry.mappers
             if any(
                 m.class_.__module__ == pkg or m.class_.__module__.startswith(pkg + ".")
                 for pkg in modules
             )
+            or m.class_ is self.user_model
         ]
-        self.auth_backend = auth.build(self.settings.AUTH_BACKEND)
-        if not isinstance(self.auth_backend, auth.AuthBackend):
-            raise ValueError("AUTH_BACKEND must extend obox.auth.AuthBackend")
-        self.password_validators = [auth.build(spec) for spec in self.settings.PASSWORD_VALIDATORS]
+
+        # Auth backends (§2.3, UC24.7)
+        backend_specs: list[Any] = [
+            *self.settings.effective_auth_backends(),
+            *(spec for p in self.plugins for spec in p.auth_backends),
+        ]
+        self.auth_backends: list[auth.AuthBackend] = []
+        for spec in backend_specs:
+            try:
+                b = build_backend(spec)
+            except ValueError as exc:
+                raise ValueError(f"Invalid auth component: {spec!r}") from exc
+            if not isinstance(b, auth.AuthBackend):
+                raise ValueError("AUTH_BACKEND must extend obox.auth.AuthBackend")
+            self.auth_backends.append(b)
+        if not self.auth_backends:
+            self.auth_backends.append(auth.PasswordBackend())
+        self.auth_backend: auth.AuthBackend = self.auth_backends[0]
+
+        self.password_validators: list[Any] = []
+        for spec in self.settings.PASSWORD_VALIDATORS:
+            try:
+                validator = build_backend(spec)
+            except ValueError as exc:
+                raise ValueError(f"Invalid auth component: {spec!r}") from exc
+            self.password_validators.append(validator)
         if any(
             not callable(getattr(validator, "validate", None))
             for validator in self.password_validators
         ):
             raise ValueError("PASSWORD_VALIDATORS entries must implement validate")
+
         self.database = Database(self.settings, models)
+        self.email_backend: EmailBackend = build_email_backend(self.settings)
+        self.cache: CacheBackend = build_cache_backend(self.settings, self.database)
+        self.session_backend: SessionBackend = build_session_backend(self.settings, self.database)
+        self.storage: StorageBackend = build_storage_backend(self.settings)
+        self.static_resolver = StaticResolver(
+            roots=self.static_dirs,
+            static_url_prefix=self.settings.STATIC_URL,
+            static_base_url=self.settings.STATIC_BASE_URL,
+            static_root=self.settings.STATIC_ROOT,
+            debug=self.settings.DEBUG,
+        )
+
         self.guarded = {
             r.mapper.class_
             for model in models
@@ -225,19 +323,58 @@ class Registry:
             if r.info.get("guarded")
         }
         self.env = Environment(
-            loader=FileSystemLoader([*dirs, Path(__file__).parent / "templates"]),
+            loader=FileSystemLoader(list(dict.fromkeys(template_dirs))),
             autoescape=True,
             auto_reload=self.settings.DEBUG,
             undefined=StrictUndefined,
         )
-        seen: set[str] = {"/", "/auth/login", "/auth/logout", "/auth/password", "/auth/profile"}
+
+        seen: set[str] = {
+            "/",
+            "/health",
+            "/auth/login",
+            "/auth/logout",
+            "/auth/password",
+            "/auth/profile",
+            "/auth/forgot-password",
+            "/auth/reset-password",
+            "/auth/tokens",
+        }
+
         for pkg, mods in modules.items():
-            app = pkg.split(".")[-1]
-            if pkg not in ("obox.auth", "obox.files"):
+            default_app = pkg.split(".")[-1]
+            is_builtin = pkg in builtin_pkgs
+            if not is_builtin:
                 mods.extend(
                     optional(pkg + "." + k)
-                    for k in ("services", "policies", "views", "events", "apps")
+                    for k in ("services", "policies", "forms", "views", "events", "tasks", "apps")
                 )
+            # First pass: discover AppConfig so its `name` governs route generation (§3)
+            app_name = default_app
+            for mod in filter(None, mods):
+                for obj in list(vars(mod).values()):
+                    if getattr(obj, "__module__", None) != mod.__name__:
+                        continue
+                    if inspect.isclass(obj) and issubclass(obj, AppConfig) and obj is not AppConfig:
+                        configured_name = obj.name or default_app
+                        if not is_builtin and configured_name in RESERVED_APP_NAMES:
+                            raise ValueError(
+                                f"App name {configured_name!r} clashes with reserved path "
+                                f"({sorted(RESERVED_APP_NAMES)})"
+                            )
+                        app_name = configured_name
+                        self.apps[app_name] = obj
+                        self.app_packages[app_name] = pkg
+                        for pcode in obj.permissions:
+                            self.permissions.update(codes(pcode))
+                        self.custom_routes.extend(obj.routes)
+            if not is_builtin and app_name in RESERVED_APP_NAMES:
+                reserved = sorted(RESERVED_APP_NAMES)
+                raise ValueError(
+                    f"App name {app_name!r} clashes with reserved path ({reserved})"
+                )
+            self.app_packages.setdefault(app_name, pkg)
+
             for mod in filter(None, mods):
                 for obj in list(vars(mod).values()):
                     if getattr(obj, "__module__", None) != mod.__name__:
@@ -246,82 +383,150 @@ class Registry:
                         if hasattr(obj, "_event"):
                             self.handlers.setdefault(vars(obj)["_event"], []).append(obj)
                         if "route_options" in vars(obj):
-                            for spec in resolve(obj, app):
+                            for spec in resolve(obj, app_name):
                                 self._register_route(spec, obj, seen)
                         continue
                     if not inspect.isclass(obj):
                         continue
-                    if issubclass(obj, AppConfig):
-                        self.apps[app] = obj
                     if not issubclass(obj, View) or "route_options" not in vars(obj):
                         continue
-                    toolbars = [tb for tb in (obj.toolbar, obj.bottom_toolbar) if tb]
-                    for tb in toolbars:
-                        uses_layout(tb)
-                        if tb.template_name:
-                            self.env.get_template(tb.template_name)
-                    uses_layout(obj)
-                    self.nodes[obj] = nodes = ui.graph(obj, *toolbars)
-                    self._validate_nodes(nodes, obj)
-                    if issubclass(obj, GridView) and obj.actions:
-                        self.actions[obj] = self._validate_actions(obj)
-                    if obj.template_name:
-                        self.env.get_template(obj.template_name)
-                    declared = field_names(obj) if hasattr(obj, "model") else None
-                    if hasattr(obj, "model"):
-                        for key in [
-                            *(declared or ()),
-                            *obj.filters,
-                            *obj.search,
-                            *obj.ordering,
-                            *obj.grouping,
-                            *obj.readonly_fields,
-                        ]:
-                            if not is_attachment(obj.model, key):
-                                path(obj.model, key.lstrip("-"))
-                        for inline in obj.inlines:
-                            rel = getattr(obj.model, inline.relation).property
-                            if not rel.info.get("owned"):
-                                raise ValueError(inline.relation)
-                            child = rel.mapper.class_
-                            for key in [*inline.fields, *inline.readonly_fields]:
-                                if not is_attachment(child, key):
-                                    path(child, key)
-                        where(obj.model, obj.where)
-                        self._validate_form_overrides(obj, declared)
-                    for spec in resolve(obj, app):
-                        if issubclass(obj, Page) and nodes and "perm" not in obj.route_options:
-                            spec.perm = (
-                                auth.AnyOf(
-                                    *(
-                                        c.permission()
-                                        for c in nodes.values()
-                                        if c.parent is None
-                                        and (c.data is not None or hasattr(c, "perm"))
-                                    )
-                                )
-                                or spec.perm
-                            )
-                        if spec.perm is None and hasattr(obj, "model") and declared is None:
-                            raise ValueError(f"{obj}: public views require explicit fields")
-                        self._register_route(spec, obj, seen)
+                    if issubclass(obj, CrudPage) and obj.route_options.get("_crud"):
+                        for sub_cls, spec in expand_crud(obj, getattr(obj, "app", app_name)):
+                            self._register_view_class(sub_cls, [spec], app_name, seen)
+                        continue
+                    specs = list(resolve(obj, app_name))
+                    self._register_view_class(obj, specs, app_name, seen)
+
         for pkg in modules:
-            label = pkg.split(".")[-1]
-            if label not in self.apps:
-                tabs = [
-                    Tab(s.title or s.name)[s.name]
+            if pkg in builtin_pkgs and pkg != "obox.auth":
+                continue
+            app_label = next(
+                (k for k, v in self.app_packages.items() if v == pkg), pkg.split(".")[-1]
+            )
+            if app_label not in self.apps:
+                menus = [
+                    ui.Menu(s.title or s.name)[s.name]
                     for s in self.routes.values()
-                    if s.name.startswith(label + ".") and s.action == "list"
+                    if s.name.startswith(app_label + ".") and s.action == "grid"
                 ]
-                if tabs:
-                    self.apps[label] = type("DefaultConfig", (AppConfig,), {"tabs": tabs})
+                if menus:
+                    self.apps[app_label] = type(
+                        "DefaultConfig", (AppConfig,), {"name": app_label, "menu": menus}
+                    )
+
         for config in self.apps.values():
             used: set[str] = set()
-            for tab in config.tabs:
-                for name in tab.routes:
-                    if name not in self.routes or name in used:
+            for group in menu_groups(config):
+                for name in group.routes:
+                    if not isinstance(name, str) or name not in self.routes or name in used:
                         raise ValueError(f"Invalid tab route {name}")
                     used.add(name)
+
+        for plugin in self.plugins:
+            plugin.ready(self)
+
+    def _register_view_class(
+        self,
+        obj: type[View],
+        specs: list[RouteSpec],
+        app_name: str,
+        seen: set[str],
+    ) -> None:
+        toolbars = [tb for tb in (obj.toolbar, obj.bottom_toolbar) if tb]
+        for tb in toolbars:
+            uses_layout(tb)
+            if tb.template_name:
+                self.env.get_template(tb.template_name)
+        uses_layout(obj)
+        self.nodes[obj] = nodes = ui.graph(obj, *toolbars)
+        self._validate_nodes(nodes, obj)
+
+        if issubclass(obj, GridPage):
+            annotations: dict[str, GridAnnotation] = {}
+            displays: dict[str, GridDisplay] = {}
+            method_actions: list[Callable[..., Any]] = []
+            row_acts: dict[str, GridRowAction] = {}
+            for cls in reversed(obj.__mro__):
+                for attr_val in vars(cls).values():
+                    if not inspect.isfunction(attr_val):
+                        continue
+                    if ann := getattr(attr_val, "grid_annotation", None):
+                        annotations[ann.name] = ann
+                    if disp := getattr(attr_val, "grid_display", None):
+                        displays[disp.name] = disp
+                    if getattr(attr_val, "grid_action", None) is not None:
+                        method_actions.append(attr_val)
+                    if ract := getattr(attr_val, "grid_row_action", None):
+                        row_acts[ract.name] = ract
+            if annotations:
+                self.annotations_map[obj] = annotations
+            if displays:
+                self.displays_map[obj] = displays
+            all_actions = [*obj.actions, *(fn for fn in method_actions if fn not in obj.actions)]
+            if all_actions:
+                self.actions[obj] = self._validate_actions(obj, all_actions, app_name)
+            if row_acts:
+                self.row_actions_map[obj] = self._finalize_row_actions(obj, row_acts, app_name)
+
+        if obj.template_name:
+            self.env.get_template(obj.template_name)
+
+        declared = field_names(obj) if hasattr(obj, "model") else None
+        virtual_cols = set(self.annotations_map.get(obj, ())) | set(self.displays_map.get(obj, ()))
+        if hasattr(obj, "model"):
+            filter_list = list(dict.fromkeys([*obj.filters, *obj.filterable]))
+            for key in [
+                *(declared or ()),
+                *filter_list,
+                *obj.search,
+                *obj.ordering,
+                *obj.grouping,
+                *obj.readonly_fields,
+            ]:
+                bare = key.lstrip("-")
+                if bare in virtual_cols or is_attachment(obj.model, bare):
+                    continue
+                path(obj.model, bare)
+            for inline in obj.inlines:
+                rel = getattr(obj.model, inline.relation).property
+                if not rel.info.get("owned"):
+                    raise ValueError(inline.relation)
+                child = rel.mapper.class_
+                for key in [*inline.fields, *inline.readonly_fields]:
+                    if not is_attachment(child, key):
+                        path(child, key)
+            extra_anns = {k: ann.fn(obj()) for k, ann in self.annotations_map.get(obj, {}).items()}
+            if obj.where is not None:
+                where(obj.model, obj.where, extra_columns=extra_anns)
+            if obj.filtering is not None:
+                where(obj.model, obj.filtering, extra_columns=extra_anns)
+            self._validate_form_overrides(obj, declared)
+
+        for spec in specs:
+            if (
+                issubclass(obj, Page)
+                and obj.action == "view"
+                and nodes
+                and "perm" not in obj.route_options
+            ):
+                spec.perm = (
+                    auth.AnyOf(
+                        *(
+                            c.permission()
+                            for c in nodes.values()
+                            if c.parent is None and (c.data is not None or hasattr(c, "perm"))
+                        )
+                    )
+                    or spec.perm
+                )
+            if (
+                spec.perm is None
+                and hasattr(obj, "model")
+                and declared is None
+                and obj.form_class is None
+            ):
+                raise ValueError(f"{obj}: public views require explicit fields")
+            self._register_route(spec, obj, seen)
 
     def _register_route(self, spec: RouteSpec, owner: Any, seen: set[str]) -> None:
         if spec.name in self.routes or spec.path in seen or "/_" in spec.path:
@@ -370,12 +575,46 @@ class Registry:
                         "or choice column"
                     )
 
-    def _validate_actions(self, view: type[GridView]) -> dict[str, GridAction]:
-        raw_actions: Any = view.actions
-        if isinstance(raw_actions, str) or not isinstance(raw_actions, Sequence):
+    def _finalize_row_actions(
+        self,
+        view: type[GridPage],
+        raw: dict[str, GridRowAction],
+        app_name: str,
+    ) -> dict[str, GridRowAction]:
+        resource = view.model.__resource__ if hasattr(view, "model") else "item"
+        out: dict[str, GridRowAction] = {}
+        for name, act in raw.items():
+            perm = act.perm if act.perm is not None else f"{app_name}.{resource}.{act.name}"
+            final = GridRowAction(
+                name=act.name,
+                label=act.label,
+                handler=act.handler,
+                perm=perm,
+                form=act.form,
+                confirm=act.confirm,
+                href=act.href,
+                color=act.color,
+                variant=act.variant,
+                icon=act.icon,
+            )
+            self.permissions.update(codes(final.perm))
+            if final.form is not None and final.form not in self.nodes:
+                self.nodes[final.form] = form_nodes = ui.graph(final.form)
+                self._validate_nodes(form_nodes)
+            out[name] = final
+        return out
+
+    def _validate_actions(
+        self,
+        view: type[GridPage],
+        raw_actions: Sequence[Any],
+        app_name: str,
+    ) -> dict[str, GridAction]:
+        if isinstance(raw_actions, str):
             raise TypeError(f"{view.__name__}.actions must be a sequence of @grid.action functions")
+        resource = view.model.__resource__ if hasattr(view, "model") else "item"
         actions: dict[str, GridAction] = {}
-        for entry in cast("Sequence[Any]", raw_actions):
+        for entry in raw_actions:
             act = getattr(entry, "grid_action", None)
             if not isinstance(act, GridAction):
                 raise TypeError(
@@ -383,6 +622,28 @@ class Registry:
                 )
             if act.name in actions:
                 raise ValueError(f"{view.__name__}: duplicate action {act.name!r}")
+            # Default action perm: {app}.{resource}.{method_name} on methods (§17, UC24.5)
+            is_method = any(vars(cls).get(entry.__name__) is entry for cls in view.__mro__)
+            effective_perm = (
+                act.perm
+                if act.perm is not None
+                else (f"{app_name}.{resource}.{act.name}" if is_method else None)
+            )
+            if effective_perm != act.perm:
+                act = GridAction(
+                    name=act.name,
+                    label=act.label,
+                    handler=act.handler,
+                    perm=effective_perm,
+                    form=act.form,
+                    selection_field=act.selection_field,
+                    submit_label=act.submit_label,
+                    confirm=act.confirm,
+                    color=act.color,
+                    variant=act.variant,
+                    icon=act.icon,
+                    template_name=act.template_name,
+                )
             self.permissions.update(codes(act.perm))
             if act.template_name:
                 self.env.get_template(act.template_name)
@@ -414,17 +675,20 @@ class Registry:
         self, nodes: dict[str, ui.Component], owner: type[View] | None = None
     ) -> None:
         model = getattr(owner, "model", None) if owner is not None else None
+        allowed_filters: set[str] = (
+            set(owner.filters) | set(owner.filterable) if owner is not None else set()
+        )
         for c in nodes.values():
             self.permissions.update(codes(c.permission()))
             if (
                 isinstance(c, ui.TextInput)
                 and c.filter is not None
                 and owner is not None
-                and owner.action == "list"
-                and c.filter not in owner.filters
+                and owner.action == "grid"
+                and c.filter not in allowed_filters
             ):
                 raise ValueError(
-                    f"{owner.__name__}.{c.name}: filter '{c.filter}' is not in filters"
+                    f"{owner.__name__}.{c.name}: filter '{c.filter}' is not in filters/filterable"
                 )
             if isinstance(c, ui.Button) and isinstance(c.fill, Mapping) and model is not None:
                 mapper = sa_inspect(model)
@@ -455,10 +719,10 @@ class Registry:
                         path(c.data, key)
                     for key in c.sortable:
                         path(c.data, key)
-                if isinstance(c, ui.Bar):
+                if isinstance(c, (ui.BarChart, ui.DonutChart)) and c.x is not None:
                     path(c.data, getattr(c.x, "field", c.x))
 
-    def find(self, m: type[Model], action: str):
+    def find(self, m: type[Model], action: str) -> RouteSpec | None:
         return next(
             (
                 s
@@ -472,38 +736,127 @@ class Registry:
 current: ContextVar[Context] = ContextVar("obox")
 
 
-def url_for(name: str, **kwargs: Any):
+def url_for(name: str, **kwargs: Any) -> str:
     return current.get().url(name, **kwargs)
+
+
+def get_request() -> Request:
+    return current.get().request
+
+
+def get_user() -> Any:
+    return current.get().user
+
+
+def get_db() -> AsyncSession:
+    return current.get().db
+
+
+def get_locale() -> Localizer:
+    return current.get().locale
+
+
+def get_timezone() -> Any:
+    return current.get().locale.timezone
+
+
+def on_commit(callback: Callable[[], Any]) -> None:
+    """Register a callback that runs only after the current transaction commits (§6.4)."""
+    current.get().on_commit(callback)
+
+
+def add_message(level: str, text: str) -> None:
+    """Add a flash message toast shown to the user (§9)."""
+    current.get().add_message(level, text)
+
+
+@asynccontextmanager
+async def context(
+    *,
+    reg: Registry | None = None,
+    user: Any = None,
+    locale: str | Localizer | None = None,
+    timezone: str | None = None,
+    db: AsyncSession | None = None,
+    elevated: bool = False,
+) -> AsyncGenerator[Context, None]:
+    """Explicit async execution context for background tasks, CLI commands, and tests (§8)."""
+    active_reg = reg
+    if active_reg is None:
+        parent = current.get(None)
+        if parent is not None:
+            active_reg = parent.reg
+        else:
+            active_reg = Registry(importlib.import_module("settings"))
+    owns_db = db is None
+    session = db if db is not None else active_reg.database.session()
+    ctx = Context(active_reg, session, None)
+    ctx.elevated = elevated
+    if user is not None:
+        ctx.user = user
+        if getattr(user, "id", None):
+            from .auth import load_user_grants
+
+            ctx.grants = await load_user_grants(session, user.id)
+    if isinstance(locale, Localizer):
+        ctx.locale = locale
+    elif isinstance(locale, str):
+        ctx.locale = active_reg.localization.resolve(url_lang=locale, timezone_name=timezone)
+    elif timezone:
+        ctx.locale = ctx.locale.with_timezone(timezone)
+    token = current.set(ctx)
+    try:
+        yield ctx
+        if owns_db:
+            if ctx.memo.get("_rollback"):
+                await session.rollback()
+                ctx.clear_on_commit()
+            else:
+                await session.commit()
+                await ctx.run_on_commit()
+    except BaseException:
+        if owns_db:
+            await session.rollback()
+            ctx.clear_on_commit()
+        raise
+    finally:
+        if owns_db:
+            await session.close()
+        current.reset(token)
 
 
 class RecordActions:
     """Context-bound standard actions for record views."""
 
-    def __init__(self, ctx: Context):
+    def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
 
     @property
     def save(self) -> ui.Save:
         c = ui.Save()
         c.name = "save"
+        c.ephemeral = True
         return c
 
     @property
     def save_add(self) -> ui.Save:
         c = ui.Save("Save and add another", destination="create", variant="default")
         c.name = "save_add"
+        c.ephemeral = True
         return c
 
     @property
     def save_continue(self) -> ui.Save:
         c = ui.Save("Save and continue editing", destination="update", variant="default")
         c.name = "save_continue"
+        c.ephemeral = True
         return c
 
     @property
     def save_next(self) -> ui.Save:
         c = ui.Save("Save and open next", destination="next", variant="default")
         c.name = "save_next"
+        c.ephemeral = True
         return c
 
     @property
@@ -515,6 +868,7 @@ class RecordActions:
             variant="outline",
         )
         c.name = "delete"
+        c.ephemeral = True
         return c
 
 
@@ -529,6 +883,107 @@ class Context:
     tabs: dict[str, list[tuple[str, list[RouteSpec]]]]
     queries: int = 0
 
+    def __init__(
+        self,
+        reg: Registry,
+        db: AsyncSession | None = None,
+        request: Request | None = None,
+    ) -> None:
+        self.reg = reg
+        self._db: AsyncSession | None = db
+        self._owns_db: bool = db is None
+        self._request = request
+        self.settings, self.database = reg.settings, reg.database
+        self.locale: Localizer = (
+            getattr(request.state, "obox_locale", reg.localization.default)
+            if request
+            else reg.localization.default
+        )
+        self.session: SessionData | None = (
+            cast("SessionData | None", request.scope.get("session"))
+            if request and isinstance(request.scope.get("session"), SessionData)
+            else None
+        )
+        self.user: auth.User | SimpleNamespace = SimpleNamespace(id=None, is_superuser=False)
+        self.api_token: auth.APIToken | None = None
+        self.token_restricted: bool = False
+        self.grants: set[str] = set()
+        self.events: list[tuple[str, dict[str, Any]]] = []
+        self._on_commit_callbacks: list[Callable[[], Any]] = []
+        self.guard_alerts: list[str] = []
+        self.created: list[Path] = []
+        self.removed: list[Path] = []
+        self.created_storage_keys: list[str] = []
+        self.removed_storage_keys: list[str] = []
+        self.paths: dict[str, str] = {}
+        self.memo: dict[Any, Any] = {}
+        self.values = SimpleNamespace()
+        self.elevated = False
+        self.tabs = {}
+        self.params = request.query_params if request else QueryParams()
+        self.hx = bool(request and request.headers.get("HX-Request"))
+        self.fragment = (
+            self.hx
+            and not self.request.headers.get("HX-Boosted")
+            and not self.request.headers.get("HX-History-Restore-Request")
+        )
+        self.form = FormData()
+        if self._db is not None:
+            event.listen(self._db.sync_session, "after_flush", self.collect)
+
+    def bind_request(self, request: Request) -> None:
+        """Bind the active route's Request so Starlette/FastAPI share cached body/form."""
+        self._request = request
+        self.params = request.query_params
+        self.hx = bool(request.headers.get("HX-Request"))
+        self.fragment = (
+            self.hx
+            and not request.headers.get("HX-Boosted")
+            and not request.headers.get("HX-History-Restore-Request")
+        )
+
+    @property
+    def has_db(self) -> bool:
+        return self._db is not None
+
+    @property
+    def db(self) -> AsyncSession:
+        """Lazily open one AsyncSession per request upon first DB access (§6.1)."""
+        if self._db is None:
+            self._db = self.database.session()
+            self._owns_db = True
+            event.listen(self._db.sync_session, "after_flush", self.collect)
+        return self._db
+
+    async def close_db(self) -> None:
+        if self._db is not None and self._owns_db:
+            await self._db.close()
+            self._db = None
+
+    def on_commit(self, callback: Callable[[], Any]) -> None:
+        """Schedule a callback to run ONLY after the transaction commits (§6.4)."""
+        self._on_commit_callbacks.append(callback)
+
+    def clear_on_commit(self) -> None:
+        self._on_commit_callbacks.clear()
+
+    async def run_on_commit(self) -> None:
+        callbacks = list(self._on_commit_callbacks)
+        self._on_commit_callbacks.clear()
+        for cb in callbacks:
+            await call(cb)
+
+    def add_message(self, level: str, text: str) -> None:
+        translated = self.locale.gettext(text)
+        if self.session is not None:
+            self.session.add_message(level, translated)
+        self.emit("obox:toast", message=translated, color=level)
+
+    def pop_messages(self) -> list[dict[str, str]]:
+        if self.session is None:
+            return []
+        return self.session.pop_messages()
+
     @property
     def actions(self) -> RecordActions:
         return RecordActions(self)
@@ -540,13 +995,17 @@ class Context:
         return cast("T", self.memo[key])
 
     @property
+    def has_request(self) -> bool:
+        return self._request is not None
+
+    @property
     def request(self) -> Request:
         if self._request is None:
             raise RuntimeError("No HTTP request")
         return self._request
 
     @property
-    def app_config(self):
+    def app_config(self) -> type[AppConfig] | None:
         spec = getattr(self, "spec", None)
         app = (
             spec.name.split(".", 1)[0]
@@ -554,33 +1013,6 @@ class Context:
             else next((name for name in self.reg.apps if name != "auth"), "auth")
         )
         return self.reg.apps.get(app)
-
-    def __init__(self, reg: Registry, db: AsyncSession, request: Request | None = None):
-        self.reg, self.db, self._request = reg, db, request
-        self.settings, self.database = reg.settings, reg.database
-        self.locale = (
-            getattr(request.state, "obox_locale", reg.localization.default)
-            if request
-            else reg.localization.default
-        )
-        self.user: auth.User | SimpleNamespace = SimpleNamespace(id=None, is_superuser=False)
-        self.grants: set[str] = set()
-        self.events: list[tuple[str, dict[str, Any]]] = []
-        self.guard_alerts: list[str] = []
-        self.created: list[Path] = []
-        self.removed: list[Path] = []
-        self.paths: dict[str, str] = {}
-        self.memo: dict[Any, Any] = {}
-        self.values = SimpleNamespace()
-        self.elevated = False
-        self.params = request.query_params if request else QueryParams()
-        self.hx = bool(request and request.headers.get("HX-Request"))
-        self.fragment = (
-            self.hx
-            and not self.request.headers.get("HX-Boosted")
-            and not self.request.headers.get("HX-History-Restore-Request")
-        )
-        self.form = FormData()
 
     def text(self, name: str) -> str:
         value = self.form.get(name, "")
@@ -597,15 +1029,15 @@ class Context:
                 errors.append(self.locale.gettext(error.message, **error.values))
         return errors
 
-    def now(self):
+    def now(self) -> datetime:
         return datetime.now(self.locale.timezone)
 
-    def local(self, value: datetime):
+    def local(self, value: datetime) -> datetime:
         return (value if value.tzinfo else value.replace(tzinfo=UTC)).astimezone(
             self.locale.timezone
         )
 
-    def today(self):
+    def today(self) -> date:
         return self.now().date()
 
     def has_perm(self, p: Any) -> bool:
@@ -617,16 +1049,15 @@ class Context:
             return True
         if not self.user.id:
             return False
-        return (
-            p == auth.LOGIN
-            or self.user.is_superuser
-            or any(
-                g == p or g == "*" or (g.endswith(".*") and p.startswith(g[:-1]))
-                for g in self.grants
-            )
+        if p == auth.LOGIN:
+            return True
+        if self.user.is_superuser and not self.token_restricted:
+            return True
+        return any(
+            g == p or g == "*" or (g.endswith(".*") and p.startswith(g[:-1])) for g in self.grants
         )
 
-    def require(self, p: Any):
+    def require(self, p: Any) -> None:
         if not self.has_perm(p):
             raise HTTPException(403)
 
@@ -635,11 +1066,33 @@ class Context:
             raise HTTPException(403)
         return self.user
 
-    def scope(self, m: type[Model]):
-        return where(m, m.scope(self) if not self.elevated else None, self)
+    def scope(self, m: type[Model], *, include_deleted: bool = False) -> Any:
+        from sqlalchemy import true
 
-    def q(self, m: type[Model]):
-        stmt = select(m).where(self.scope(m))
+        if self.elevated:
+            return true()
+        cond = where(m, m.scope(self), self)
+        if issubclass(m, SoftDeleteMixin) and not include_deleted:
+            cond = cond & m.deleted_at.is_(None)
+        return cond
+
+    def q(self, m: type[Model], *, include_deleted: bool = False) -> Any:
+        from .services import get_service
+
+        stmt: Any = None
+        if not self.elevated:
+            service = get_service(m, ctx=self)
+            scoped = service.scope(self.user)
+            if scoped is not None:
+                stmt = (
+                    select(m).where(where(m, scoped, self))
+                    if isinstance(scoped, Mapping)
+                    else scoped
+                )
+        if stmt is None:
+            stmt = select(m).where(self.scope(m, include_deleted=include_deleted))
+        elif issubclass(m, SoftDeleteMixin) and not include_deleted:
+            stmt = stmt.where(m.deleted_at.is_(None))
         for target in self.reg.guarded:
             if target is not m:
                 stmt = stmt.options(
@@ -647,22 +1100,21 @@ class Context:
                 )
         return stmt
 
-    def add(self, obj: Any):
+    def add(self, obj: Any) -> Any:
         self.db.add(obj)
         return obj
 
-    async def delete(self, m: type[Model], where: Any):
+    async def delete(self, m: type[Model], where: Any) -> Any:
         from .query import where as compile_where
 
         stmt = delete(m).where(self.scope(m), compile_where(m, where, self))
-
         result = await self.db.execute(stmt)
         keys = await self.db.run_sync(lambda session: list(remove_orphans(self.database, session)))
-        self.removed.extend(self.settings.MEDIA_ROOT / key for key in keys)
+        self.removed_storage_keys.extend(keys)
         return result
 
     @contextmanager
-    def system(self):
+    def system(self) -> Generator[Context, None, None]:
         logging.getLogger(__name__).info("system context user=%s", self.user.id)
         old = self.elevated
         self.elevated = True
@@ -671,7 +1123,7 @@ class Context:
         finally:
             self.elevated = old
 
-    def collect(self, session: Any, *args: Any):
+    def collect(self, session: Any, *args: Any) -> None:
         for verb, changes in (
             ("created", session.new),
             ("updated", session.dirty),
@@ -680,7 +1132,9 @@ class Context:
             for obj in changes:
                 if verb == "updated" and not session.is_modified(obj, include_collections=False):
                     continue
-                self.emit(f"{label(obj.__class__)}.{obj.__source__}.{verb}", obj=obj)
+                if obj.__tablename__.startswith("obox_"):
+                    continue
+                self.emit(f"{label(obj.__class__)}.{obj.__resource__}.{verb}", obj=obj)
 
     async def notify(self) -> dict[str, Any]:
         topics: dict[str, Any] = {}
@@ -706,9 +1160,11 @@ class Context:
                     start = len(self.events)
                     try:
                         await call(handler, SimpleNamespace(name=name, **payload), self)
-                        await self.db.commit()
+                        if self.has_db:
+                            await self.db.commit()
                     except Exception:
-                        await self.db.rollback()
+                        if self.has_db:
+                            await self.db.rollback()
                         del self.events[start:]
                         topics["obox:warning"] = {}
                         logging.getLogger(__name__).exception("Observer failed %s", name)
@@ -719,7 +1175,7 @@ class Context:
             topics["obox:event"] = {"names": list(topics)}
         return topics
 
-    def emit(self, name: str, **payload: Any):
+    def emit(self, name: str, **payload: Any) -> None:
         self.events.append((name, payload))
 
     def toast(self, message: str, *, color: theme.Color = "success") -> None:
@@ -737,11 +1193,11 @@ class Context:
         options: bool = False,
         page: int | None = None,
         sort: str | None = None,
-    ):
+    ) -> str:
         url = self.request.url
-        path = url.path.split("/_c/")[0] + "/_c/" + name
+        base_path = url.path.split("/_c/")[0] + "/_c/" + name
         if options:
-            path += "/options"
+            base_path += "/options"
         updates: dict[str, Any] = {}
         if page is not None:
             updates[name + "_page"] = page
@@ -749,9 +1205,15 @@ class Context:
             updates[name + "_sort"] = sort
         if updates:
             url = url.include_query_params(**updates)
-        return path + ("?" + url.query if url.query else "")
+        return base_path + ("?" + url.query if url.query else "")
 
-    def url(self, name: str, **kw: Any):
+    def url(self, name: str, **kw: Any) -> str:
+        if name in ("static", "project_static") and "path" in kw:
+            path_arg = str(kw.pop("path"))
+            resolved = self.static(path_arg)
+            if kw:
+                resolved += ("&" if "?" in resolved else "?") + urlencode(kw, doseq=True)
+            return resolved
         route_params: dict[str, tuple[str, ...]] = getattr(
             self.request.app.state, "route_params", {}
         )
@@ -776,6 +1238,10 @@ class Context:
             kw["where"] = encode(kw["where"])
         url = route + ("?" + urlencode(kw, doseq=True) if kw else "")
         return route_url(self.request, name, url)
+
+    def static(self, path_str: str) -> str:
+        root_path = self._request.scope.get("root_path", "") if self._request else ""
+        return self.reg.static_resolver.url(path_str, root_path=root_path)
 
     def redirect(self, url: str) -> HTMLResponse | RedirectResponse:
         if self.hx and not self.request.headers.get("HX-Boosted"):
@@ -819,12 +1285,26 @@ class Context:
             status_code=status_code,
         )
 
-    def render(self, template: str, **kw: Any):
+    def render(self, template: str, **kw: Any) -> str:
+        csrf_token = ""
+        if self.session is not None:
+            csrf_token = str(self.session.get("csrf", ""))
+        elif self._request is not None:
+            raw_sess = cast("Mapping[str, Any] | None", self._request.scope.get("session"))
+            if isinstance(raw_sess, Mapping):
+                csrf_token = str(raw_sess.get("csrf", ""))
+        flash_messages = self.pop_messages() if not self.fragment else []
         return self.reg.env.get_template(template).render(
             ctx=self,
+            request=self._request,
+            user=self.user,
+            menu=self.tabs,
+            csrf=csrf_token,
+            csrf_token=csrf_token,
+            messages=flash_messages,
+            static=self.static,
             url_for=self.url,
-            static_url=partial(static_url, self.request),
-            csrf=self.request.session["csrf"],
+            static_url=partial(static_url, self._request) if self._request else self.static,
             _=self.locale.gettext,
             pgettext=self.locale.pgettext,
             ngettext=self.locale.ngettext,

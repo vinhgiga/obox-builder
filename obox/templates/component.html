@@ -14,25 +14,35 @@
 {% macro caption() %}{{ leading() }}{{ _(c.label) }}{{ slots.right_section|default('') }}{% endmacro %}
 {% set record_form = not ctx.fragment and ctx.obj is not none and ctx.spec.action in ('create', 'update', 'delete') %}
 {% if options_only %}{{ choices() }}{% else %}
-{% set url_c=ctx.component_url(c.name) if not c.onclick|default(false) and (c.keys or c.lazy or c.refresh_every or c.refresh_on or kind=="Table") else none %}
+{% set url_c=ctx.component_url(c.name) if not c.onclick|default(false) and (c.keys or c.lazy or c.refresh_every or c.refresh_on or kind in ("Table","PivotTable")) else none %}
 {% set wrapper = 'span' if nested else 'div' %}
-<{{ wrapper }} id="c-{{ c.name }}" class="{{ 'component-slot' if nested else 'component' }}" {% if url_c %}hx-get="{{ url_c }}" hx-trigger="{{ triggers }}"{% endif %} {% if include %}hx-include="{{ include }}"{% endif %} hx-swap="outerHTML" data-refresh="{{ c.refresh_on|join(' ') }}"{% if c.emit %} data-emit="{{ c.emit }}"{% endif %}{% if c.debounce|default(none) %} data-debounce="{{ c.debounce }}"{% endif %}>
+<{{ wrapper }} id="c-{{ c.name }}" class="{{ 'component-slot' if nested else 'component' }}{% if c.class_|default('') %} {{ c.class_ }}{% endif %}"{% if c.hidden|default(false) %} hidden{% endif %} {% if url_c %}hx-get="{{ url_c }}" hx-trigger="{{ triggers }}"{% endif %} {% if include %}hx-include="{{ include }}"{% endif %} hx-swap="outerHTML" data-refresh="{{ c.refresh_on|join(' ') }}"{% if c.emit %} data-emit="{{ c.emit }}"{% endif %}{% if c.debounce|default(none) %} data-debounce="{{ c.debounce }}"{% endif %}>
 {% if c.title %}<h3>{{ _(c.title) }}</h3>{% endif %}
 {{ slots.header|default('') }}
 {% if waiting %}<span data-state="waiting">{{ _('Choose a value to continue') }}</span>
 {% elif lazy %}<div class="placeholder col-6"></div>
 {% elif c.template_name %}{% include c.template_name %}
 {% elif kind=='Icon' %}{{ icon(c.label) }}
+{% elif kind=='Text' %}<{{ c.as_tag|default('p') }} class="{% if c.dimmed|default(false) %}text-secondary {% endif %}{% if c.fw|default('') %}fw-{{ c.fw }}{% endif %}">{{ _(c.text|default(c.label)) }}</{{ c.as_tag|default('p') }}>
+{% elif kind=='Alert' %}<div class="alert alert-{{ c.color }}{% if c.dismissible|default(false) %} alert-dismissible{% endif %}" role="alert">{% if c.title %}<h4 class="alert-title">{{ _(c.title) }}</h4>
+{% endif %}<div>{{ _(c.message|default(c.label)) }}</div></div>
+{% elif kind=='Tooltip' %}<span data-bs-toggle="tooltip" data-bs-placement="{{ c.position|default('top') }}" title="{{ _(c.label) }}">{{ c.content }}</span>
+{% elif kind=='Skeleton' %}{% for _i in range(c.lines|default(1)) %}<div class="placeholder col-12 mb-1 obox-skeleton{% if c.circle|default(false) %} rounded-circle obox-skeleton-circle{% endif %}"></div>{% endfor %}
+{% elif kind=='Toast' %}<div class="alert alert-{{ c.color }}" role="status">{{ _(c.message|default(c.label)) }}</div>
 {% elif kind=='Badge' %}
 <span class="{{ badge_classes(c.color, c.variant, c.size, c.radius) }}">{{ leading() }}{% if number is defined %}{{ localize(number) }} {% endif %}{{ _(c.label) }}{{ slots.right_section|default('') }}</span>
-{% elif kind=='Number' %}<a class="display-5 fw-bold" {% if url %}href="{{ url }}"{% endif %}>{{ localize(number) }}</a>
-{% elif kind=='Bar' %}<div class="chart"><canvas role="img" aria-label="{{ _(c.title or c.name) }}" data-chart-label="{{ _('Count') }}" data-chart='{{ points|tojson }}'></canvas></div>{% if summary|default([]) %}<div class="chart-summary">{% for item in summary %}<span>{{ _(item.label) }}: <strong>{{ localize(item.value) }}</strong></span>{% endfor %}</div>{% endif %}
+{% elif kind in ('Stat','Number') %}<a class="display-5 fw-bold" {% if url %}href="{{ url }}"{% endif %}>{{ c.prefix|default('') }}{{ localize(number) }}{{ c.suffix|default('') }}</a>{% if c.description|default('') %}<div class="text-secondary small">{{ _(c.description) }}</div>{% endif %}
+{% elif kind in ('BarChart','Bar','DonutChart') %}<div class="chart"><canvas role="img" aria-label="{{ _(c.title or c.name) }}" data-chart-type="{{ chart_type|default('bar') }}" data-chart-label="{{ _('Count') }}" data-chart='{{ points|tojson }}'></canvas></div>{% if summary|default([]) %}<div class="chart-summary">{% for item in summary %}<span>{{ _(item.label) }}: <strong>{{ localize(item.value) }}</strong></span>{% endfor %}</div>{% endif %}
+{% elif kind=='PivotTable' and pivot is defined %}
+<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>{{ _(pivot.row_dim or 'Row') }}</th>{% for ck in pivot.col_keys %}<th>{{ ck }}</th>{% endfor %}</tr></thead><tbody>{% for prow in pivot.rows %}<tr><th>{{ prow.key }}</th>{% for cell in prow.cells %}<td>{% if cell.url %}<a href="{{ cell.url }}">{{ localize(cell.value) }}</a>{% else %}{{ localize(cell.value) }}{% endif %}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ pivot.col_keys|length + 1 }}" class="text-secondary">{{ _('No data.') }}</td></tr>{% endfor %}</tbody></table></div>
+{% elif kind=='NavLink' %}<a class="nav-link{% if c.active|default(false) %} active{% endif %}" href="{{ href|default('#') }}">{{ caption() }}{% if c.badge|default('') %} <span class="badge bg-primary-lt ms-1">{{ c.badge }}</span>{% endif %}</a>
+{% elif kind=='Pagination' %}<nav aria-label="{{ _('Pagination') }}"><ul class="pagination pagination-sm mb-0">{% for pnum in range(1, (c.total_pages|default(1)) + 1) %}<li class="page-item{% if pnum == c.page %} active{% endif %}"><a class="page-link" href="{{ c.base_url }}?page={{ pnum }}">{{ pnum }}</a></li>{% endfor %}</ul></nav>
 {% elif kind=='Link' %}<a class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}" href="{{ href }}">{{ caption() }}</a>
-{% elif kind=='FileInput' %}<input type="file" name="{{ name }}" multiple>
+{% elif kind in ('FileInput','Dropzone','FileButton') %}<input class="form-control" type="file" name="{{ name }}"{% if c.multiple|default(true) %} multiple{% endif %}{% if c.accept|default([]) %} accept="{{ c.accept|join(',') }}"{% endif %}>
 {% elif kind=='NumberInput' %}
 {% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
 <input id="input-{{ c.name }}" type="number" class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}"{% if has_initial and initial_value is not none %} value="{{ initial_value }}"{% endif %}{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} {{ 'required' if c.required }}>
-{% elif kind=='RadioGroup' %}
+{% elif kind in ('Radio','RadioGroup') %}
 {{ radio_group(name, options, label=c.label, value=(initial_value if has_initial else ctx.params.get(name, c.default)), description=c.description,
                option_descriptions=c.option_descriptions, required=c.required, id="radio-" ~ c.name, show_label=show_label) }}
 {% elif kind=='SegmentedControl' %}
@@ -47,14 +57,15 @@
 <button type="submit" name="intent" value="{{ c.name }}"{% if record_form %} form="record-form"{% endif %}{% if when_disabled|default(false) %} disabled{% endif %}{% if when_rule is defined %} data-when='{{ when_rule|tojson }}' data-when-message="{{ when_message }}"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}">{{ caption() if c.label else (leading() ~ _('Save')) }}</button>
 {% elif kind=='Button' %}
 <button type="{{ c.type }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius) }}"
-        {% if c.fill %}data-fill='{{ c.fill|tojson }}'
+        {% if client_actions|default([]) %}data-actions='{{ client_actions|tojson }}'
+        {% elif c.fill %}data-fill='{{ c.fill|tojson }}'
         {% elif clear_params|default([]) %}data-clear='{{ clear_params|tojson }}'
         {% elif c.onclick %}hx-post="{{ ctx.component_url(c.name) }}" hx-swap="none"{% if include %} hx-include="{{ include }}"{% endif %}
         {% elif c.client %}onclick="{{ c.client }}"{% endif %}>{{ caption() }}</button>
-{% elif kind=='DatePickerInput' and c.mode=='single' %}
+{% elif kind in ('DatePicker','DatePickerInput') and c.mode=='single' %}
 {% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
 {{ datepicker('date', c.label or c.name, value=(initial_value if has_initial else none), name=name, id=('input-' ~ c.name) if (c.label and show_label) else none, required=c.required) }}
-{% elif kind=='DatePickerInput' %}<div class="d-flex flex-wrap gap-1" data-date-range>{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
+{% elif kind in ('DatePicker','DatePickerInput','DateRangePicker') %}<div class="d-flex flex-wrap gap-1" data-date-range>{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
 {% elif kind=='Autocomplete' %}<input class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}" list="opts-{{ c.name }}"{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} hx-get="{{ ctx.component_url(c.name,options=true) }}" hx-trigger="{{ 'focus once, ' if not c.min_chars else '' }}input changed delay:300ms" hx-target="#opts-{{ c.name }}" hx-swap="innerHTML"><datalist id="opts-{{ c.name }}"></datalist>
 {% elif kind=='TreeSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":(initial_value if has_initial else ctx.params.getlist(name)),"required":c.required} %}{{ tree_select(field, nodes, c.placeholder or _('All'), c.searchable, show_label=show_label) }}
 {% elif kind=='MultiSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":(initial_value if has_initial else ctx.params.getlist(name)),"required":c.required} %}{{ multi_select(field, options, c.placeholder or _('All'), show_label=show_label) }}
@@ -69,7 +80,7 @@
 {% for url,cells in rows %}<tr><td>{% if url %}<a href="{{ url }}">{{ _('View') }}</a>{% endif %}</td>{% for cell in cells %}<td>{{ localize(cell) }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ headers|length + 1 }}" class="text-secondary">{{ _('No data.') }}</td></tr>{% endfor %}</tbody></table></div>
 {% if page > 1 or more %}<div class="d-flex gap-2 mt-2">{% for n in [page-1,page+1] if n>0 and (n<page or more) %}<button type="button" class="btn btn-sm" hx-get="{{ ctx.component_url(c.name,page=n,sort=sort or none) }}" hx-target="#c-{{ c.name }}" hx-swap="outerHTML" {% if include %}hx-include="{{ include }}"{% endif %}>{{ n }}</button>{% endfor %}</div>{% endif %}
 {% elif custom is defined %}{{ custom }}
-{% elif kind=='TextInput' and c.kind!='checkbox' %}
+{% elif kind in ('TextInput','BarcodeInput') and c.kind!='checkbox' %}
 {{ text_input(name, c.label, initial_value if has_initial else ctx.params.get(name,''), c.placeholder, c.description, required=c.required, id="input-" ~ c.name,
               type=c.kind, show_label=show_label, classes=input_classes(c.size, c.radius),
               left=leading() if (slots or c.icon) else "", right=slots.right_section|default('')) }}

@@ -373,3 +373,42 @@ obox-attachments.compact .file-bar :is(button,a:not(.file-name)){width:1rem;heig
 .file-attach.file-dropzone:hover,.file-attach.file-dropzone.is-drop-target{border-color:#206bc4;background:#f0f6ff;color:#206bc4}
 .file-drop-label{display:none;font-size:.85rem}
 .file-attach.file-dropzone .file-drop-label{display:block}
+
+/* Modal & Drawer accessibility (Modern Web Guidance) */
+dialog:modal,dialog::backdrop{overscroll-behavior:contain}
+.obox-drawer{position:fixed;margin:0;inset-block:0;inset-inline-end:0;inset-inline-start:auto;width:min(32rem,95vw);height:100dvh;max-height:100dvh;border:0;border-inline-start:1px solid var(--tblr-border-color);padding:1.25rem;overflow:auto;background:var(--tblr-bg-surface);box-shadow:var(--tblr-box-shadow-lg)}
+.obox-drawer[data-position="left"]{inset-inline-start:0;inset-inline-end:auto;border-inline-start:0;border-inline-end:1px solid var(--tblr-border-color)}
+.obox-drawer::backdrop{background:#18243366}
+
+/* Grid row heights & pinned columns (§17) */
+.grid-row-sm td,.grid-row-sm th{padding-block:.25rem}
+.grid-row-md td,.grid-row-md th{padding-block:.45rem}
+.grid-row-lg td,.grid-row-lg th{padding-block:.75rem}
+.grid-row-xl td,.grid-row-xl th{padding-block:1.1rem}
+.grid-pinned{position:sticky;inset-inline-start:0;z-index:2;background:var(--tblr-bg-surface);box-shadow:1px 0 0 var(--tblr-border-color)}
+thead .grid-pinned{z-index:4}
+
+/* Calendar multi-mode & undated sidebar (§21) */
+.calendar-layout{display:grid;grid-template-columns:1fr;gap:1rem}
+@media (min-width:992px){.calendar-layout.has-undated{grid-template-columns:1fr 16rem}}
+.calendar-sidebar,.calendar-side-panel{width:16.25rem;flex-shrink:0;border:1px solid var(--tblr-border-color);border-radius:var(--tblr-border-radius);padding:.75rem;background:var(--tblr-bg-surface)}
+.calendar-mode-3day .calendar-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.calendar-mode-week .calendar-grid{grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendar-event[draggable="true"]{cursor:grab}
+
+/* Detail split panels (§18, §26, §27) */
+.record-split{display:grid;grid-template-columns:1fr;gap:1rem}
+@media (min-width:992px){.record-split.has-panel{grid-template-columns:minmax(0,1fr) 22rem}}
+.record-panel{border:1px solid var(--tblr-border-color);border-radius:var(--tblr-border-radius);padding:1rem;background:var(--tblr-bg-surface)}
+.record-side-panels{width:21.25rem;flex-shrink:0}
+.obox-skeleton{min-height:1rem}
+.obox-skeleton-circle{width:2.5rem;height:2.5rem}
+
+/* Accessible toast region (§14) */
+.obox-toast-region{position:fixed;inset-block-end:1rem;inset-inline-end:1rem;z-index:1080;display:flex;flex-direction:column;gap:.5rem;max-width:min(24rem,calc(100vw - 2rem))}
+
+/* Print layout (§18) */
+@media print{
+  .navbar,.app-tabs,.grid-tools,#grid-views,.view-bottom,.record-panel,.btn,dialog,.obox-toast-region,[data-no-print]{display:none!important}
+  #main,.view-main,.view-body,.card{border:0!important;box-shadow:none!important;margin:0!important;padding:0!important;width:100%!important;max-width:none!important}
+}

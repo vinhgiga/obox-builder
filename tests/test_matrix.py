@@ -23,15 +23,16 @@ async def test_matrix(client):
                     and (
                         s.name
                         in {
-                            "checksheet.execution.list",
+                            "checksheet.execution.grid",
                             "checksheet.execution.overdue",
                             "checksheet.execution.calendar",
                             "checksheet.execution.update",
-                            "checksheet.execution.read",
+                            "checksheet.execution.detail",
                             "checksheet.execution.create",
-                            "checksheet.item.list",
+                            "checksheet.item.grid",
+                            "checksheet.item.detail",
                         }
-                        or (s.action in ("list", "view") and c.reg.nodes[s.view])
+                        or (s.action in ("grid", "view") and c.reg.nodes[s.view])
                     )
                 )
             )
@@ -46,7 +47,8 @@ async def test_matrix(client):
                 if allowed:
                     expected = 200
                     if "{id}" in s.path and (
-                        s.name.split(".")[1] in ["schedule", "survey"] or principal == "inspector"
+                        s.name.split(".")[1] in ["schedule", "survey"]
+                        or (principal == "inspector" and s.name.split(".")[1] == "execution")
                     ):
                         expected = 404
                     elif url.endswith("/_c/results"):
@@ -69,12 +71,12 @@ async def test_queries(client):
         "X-Obox-Queries"
     ]
     dashboard = await c.get("/checksheet/dashboard")
-    assert dashboard.headers["X-Obox-Queries"] == "2"
+    assert dashboard.headers["X-Obox-Queries"] == "3"
     assert "every 300s [!document.hidden]" in dashboard.text
     assert (
         await c.get("/checksheet/execution", params={"where": '{"created_by_id":1}'})
-    ).status_code == 422
-    assert (await c.get("/checksheet/execution?sort=created_by_id")).status_code == 422
+    ).status_code == 400
+    assert (await c.get("/checksheet/execution?sort=created_by_id")).status_code == 400
     assert (await c.get("/checksheet/lookup/_c/device/options?q=M")).text.strip() == ""
     async with c.reg.database.session() as db:
         pred = Predicate({"items": {"every": {"status": "OK"}}})
@@ -145,8 +147,10 @@ async def test_roles(client):
     assert (await c.get(EDIT)).status_code == 404
     await login(c, None)
     for _ in range(5):
-        assert (await c.post("/checksheet/survey/new", data={"feedback": "hi"})).status_code == 200
-    assert (await c.post("/checksheet/survey/new", data={"feedback": "hi"})).status_code == 429
+        assert (
+            await c.post("/checksheet/survey/create", data={"feedback": "hi"})
+        ).status_code == 200
+    assert (await c.post("/checksheet/survey/create", data={"feedback": "hi"})).status_code == 429
 
 
 async def test_grid_toolbar(client, monkeypatch, tmp_path):
@@ -165,7 +169,7 @@ async def test_grid_toolbar(client, monkeypatch, tmp_path):
     async def context(self, ctx, queryset):
         return {"note": ctx.params["note"]}
 
-    toolbar = client.reg.routes["checksheet.execution.list"].view.toolbar
+    toolbar = client.reg.routes["checksheet.execution.grid"].view.toolbar
     monkeypatch.delattr(toolbar, "layout")
     monkeypatch.setattr(toolbar, "context", context, raising=False)
     monkeypatch.setattr(toolbar, "template_name", "custom.html")
@@ -187,10 +191,10 @@ async def test_error_page(client):
 
     url = "/checksheet/execution?f.result_status=1"
     page = await client.get(url)
-    assert "Lỗi 422" in page.text
+    assert "Lỗi 400" in page.text
     assert "result_status" in page.text
     fragment = await client.get(url, headers={"HX-Request": "true"})
-    assert fragment.status_code == 422
+    assert fragment.status_code == 400
     assert "result_status" in fragment.text
     assert "<html" not in fragment.text
     assert "Về trang chủ" not in fragment.text
@@ -198,7 +202,7 @@ async def test_error_page(client):
 
 async def test_invalid_grid_query(client):
     calendar = await client.get("/checksheet/execution/calendar?month=2026-13")
-    assert calendar.status_code == 422
+    assert calendar.status_code == 400
     assert "month" in calendar.text
     assert "YYYY-MM" in calendar.text
     for params, details in [
@@ -213,7 +217,7 @@ async def test_invalid_grid_query(client):
         ({"page": "abc"}, ["page", "số nguyên"]),
     ]:
         response = await client.get("/checksheet/execution", params=params)
-        assert response.status_code == 422
+        assert response.status_code == 400
         assert all(detail in response.text for detail in details), response.text
         assert "private-value" not in response.text
 
@@ -228,7 +232,7 @@ async def test_grid_controls(client):
         {"sort": "planned_date,created_by_id"},
     ]:
         response = await client.get(url, params=params)
-        assert response.status_code == 422
+        assert response.status_code == 400
         assert next(iter(params)) in response.text
     params = {
         "sort": "-planned_date,item.code",

@@ -7,21 +7,22 @@
 {% if ctx.settings.FAVICON %}<link rel="icon" href="{{ static_url(ctx.settings.FAVICON) }}">{% endif %}
 {% for file in ['vendor/tabler.min.css','vendor/tabler-icons/tabler-icons.min.css','obox.css'] %}<link rel="stylesheet" href="{{ url_for('static',path=file) }}">{% endfor %}
 {% for file in ['vendor/htmx.min.js','vendor/vanilla-calendar-pro/index.js','vendor/tabler.min.js','obox-datepicker.js','selects.js','vendor/chart.umd.min.js','obox.js','attachments.js','grid.js'] %}<script defer src="{{ url_for('static',path=file) }}"></script>{% endfor %}
+<meta name="csrf-token" content="{{ csrf }}">
 <meta name="obox-head">
 {% block head %}{% endblock %}
 </head><body hx-headers:inherited='{{ {"X-CSRF-Token":csrf}|tojson }}'>
 <header class="navbar px-4"><a class="navbar-brand" href="{{ url_for('home') }}" aria-label="{{ app_name }}">
 {% if ctx.settings.LOGO %}<img src="{{ static_url(ctx.settings.LOGO) }}" alt="" width="104" height="34">{% else %}{{ icon("ti-apps") }}{% endif %}<span>{{ app_name }}</span></a>
-{% if ctx.user.id %}<details class="navbar-account"><summary class="navbar-user" aria-label="{{ _('Profile') }}: {{ ctx.user.display_name }}"><span class="navbar-avatar">{{ (ctx.user.display_name or ctx.user.username)[:1]|upper }}</span><span>{{ ctx.user.display_name }}</span></summary><nav class="navbar-dropdown" aria-label="{{ _('Profile') }}"><a class="navbar-menu-item" href="{{ url_for('profile') }}">{{ icon("ti-user") }}{{ _('Profile') }}</a>{% if ctx.reg.auth_backend.can_change_password and ctx.user.has_password %}<a class="navbar-menu-item" href="{{ url_for('password') }}">{{ icon("ti-pencil") }}{{ _('Change password') }}</a>{% endif %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="navbar-menu-item">{{ icon("ti-logout") }}{{ _('Sign out') }}</button></form></nav></details>{% endif %}</header>
+{% if ctx.user.id %}<details class="navbar-account"><summary class="navbar-user" aria-label="{{ _('Profile') }}: {{ ctx.user.display_name }}"><span class="navbar-avatar">{{ (ctx.user.display_name or ctx.user.username)[:1]|upper }}</span><span>{{ ctx.user.display_name }}</span></summary><nav class="navbar-dropdown" aria-label="{{ _('Profile') }}"><a class="navbar-menu-item" href="{{ url_for('profile') }}">{{ icon("ti-user") }}{{ _('Profile') }}</a><a class="navbar-menu-item" href="{{ url_for('tokens') }}">{{ icon("ti-key") }}{{ _('API tokens') }}</a>{% if ctx.reg.auth_backend.can_change_password and ctx.user.has_password %}<a class="navbar-menu-item" href="{{ url_for('password') }}">{{ icon("ti-pencil") }}{{ _('Change password') }}</a>{% endif %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="navbar-menu-item">{{ icon("ti-logout") }}{{ _('Sign out') }}</button></form></nav></details>{% endif %}</header>
 {% if tabs|default([]) %}
 <nav class="app-tabs" hx-boost:inherited="true">
   {% for title,links in tabs %}<a {% if sidebar==links %}aria-current="page"{% endif %} href="{{ url_for(links[0].name) }}">{{ _(title) }}</a>{% endfor %}
 </nav>
 {% endif %}
 <main id="main">{% endif %}
-{% set workspace = spec is defined and (not fragment or spec.action in ["list","calendar","view","custom"]) %}
+{% set workspace = spec is defined and (not fragment or spec.action in ["grid","calendar","analytics","view","custom"]) %}
 {% if workspace %}
-{% set glyphs={"calendar":"ti-calendar","list":"ti-table"} %}
+{% set glyphs={"calendar":"ti-calendar","grid":"ti-table","analytics":"ti-chart-bar","import":"ti-file-import"} %}
 <obox-view hx-sync="replace" {% block view_attrs %}{% endblock %}>
 <div class="grid-tools">
   {% block tools %}
@@ -29,7 +30,7 @@
   <h2>{{ icon(glyphs.get(spec.action,"ti-layout-list")) }}{{ _(spec.title or spec.name) }}</h2>
   {% if toolbar_html is defined %}
   <div class="grid-custom">{{ toolbar_html }}</div>
-  {% elif parts and spec.action in ["list","calendar","read","delete"] and not view.toolbar %}
+  {% elif parts and spec.action in ["grid","calendar","detail","delete"] and not view.toolbar %}
   <div class="grid-custom">{% include "components.html" %}</div>
   {% elif view.toolbar %}
   <div class="grid-custom">{% if view.toolbar.template_name %}{% include view.toolbar.template_name %}{% else %}{% for part in toolbar_parts %}{{ part }}{% endfor %}{% endif %}</div>
@@ -77,4 +78,4 @@
   <button type="button" class="btn btn-icon" aria-label="{{ _('Close') }}">{{ icon('ti-x') }}</button>
   <img width="600" height="500" alt=""><div class="p-2 text-center text-break"></div>
 </dialog>
-<div id="notice" role="alert"></div>{% block scripts %}{% endblock %}</body></html>{% endif %}
+<div id="notice" role="region" aria-label="{{ _('Notifications') }}" aria-live="polite">{% for msg in messages|default([]) %}<div class="alert alert-{{ msg.level }} mb-2" role="status">{{ msg.text }}</div>{% endfor %}</div>{% block scripts %}{% endblock %}</body></html>{% endif %}

@@ -1,13 +1,31 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="card card-body mx-auto account-form">
-    <h2>{{ _('Profile') }}</h2>
-    <dl class="mb-0">
-        <dt>{{ _('Display name') }}</dt>
-        <dd>{{ ctx.user.display_name }}</dd>
-        <dt>{{ _('Username') }}</dt>
-        <dd>{{ ctx.user.username }}</dd>
-        {% if ctx.user.email %}<dt>Email</dt><dd>{{ ctx.user.email }}</dd>{% endif %}
-    </dl>
+  <h2>{{ _('Profile') }}</h2>
+  <dl class="mb-3">
+    <dt>{{ _('Display name') }}</dt>
+    <dd>{{ ctx.user.display_name }}</dd>
+    <dt>{{ _('Username') }}</dt>
+    <dd>{{ ctx.user.username }}</dd>
+    {% if ctx.user.email %}<dt>Email</dt><dd>{{ ctx.user.email }}</dd>{% endif %}
+  </dl>
+  <form method="post" class="mb-3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="mb-2">
+      <label class="form-label" for="profile-lang">{{ _('Language') }}</label>
+      <select id="profile-lang" class="form-select" name="language">
+        <option value="">{{ _('Default') }}</option>
+        {% for loc in locales|default([]) %}
+        <option value="{{ loc }}"{% if ctx.user.language == loc %} selected{% endif %}>{{ loc }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="profile-tz">{{ _('Time zone') }}</label>
+      <input id="profile-tz" class="form-control" name="timezone" value="{{ ctx.user.timezone or ctx.settings.TIMEZONE }}">
+    </div>
+    <button type="submit" class="btn btn-primary">{{ _('Save preferences') }}</button>
+  </form>
+  <a class="btn btn-outline-secondary" href="{{ url_for('tokens') }}">{{ _('Manage API tokens') }}</a>
 </section>
 {% endblock %}

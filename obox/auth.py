@@ -1,71 +1,116 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, cast
-
-if TYPE_CHECKING:
-    from .core import Context, Registry
-    from .db import Model
 import asyncio
+import hashlib
+import json
+import logging
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from importlib import import_module
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Protocol, cast
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException
 from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
-from sqlalchemy import delete, inspect, select
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, delete, inspect, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException
 from starlette.responses import Response
 
 from .db import Mapped, Model, ModelConfig, col, fk, utcnow
+from .mail import send_mail
+from .sessions import revoke_user_sessions
+from .settings import build_backend, import_string
 from .ui import Link
 from .views import (
     AppConfig,
-    CreateView,
-    DeleteView,
-    DetailView,
-    GridView,
-    Tab,
-    UpdateView,
+    CreatePage,
+    DeletePage,
+    DetailPage,
+    GridPage,
+    Menu,
+    UpdatePage,
     route,
 )
+
+if TYPE_CHECKING:
+    from .core import Context, Registry
+
+__all__ = [
+    "LOGIN",
+    "UNUSABLE",
+    "APIToken",
+    "AbstractUser",
+    "AllOf",
+    "AnyOf",
+    "AuthAuditLog",
+    "AuthBackend",
+    "AuthConfig",
+    "AuthRoute",
+    "MinLength",
+    "PasswordBackend",
+    "PasswordError",
+    "PasswordResetToken",
+    "PasswordValidator",
+    "Permission",
+    "Role",
+    "RolePermission",
+    "User",
+    "UserRole",
+    "audit_log",
+    "authenticate_bearer",
+    "authenticate_user",
+    "build",
+    "check_hash",
+    "complete_password_reset",
+    "create_api_token",
+    "fk_user",
+    "get_user_model",
+    "hash_token",
+    "identify_session",
+    "import_string",
+    "is_safe_redirect",
+    "login",
+    "request_password_reset",
+    "revoke_api_token",
+    "revoke_user_tokens",
+    "sync",
+]
+
+audit_logger = logging.getLogger("obox.auth")
 
 passwords = PasswordHash.recommended()
 UNUSABLE = "!"
 _DUMMY_HASH = passwords.hash("obox-dummy-password")
+LOGIN = "login"
 
 
-def import_string(path: str) -> Any:
-    module, separator, name = path.rpartition(".")
-    if not separator or not module or not name:
-        raise ValueError(f"Invalid dotted path {path!r}")
-    return getattr(import_module(module), name)
+def hash_token(raw: str) -> str:
+    """Hash a bearer API token or password reset token using SHA-256 (§24)."""
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def is_safe_redirect(next_url: str) -> bool:
+    """Validate redirect targets like ?next= against open redirects (§30)."""
+    if not next_url:
+        return False
+    return not (
+        not next_url.startswith("/")
+        or next_url.startswith("//")
+        or "\\" in next_url
+        or any(ord(c) < 32 for c in next_url)
+        or urlsplit(next_url).netloc
+    )
 
 
 def build(spec: str | dict[str, Any]) -> Any:
-    raw_spec: Any = spec
-    if isinstance(raw_spec, str):
-        name, options = raw_spec, {}
-    elif isinstance(raw_spec, dict):
-        spec_dict = cast("dict[str, Any]", raw_spec)
-        name = spec_dict.get("NAME")
-        options = spec_dict.get("OPTIONS", {})
-        if not isinstance(name, str) or not isinstance(options, dict):
-            raise ValueError(f"Invalid auth component specification {spec!r}")
-    else:
-        raise ValueError(f"Invalid auth component specification {spec!r}")
-    try:
-        component = import_string(name)
-        return component(**options)
-    except (ImportError, AttributeError, TypeError) as error:
-        raise ValueError(f"Invalid auth component {name!r}") from error
+    return build_backend(spec)
 
 
 class PasswordError(ValueError):
-    def __init__(self, message: str, **values: object):
+    def __init__(self, message: str, **values: object) -> None:
         super().__init__(message)
         self.message, self.values = message, values
 
@@ -75,13 +120,14 @@ class PasswordValidator(Protocol):
 
 
 class MinLength:
-    def __init__(self, min_length: int = 8):
+    def __init__(self, min_length: int = 8) -> None:
         self.min_length = min_length
 
     def validate(self, password: str, user: User | None) -> None:
         if len(password) < self.min_length:
             raise PasswordError(
-                "Password must be at least {min_length} characters.", min_length=self.min_length
+                "Password must be at least {min_length} characters.",
+                min_length=self.min_length,
             )
 
 
@@ -103,41 +149,168 @@ class AuthRoute:
     csrf: bool = True
 
 
-async def login(ctx: Context, user: User, next_url: str = "") -> Response:
-    from .web import redirect
+class AbstractUser:
+    """Extendable base fields for custom User models (`settings.USER_MODEL`, UC24.8)."""
 
-    if not user.is_active or not user.id:
-        raise HTTPException(403)
-    user.last_login_at = utcnow()
-    now = time.time()
-    session = ctx.request.session
-    ctx.memo["signed_in"] = True
-    session.clear()
-    session.update(
-        uid=user.id,
-        version=user.session_version,
-        start=now,
-        active=now,
-        csrf=secrets.token_urlsafe(),
+    username: Mapped[str] = col(String(150), label="Username", unique=True)
+    email: Mapped[str | None] = col(String(254), label="Email", nullable=True)
+    display_name: Mapped[str] = col(String(150), label="Display name")
+    password_hash: Mapped[str] = col(String(255), hidden=True)
+    is_active: Mapped[bool] = col(Boolean, label="Active", default=True)
+    is_superuser: Mapped[bool] = col(Boolean, label="Superuser", default=False)
+    language: Mapped[str | None] = col(String(16), label="Language", nullable=True, default=None)
+    timezone: Mapped[str | None] = col(String(64), label="Time zone", nullable=True, default=None)
+    session_version: Mapped[int] = col(Integer, default=1, hidden=True)
+    created_at: Mapped[datetime] = col(default=utcnow, readonly=True)
+    last_login_at: Mapped[datetime | None] = col(nullable=True, readonly=True)
+
+    def __str__(self) -> str:
+        return self.display_name
+
+    @property
+    def has_password(self) -> bool:
+        return self.password_hash != UNUSABLE
+
+
+class User(AbstractUser, Model):
+    model_config = ModelConfig(
+        table="obox_user",
+        label="User",
+        resource="user",
+        database="default",
+        public_fields=["id", "username", "display_name"],
     )
-    if (
-        not next_url.startswith("/")
-        or next_url.startswith("//")
-        or "\\" in next_url
-        or any(ord(c) < 32 for c in next_url)
-        or urlsplit(next_url).netloc
-    ):
-        next_url = ctx.url("home")
-    return redirect(ctx, next_url)
+
+
+def get_user_model(user_model_path: str = "obox.auth.User") -> type[User]:
+    if user_model_path == "obox.auth.User":
+        return User
+    cls = import_string(user_model_path)
+    if not (isinstance(cls, type) and issubclass(cls, Model)):
+        raise TypeError("USER_MODEL must be a Model subclass")
+    return cast("type[User]", cls)
+
+
+def fk_user(**kw: Any) -> Any:
+    return fk(User, **kw)
+
+
+class Role(Model):
+    model_config = ModelConfig(table="obox_role", label="Role", resource="role", database="default")
+    name: Mapped[str] = col(String(150), label="Role name", unique=True)
+
+
+class Permission(Model):
+    model_config = ModelConfig(table="obox_permission", database="default")
+    code: Mapped[str] = col(String(200), unique=True)
+
+    def __str__(self) -> str:
+        return self.code
+
+
+class UserRole(Model):
+    model_config = ModelConfig(table="obox_user_role", database="default")
+    user_id: Mapped[int] = fk_user(ondelete="CASCADE")
+    role_id: Mapped[int] = fk(Role, ondelete="CASCADE")
+
+
+class RolePermission(Model):
+    model_config = ModelConfig(table="obox_role_permission", database="default")
+    role_id: Mapped[int] = fk(Role, ondelete="CASCADE")
+    permission_id: Mapped[int] = fk(Permission, ondelete="CASCADE")
+
+
+class APIToken(Model):
+    """Bearer API token stored as SHA-256 hash (§24)."""
+
+    model_config = ModelConfig(table="obox_api_token", label="API token", database="default")
+
+    user_id: Mapped[int] = fk_user(ondelete="CASCADE")
+    name: Mapped[str] = col(String(150), label="Token name")
+    prefix: Mapped[str] = col(String(16), label="Prefix", readonly=True)
+    token_hash: Mapped[str] = col(String(64), unique=True, hidden=True)
+    permissions_json: Mapped[str | None] = col(Text, nullable=True, default=None)
+    expires_at: Mapped[datetime | None] = col(DateTime(timezone=True), nullable=True, default=None)
+    last_used_at: Mapped[datetime | None] = col(
+        DateTime(timezone=True), nullable=True, default=None, readonly=True
+    )
+    revoked_at: Mapped[datetime | None] = col(DateTime(timezone=True), nullable=True, default=None)
+    created_at: Mapped[datetime] = col(DateTime(timezone=True), default=utcnow, readonly=True)
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    @property
+    def permissions(self) -> list[str] | None:
+        if not self.permissions_json:
+            return None
+        return cast("list[str]", json.loads(self.permissions_json))
+
+
+class PasswordResetToken(Model):
+    """Single-use expiring password reset token stored as SHA-256 hash (UC24.2)."""
+
+    model_config = ModelConfig(table="obox_password_reset", database="default")
+
+    user_id: Mapped[int] = fk_user(ondelete="CASCADE")
+    token_hash: Mapped[str] = col(String(64), unique=True, hidden=True)
+    expires_at: Mapped[datetime] = col(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = col(DateTime(timezone=True), nullable=True, default=None)
+    created_at: Mapped[datetime] = col(DateTime(timezone=True), default=utcnow)
+
+
+class AuthAuditLog(Model):
+    """Security audit log for logins, failures, and permission changes (UC24.10)."""
+
+    model_config = ModelConfig(table="obox_auth_log", label="Audit log", database="default")
+
+    event: Mapped[str] = col(String(64), index=True)
+    user_id: Mapped[int | None] = col(Integer, nullable=True, index=True)
+    username: Mapped[str] = col(String(150), default="")
+    ip_address: Mapped[str] = col(String(64), default="")
+    detail: Mapped[str] = col(Text, default="")
+    created_at: Mapped[datetime] = col(DateTime(timezone=True), default=utcnow, index=True)
+
+
+async def audit_log(
+    ctx: Context,
+    event_name: str,
+    *,
+    user: Any = None,
+    username: str = "",
+    detail: str = "",
+) -> AuthAuditLog:
+    ip = ""
+    if ctx.has_request and ctx.request.client is not None:
+        ip = ctx.request.client.host
+    target_user = (
+        user if user is not None else (ctx.user if getattr(ctx.user, "id", None) else None)
+    )
+    uid = getattr(target_user, "id", None)
+    uname = username or getattr(target_user, "username", "") or ""
+    entry = AuthAuditLog(
+        event=event_name,
+        user_id=uid,
+        username=str(uname),
+        ip_address=ip,
+        detail=detail,
+    )
+    ctx.db.add(entry)
+    await ctx.db.flush()
+    audit_logger.info(
+        "auth_event=%s user_id=%s username=%s ip=%s detail=%s",
+        event_name,
+        uid,
+        uname,
+        ip,
+        detail,
+    )
+    return entry
 
 
 class AuthBackend:
-    """Username/password backend. Authentication returns a persisted user or None.
-
-    The framework enforces active status, throttling, CSRF, and session handling.
-    Backends that do not support local password changes should leave
-    ``can_change_password`` false.
-    """
+    """Authentication backend base class (UC24.7)."""
 
     can_change_password = False
     password_required = True
@@ -154,23 +327,25 @@ class AuthBackend:
         raise NotImplementedError
 
     async def get_or_create(self, ctx: Context, username: str, **fields: Any) -> User | None:
-        user = await ctx.db.scalar(select(User).where(User.username == username))
+        user_cls = ctx.reg.user_model
+        user = await ctx.db.scalar(select(user_cls).where(user_cls.username == username))
         if user is not None and user.has_password:
             return None
         if user is None:
-            user = User(username=username, password_hash=UNUSABLE, **fields)
+            user = user_cls(username=username, password_hash=UNUSABLE, **fields)
             ctx.db.add(user)
             await ctx.db.flush()
         return user
 
 
 class PasswordBackend(AuthBackend):
-    """Authenticate users against their local password hash."""
+    """Authenticate users against their local Argon2 password hash."""
 
     can_change_password = True
 
     async def authenticate(self, ctx: Context, username: str, password: str) -> User | None:
-        user = await ctx.db.scalar(select(User).where(User.username == username))
+        user_cls = ctx.reg.user_model
+        user = await ctx.db.scalar(select(user_cls).where(user_cls.username == username))
         encoded = user.password_hash if user else _DUMMY_HASH
         valid = await asyncio.to_thread(check_hash, password, encoded)
         return user if user and valid else None
@@ -179,92 +354,287 @@ class PasswordBackend(AuthBackend):
         user.password_hash = await asyncio.to_thread(passwords.hash, password)
 
 
-class User(Model):
-    model_config = ModelConfig(
-        table="obox_user",
-        label="User",
-        public_fields=["id", "username", "display_name"],
+async def authenticate_user(ctx: Context, username: str, password: str) -> User | None:
+    """Try each configured authentication backend in order (UC24.7)."""
+    for backend in ctx.reg.auth_backends:
+        user = await backend.authenticate(ctx, username, password)
+        if user is not None:
+            return user
+    return None
+
+
+async def load_user_grants(db: AsyncSession, user_id: int) -> set[str]:
+    return set(
+        await db.scalars(
+            select(Permission.code)
+            .join(RolePermission)
+            .join(UserRole, UserRole.role_id == RolePermission.role_id)
+            .where(UserRole.user_id == user_id)
+        )
     )
-    username: Mapped[str] = col(label="Username", unique=True)
-    email: Mapped[str | None] = col(label="Email")
-    display_name: Mapped[str] = col(label="Display name")
-    password_hash: Mapped[str] = col(hidden=True)
-    is_active: Mapped[bool] = col(label="Active", default=True)
-    is_superuser: Mapped[bool] = col(label="Superuser", default=False)
-    session_version: Mapped[int] = col(default=1, hidden=True)
-    created_at: Mapped[datetime] = col(default=utcnow, readonly=True)
-    last_login_at: Mapped[datetime | None] = col(readonly=True)
-
-    def __str__(self):
-        return self.display_name
-
-    @property
-    def has_password(self) -> bool:
-        return self.password_hash != UNUSABLE
 
 
-def fk_user(**kw: Any):
-    return fk(User, **kw)
+async def identify_session(ctx: Context) -> None:
+    """Identify authenticated user from HTTP session (cached per request)."""
+    s = ctx.session
+    if s is None:
+        return
+    s.setdefault("csrf", secrets.token_urlsafe(32))
+    uid = s.get("uid")
+    if not uid:
+        return
+    now = time.time()
+    max_life = (
+        ctx.settings.SESSION_REMEMBER_MAX
+        if getattr(s, "remember_me", False)
+        else ctx.settings.SESSION_MAX
+    )
+    if now - float(s.get("start", now)) >= max_life:
+        return
+    user_cls = ctx.reg.user_model
+    user = await ctx.db.get(user_cls, uid)
+    if user and user.is_active and user.session_version == s.get("version"):
+        if now - float(s.get("active", 0)) >= ctx.settings.SESSION_IDLE / 2:
+            s["active"] = now
+        ctx.user = user
+        ctx.grants = await load_user_grants(ctx.db, user.id)
 
 
-class Role(Model):
-    model_config = ModelConfig(table="obox_role", label="Role")
-    name: Mapped[str] = col(label="Role name", unique=True)
+async def authenticate_bearer(ctx: Context, raw_token: str) -> bool:
+    """Authenticate an API request using `Authorization: Bearer <token>` (§24)."""
+    if not raw_token:
+        return False
+    digest = hash_token(raw_token)
+    token = await ctx.db.scalar(select(APIToken).where(APIToken.token_hash == digest))
+    if token is None or token.revoked_at is not None:
+        return False
+    now = datetime.now(UTC)
+    if token.expires_at is not None:
+        exp = (
+            token.expires_at.replace(tzinfo=UTC)
+            if token.expires_at.tzinfo is None
+            else token.expires_at
+        )
+        if now >= exp:
+            return False
+    user_cls = ctx.reg.user_model
+    user = await ctx.db.get(user_cls, token.user_id)
+    if user is None or not user.is_active:
+        return False
+
+    user_grants = await load_user_grants(ctx.db, user.id)
+    token_perms = token.permissions
+    ctx.user = user
+    ctx.api_token = token
+    if token_perms is not None:
+        # Token restricts permissions (never escalates beyond what the user can do)
+        if user.is_superuser:
+            ctx.grants = set(token_perms)
+            ctx.token_restricted = True
+        else:
+            allowed: set[str] = set()
+            for p in token_perms:
+                if any(
+                    g == p or g == "*" or (g.endswith(".*") and p.startswith(g[:-1]))
+                    for g in user_grants
+                ):
+                    allowed.add(p)
+            ctx.grants = allowed
+            ctx.token_restricted = True
+    else:
+        ctx.grants = user_grants
+        ctx.token_restricted = False
+    token.last_used_at = now
+    await ctx.db.flush()
+    return True
 
 
-class Permission(Model):
-    model_config = ModelConfig(table="obox_permission")
-    code: Mapped[str] = col(unique=True)
+async def create_api_token(
+    ctx: Context,
+    user: User,
+    name: str,
+    *,
+    expires_at: datetime | None = None,
+    permissions: Sequence[str] | None = None,
+) -> tuple[APIToken, str]:
+    """Create a Bearer API token, storing only its SHA-256 hash and returning raw token once."""
+    raw = "obox_" + secrets.token_urlsafe(32)
+    token = APIToken(
+        user_id=user.id,
+        name=name.strip(),
+        prefix=raw[:12],
+        token_hash=hash_token(raw),
+        permissions_json=json.dumps(list(permissions)) if permissions is not None else None,
+        expires_at=expires_at,
+    )
+    ctx.db.add(token)
+    await ctx.db.flush()
+    await audit_log(ctx, "token_created", user=user, detail=f"token={token.name}")
+    return token, raw
 
-    def __str__(self):
-        return self.code
+
+async def revoke_api_token(ctx: Context, token_id: int, *, user: User | None = None) -> bool:
+    stmt = select(APIToken).where(APIToken.id == token_id)
+    if user is not None and not user.is_superuser:
+        stmt = stmt.where(APIToken.user_id == user.id)
+    token = await ctx.db.scalar(stmt)
+    if token is None:
+        return False
+    token.revoked_at = utcnow()
+    await ctx.db.flush()
+    await audit_log(ctx, "token_revoked", user=user, detail=f"token={token.name}")
+    return True
 
 
-class UserRole(Model):
-    model_config = ModelConfig(table="obox_user_role")
-    user_id: Mapped[int] = fk_user(ondelete="CASCADE")
-    role_id: Mapped[int] = fk(Role, ondelete="CASCADE")
+async def revoke_user_tokens(db: AsyncSession, user_id: int) -> int:
+    """Revoke all active API tokens belonging to `user_id` (e.g. on password reset, §24)."""
+    res = await db.execute(
+        update(APIToken)
+        .where(APIToken.user_id == user_id, APIToken.revoked_at.is_(None))
+        .values(revoked_at=utcnow())
+    )
+    return int(getattr(res, "rowcount", 0) or 0)
 
 
-class RolePermission(Model):
-    model_config = ModelConfig(table="obox_role_permission")
-    role_id: Mapped[int] = fk(Role, ondelete="CASCADE")
-    permission_id: Mapped[int] = fk(Permission, ondelete="CASCADE")
+async def request_password_reset(ctx: Context, identifier: str) -> str | None:
+    """Create a single-use expiring reset token and email it without leaking account existence."""
+    cleaned = identifier.strip()
+    if not cleaned:
+        return None
+    user_cls = ctx.reg.user_model
+    user = await ctx.db.scalar(
+        select(user_cls).where(
+            (user_cls.email == cleaned) | (user_cls.username == cleaned),
+            user_cls.is_active.is_(True),
+        )
+    )
+    if user is None or not user.email:
+        await audit_log(ctx, "password_reset_request", username=cleaned, detail="no_match")
+        return None
+    raw_token = secrets.token_urlsafe(32)
+    expires = datetime.now(UTC) + timedelta(seconds=ctx.settings.PASSWORD_RESET_TIMEOUT)
+    ctx.db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            expires_at=expires,
+        )
+    )
+    await ctx.db.flush()
+    reset_path = f"/auth/reset-password?token={raw_token}"
+    base = str(ctx.request.base_url).rstrip("/") if ctx.has_request else ""
+    reset_url = f"{base}{reset_path}"
+    await send_mail(
+        subject=ctx.locale.gettext("Reset your password"),
+        body=ctx.locale.gettext(
+            "Use this single-use link to reset your password: {url}",
+            url=reset_url,
+        ),
+        to=[user.email],
+        backend=ctx.reg.email_backend,
+    )
+    await audit_log(ctx, "password_reset_request", user=user)
+    return raw_token
+
+
+async def complete_password_reset(
+    ctx: Context,
+    raw_token: str,
+    new_password: str,
+) -> tuple[bool, list[str]]:
+    """Consume a single-use password reset token, update password, revoke sessions & API tokens."""
+    if not raw_token:
+        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
+    digest = hash_token(raw_token)
+    rec = await ctx.db.scalar(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == digest)
+    )
+    now = datetime.now(UTC)
+    if rec is None or rec.used_at is not None:
+        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
+    exp = rec.expires_at.replace(tzinfo=UTC) if rec.expires_at.tzinfo is None else rec.expires_at
+    if now >= exp:
+        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
+    user = await ctx.db.get(ctx.reg.user_model, rec.user_id)
+    if user is None or not user.is_active:
+        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
+    errors = await ctx.check_password(new_password, user)
+    if errors:
+        return False, errors
+    backend = next((b for b in ctx.reg.auth_backends if b.can_change_password), None)
+    if backend is None:
+        return False, [ctx.locale.gettext("Password changes are not enabled.")]
+    await backend.set_password(ctx, user, new_password)
+    user.session_version += 1
+    rec.used_at = now
+    await ctx.db.flush()
+    await revoke_user_sessions(ctx.db, user.id)
+    await revoke_user_tokens(ctx.db, user.id)
+    await audit_log(ctx, "password_reset_complete", user=user)
+    return True, []
+
+
+async def login(
+    ctx: Context,
+    user: User,
+    next_url: str = "",
+    *,
+    remember_me: bool = False,
+) -> Response:
+    from .web import redirect
+
+    if not user.is_active or not user.id:
+        raise HTTPException(403)
+    user.last_login_at = utcnow()
+    now = time.time()
+    session = ctx.session
+    ctx.memo["signed_in"] = True
+    if session is not None:
+        session.clear()
+        session.rotate()
+        session.remember_me = remember_me
+        session.update(
+            uid=user.id,
+            version=user.session_version,
+            start=now,
+            active=now,
+            csrf=secrets.token_urlsafe(32),
+        )
+    await audit_log(ctx, "login_success", user=user)
+    if not is_safe_redirect(next_url):
+        next_url = ctx.url("home")
+    return redirect(ctx, next_url)
 
 
 @route()
-class Users(GridView):
+class Users(GridPage, model=User):
     label = "Users"
-    model = User
     fields = ["username", "display_name", "email", "is_active", "is_superuser"]
     search = ["username", "display_name", "email"]
 
 
 @route()
-class UserRead(DetailView):
-    model = User
+class UserRead(DetailPage, model=User):
     fields = ["username", "display_name", "email", "is_active", "is_superuser"]
 
 
 @route()
-class UserCreate(CreateView):
-    model = User
+class UserCreate(CreatePage, model=User):
     fields = ["username", "display_name", "email", "is_active"]
     template_name = "user_admin.html"
 
     async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await user_context(ctx, ctx.obj)
 
-    async def clean(self, ctx: Context, obj: User):
+    async def clean(self, ctx: Context, obj: User) -> None:
         await save_user(ctx, obj, creating=True)
 
-    async def after_create(self, ctx: Context, obj: User):
+    async def after_create(self, ctx: Context, obj: User) -> None:
         await save_user_roles(ctx, obj)
 
 
 @route()
-class UserUpdate(UpdateView):
-    model = User
+class UserUpdate(UpdatePage, model=User):
     fields = ["is_superuser", "username", "display_name", "email", "is_active"]
     readonly_fields = ["is_superuser"]
     template_name = "user_admin.html"
@@ -272,66 +642,60 @@ class UserUpdate(UpdateView):
     async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await user_context(ctx, ctx.obj)
 
-    async def clean(self, ctx: Context, obj: User):
+    async def clean(self, ctx: Context, obj: User) -> None:
         await save_user(ctx, obj, creating=False)
 
-    async def after_update(self, ctx: Context, obj: User):
+    async def after_update(self, ctx: Context, obj: User) -> None:
         await save_user_roles(ctx, obj)
 
 
 @route()
-class Roles(GridView):
+class Roles(GridPage, model=Role):
     label = "Roles"
-    model = Role
     fields = ["name"]
     search = ["name"]
     row_actions = [Link("auth.role.delete", label="Delete", perm="auth.role.delete")]
 
 
 @route()
-class RoleRead(DetailView):
-    model = Role
+class RoleRead(DetailPage, model=Role):
     fields = ["name"]
 
 
 @route()
-class RoleCreate(CreateView):
-    model = Role
+class RoleCreate(CreatePage, model=Role):
     fields = ["name"]
     template_name = "role_admin.html"
 
     async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await role_context(ctx, ctx.obj)
 
-    async def clean(self, ctx: Context, obj: Role):
+    async def clean(self, ctx: Context, obj: Role) -> None:
         await queue_role_permissions(ctx, obj)
 
-    async def after_create(self, ctx: Context, obj: Role):
+    async def after_create(self, ctx: Context, obj: Role) -> None:
         await save_role_permissions(ctx, obj)
 
 
 @route()
-class RoleUpdate(UpdateView):
-    model = Role
+class RoleUpdate(UpdatePage, model=Role):
     fields = ["name"]
     template_name = "role_admin.html"
 
     async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
         return await role_context(ctx, ctx.obj)
 
-    async def clean(self, ctx: Context, obj: Role):
+    async def clean(self, ctx: Context, obj: Role) -> None:
         await queue_role_permissions(ctx, obj)
 
-    async def after_update(self, ctx: Context, obj: Role):
+    async def after_update(self, ctx: Context, obj: Role) -> None:
         await save_role_permissions(ctx, obj)
 
 
 @route()
-class RoleDelete(DeleteView):
-    async def before_delete(self, ctx: Context, obj: Role):
+class RoleDelete(DeletePage, model=Role):
+    async def before_delete(self, ctx: Context, obj: Role) -> None:
         await check_roles(ctx, {obj.id})
-
-    model = Role
 
 
 async def user_context(ctx: Context, obj: User) -> dict[str, Any]:
@@ -348,7 +712,7 @@ async def user_context(ctx: Context, obj: User) -> dict[str, Any]:
     }
 
 
-async def save_user(ctx: Context, obj: User, *, creating: bool):
+async def save_user(ctx: Context, obj: User, *, creating: bool) -> None:
     password = ctx.text("password")
     confirmation = ctx.text("confirm_password")
     backend = ctx.reg.auth_backend
@@ -379,6 +743,7 @@ async def save_user(ctx: Context, obj: User, *, creating: bool):
         await backend.set_password(ctx, obj, password)
         if not creating:
             obj.session_version += 1
+            await revoke_user_sessions(ctx.db, obj.id)
     elif confirmation:
         raise HTTPException(422, "Passwords do not match")
     elif creating:
@@ -386,6 +751,7 @@ async def save_user(ctx: Context, obj: User, *, creating: bool):
 
     if not creating and not obj.is_active and history.deleted and history.deleted[0]:
         obj.session_version += 1
+        await revoke_user_sessions(ctx.db, obj.id)
 
     raw_roles = ctx.form.getlist("roles")
     role_ids: set[int] = set()
@@ -416,7 +782,7 @@ async def save_user(ctx: Context, obj: User, *, creating: bool):
     ctx.memo["auth.user_roles." + str(id(obj))] = role_ids
 
 
-async def check_roles(ctx: Context, ids: set[int]):
+async def check_roles(ctx: Context, ids: set[int]) -> None:
     if ids:
         for code in await ctx.db.scalars(
             select(Permission.code).join(RolePermission).where(RolePermission.role_id.in_(ids))
@@ -424,10 +790,11 @@ async def check_roles(ctx: Context, ids: set[int]):
             ctx.require(code)
 
 
-async def save_user_roles(ctx: Context, obj: User):
+async def save_user_roles(ctx: Context, obj: User) -> None:
     role_ids = ctx.memo.pop("auth.user_roles." + str(id(obj)), set())
     await ctx.db.execute(delete(UserRole).where(UserRole.user_id == obj.id))
     ctx.db.add_all(UserRole(user_id=obj.id, role_id=role_id) for role_id in role_ids)
+    await audit_log(ctx, "role_change", user=obj, detail=f"roles={sorted(role_ids)}")
 
 
 async def role_context(ctx: Context, obj: Role) -> dict[str, Any]:
@@ -459,7 +826,7 @@ async def role_context(ctx: Context, obj: Role) -> dict[str, Any]:
     }
 
 
-async def queue_role_permissions(ctx: Context, obj: Role):
+async def queue_role_permissions(ctx: Context, obj: Role) -> None:
     raw_codes = ctx.form.getlist("permissions")
     allowed = ctx.reg.permissions | {"*"}
     selected: set[str] = set()
@@ -482,7 +849,7 @@ async def queue_role_permissions(ctx: Context, obj: Role):
     ctx.memo["auth.role_permissions." + str(id(obj))] = selected
 
 
-async def save_role_permissions(ctx: Context, obj: Role):
+async def save_role_permissions(ctx: Context, obj: Role) -> None:
     selected = ctx.memo.pop("auth.role_permissions." + str(id(obj)), set())
     permission_ids: set[int] = set[int](
         await ctx.db.scalars(select(Permission.id).where(Permission.code.in_(selected)))
@@ -492,17 +859,25 @@ async def save_role_permissions(ctx: Context, obj: Role):
         RolePermission(role_id=obj.id, permission_id=permission_id)
         for permission_id in permission_ids
     )
+    await audit_log(
+        ctx,
+        "permission_change",
+        detail=f"role={obj.name} perms={sorted(selected)}",
+    )
 
 
 class AuthConfig(AppConfig):
-    tabs = [
-        Tab("Users")["auth.user.list"],
-        Tab("Roles")["auth.role.list"],
+    name = "auth"
+    label = "Authentication"
+    icon = "shield-lock"
+    menu = [
+        Menu("Users", icon="users")["auth.user.grid"],
+        Menu("Roles", icon="shield")["auth.role.grid"],
     ]
 
 
-async def sync(reg: Registry, *, reapply: bool = False):
-    async with reg.database.session() as db:
+async def sync(reg: Registry, *, reapply: bool = False) -> None:
+    async with reg.database.session("default") as db:
         perms = {p.code: p for p in await db.scalars(select(Permission))}
         roles = {r.name: r for r in await db.scalars(select(Role))}
         defaults = {"admin": ["*"], **reg.settings.ROLES}
@@ -510,7 +885,7 @@ async def sync(reg: Registry, *, reapply: bool = False):
             if code not in perms:
                 perms[code] = Permission(code=code)
                 db.add(perms[code])
-        for name, codes in defaults.items():
+        for name, perm_codes in defaults.items():
             if name in roles:
                 if not reapply:
                     continue
@@ -520,18 +895,15 @@ async def sync(reg: Registry, *, reapply: bool = False):
                 role = Role(name=name)
                 db.add(role)
             await db.flush()
-            for code in codes:
+            for code in perm_codes:
                 db.add(RolePermission(role_id=role.id, permission_id=perms[code].id))
         await db.commit()
 
 
 class AllOf(tuple[Any, ...]):
-    def __new__(cls, *codes: Any):
+    def __new__(cls, *codes: Any) -> AllOf:
         return super().__new__(cls, codes)
 
 
 class AnyOf(AllOf):
     pass
-
-
-LOGIN = "login"

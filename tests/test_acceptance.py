@@ -45,7 +45,7 @@ async def test_calendar_events(client, monkeypatch):
     assert html.count("· &lt;Test&gt;") == 4
     assert 'aria-current="date"' in html
     assert 'class="day-events"' in html
-    assert 'hx-get=' not in html.split('<div class="month">')[1].split("</main>")[0]
+    assert 'hx-get=' not in html.split('<div class="month')[1].split("</main>")[0]
 
 
 async def test_live_pagination_and_navigation(client, monkeypatch):

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container-xl py-4">
+  <h2 class="mb-3">{{ _('API tokens') }}</h2>
+  {% if created_token %}
+  <div class="alert alert-success" role="status">
+    <strong>{{ _('Copy your new token now. It will not be shown again:') }}</strong>
+    <code class="d-block mt-2 user-select-all">{{ created_token }}</code>
+  </div>
+  {% endif %}
+  <form class="card card-body mb-4" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row g-3 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label" for="token-name">{{ _('Token name') }}</label>
+        <input id="token-name" class="form-control" name="name" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="token-expires">{{ _('Expires in days (optional)') }}</label>
+        <input id="token-expires" class="form-control" type="number" min="1" name="expires_days">
+      </div>
+      <div class="col-md-4">
+        <button type="submit" class="btn btn-primary">{{ _('Create token') }}</button>
+      </div>
+    </div>
+  </form>
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-vcenter card-table">
+        <thead>
+          <tr>
+            <th>{{ _('Name') }}</th>
+            <th>{{ _('Prefix') }}</th>
+            <th>{{ _('Last used') }}</th>
+            <th>{{ _('Expires') }}</th>
+            <th>{{ _('Status') }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tok in tokens %}
+          <tr>
+            <td>{{ tok.name }}</td>
+            <td><code>{{ tok.prefix }}…</code></td>
+            <td>{{ localize(tok.last_used_at) if tok.last_used_at else '—' }}</td>
+            <td>{{ localize(tok.expires_at) if tok.expires_at else _('Never') }}</td>
+            <td>
+              {% if tok.is_revoked %}
+              <span class="badge bg-danger-lt">{{ _('Revoked') }}</span>
+              {% else %}
+              <span class="badge bg-success-lt">{{ _('Active') }}</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              {% if not tok.is_revoked %}
+              <form method="post" action="{{ url_for('token_revoke', id=tok.id) }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">{{ _('Revoke') }}</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="text-secondary">{{ _('No API tokens yet.') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

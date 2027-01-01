@@ -1,42 +1,40 @@
-"""Testing helpers for isolated Obox applications."""
+"""Testing helpers for isolated Obox applications (§31)."""
 
 from __future__ import annotations
 
-import json
 import os
 import secrets
 import tempfile
 import time
 import uuid
-from base64 import b64decode, b64encode
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
-from itsdangerous import BadSignature, TimestampSigner
 from sqlalchemy import select
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from . import auth
-from .core import Context, Registry, Settings
+from .core import Context, Registry, Settings, context
 from .db import Model
-from .web import create_app
+from .sessions import SessionData
+from .web import OboxApp, create_app
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    pass
 
 __all__ = ["TestApp"]
 
 
 class TestApp:
-    """Async test harness with isolated database, media root, force_login, and CSRF handling."""
+    """Async test harness with isolated DB, media root, force_login, API tokens, and CSRF (§31)."""
 
     __test__ = False
 
-    app: FastAPI
+    app: OboxApp
     reg: Registry
     client: httpx.AsyncClient
     today: date
@@ -46,10 +44,10 @@ class TestApp:
         settings: Settings | ModuleType,
         *,
         tmp_path: Path | None = None,
-        setup: Callable[[FastAPI], Any] | None = None,
+        setup: Callable[[OboxApp], Any] | None = None,
         database_url: str | None = None,
         **overrides: Any,
-    ):
+    ) -> None:
         self._base_settings = settings
         self._tmp_path = tmp_path
         self._temp_dir: tempfile.TemporaryDirectory[str] | None = None
@@ -59,34 +57,31 @@ class TestApp:
         self._schema: str | None = None
         self._schema_created = False
 
-    def _signer(self) -> TimestampSigner:
-        return TimestampSigner(self.reg.settings.SECRET_KEY)
+    def _cookie_name(self) -> str:
+        return self.reg.settings.SESSION_COOKIE_NAME
 
-    def _encode_session(self, data: dict[str, Any]) -> str:
-        raw = b64encode(json.dumps(data).encode("utf-8"))
-        return self._signer().sign(raw).decode("utf-8")
-
-    def _set_session(self, data: dict[str, Any]) -> None:
-        self.client.cookies.delete("session")
-        self.client.cookies.set(
-            "session", self._encode_session(data), domain="test.local", path="/"
-        )
-
-    def _decode_session(self) -> dict[str, Any]:
-        cookie: str | None = None
+    def _raw_cookie(self) -> str | None:
+        cname = self._cookie_name()
         for item in self.client.cookies.jar:
-            if item.name == "session" and item.value:
-                cookie = item.value
-        if not cookie:
-            return {}
-        try:
-            raw = self._signer().unsign(cookie.encode("utf-8"))
-            return cast("dict[str, Any]", json.loads(b64decode(raw)))
-        except (BadSignature, ValueError):
-            return {}
+            if item.name in (cname, "session") and item.value:
+                return item.value
+        return None
 
-    def _sync_csrf(self) -> str | None:
-        token = self._decode_session().get("csrf")
+    async def _load_session(self) -> SessionData:
+        return await self.reg.session_backend.load(self._raw_cookie())
+
+    async def _save_session(self, data: SessionData) -> str | None:
+        data.modified = True
+        cookie_val, _ = await self.reg.session_backend.save(data)
+        cname = self._cookie_name()
+        self.client.cookies.delete(cname)
+        if cookie_val:
+            self.client.cookies.set(cname, cookie_val, domain="test.local", path="/")
+        return cookie_val
+
+    async def _sync_csrf(self) -> str | None:
+        sess = await self._load_session()
+        token = sess.get("csrf")
         if isinstance(token, str) and token:
             self.client.headers["X-CSRF-Token"] = token
             return token
@@ -125,22 +120,50 @@ class TestApp:
                 for k in Settings.model_fields
                 if hasattr(self._base_settings, k)
             }
-            raw.setdefault("SECRET_KEY", secrets.token_hex(16))
+            raw.setdefault("SECRET_KEY", secrets.token_hex(24))
             raw.update(updates)
             cfg = Settings(**raw)
         self.app = create_app(cfg)
         if self._setup is not None:
             self._setup(self.app)
         self.reg = cast("Registry", self.app.state.registry)
-        self.today = Context(self.reg, cast("Any", None)).today()
+        self.today = Context(self.reg, None).today()
 
-        engine = self.reg.database.engines["default"]
+        # Create tables across all non-replica DBs (incl. managed=False models, UC6.19)
         try:
-            async with engine.begin() as conn:
-                if self._schema:
-                    await conn.execute(CreateSchema(self._schema))
-                    self._schema_created = True
-                await conn.run_sync(Model.metadata.create_all)
+            for alias, engine in self.reg.database.engines.items():
+                if alias in self.reg.database.replicas.values():
+                    continue
+                async with engine.begin() as conn:
+                    if alias == "default" and self._schema:
+                        await conn.execute(CreateSchema(self._schema))
+                        self._schema_created = True
+                    from sqlalchemy import Table
+
+                    tables: list[Table] = [
+                        cast("Table", m.__table__)
+                        for name, m in self.reg.database.models.items()
+                        if self.reg.database.aliases[name] == alias
+                    ]
+                    if alias == "default":
+                        target_tables: list[Table] | None = tables or None
+
+                        def _create_default(
+                            sync_conn: Any,
+                            tbls: list[Table] | None = target_tables,
+                        ) -> None:
+                            Model.metadata.create_all(sync_conn, tables=tbls)
+
+                        await conn.run_sync(_create_default)
+                    elif tables:
+
+                        def _create_extra(
+                            sync_conn: Any,
+                            tbls: list[Table] = tables,
+                        ) -> None:
+                            Model.metadata.create_all(sync_conn, tables=tbls)
+
+                        await conn.run_sync(_create_extra)
             await auth.sync(self.reg)
             self.client = httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=self.app),
@@ -168,8 +191,11 @@ class TestApp:
             self._temp_dir.cleanup()
             self._temp_dir = None
 
-    def session(self, alias: str | None = None):
+    def session(self, alias: str | None = None) -> Any:
         return self.reg.database.session(alias)
+
+    def context(self, **kw: Any) -> Any:
+        return context(reg=self.reg, **kw)
 
     async def create_user(
         self,
@@ -183,8 +209,8 @@ class TestApp:
         active: bool = True,
     ) -> auth.User:
         password_hash = auth.passwords.hash(password) if password is not None else auth.UNUSABLE
-        async with self.session() as db:
-            user = auth.User(
+        async with self.session("default") as db:
+            user = self.reg.user_model(
                 username=username,
                 display_name=display_name or username,
                 email=email,
@@ -202,52 +228,71 @@ class TestApp:
             await db.commit()
             return user
 
-    def set_csrf(self, token: str | None = None) -> str:
-        csrf = token or secrets.token_urlsafe()
-        session = self._decode_session()
-        session["csrf"] = csrf
-        self._set_session(session)
+    async def create_token(
+        self,
+        user: auth.User,
+        name: str = "test-token",
+        *,
+        permissions: Sequence[str] | None = None,
+        expires_at: datetime | None = None,
+    ) -> tuple[auth.APIToken, str]:
+        async with self.context(user=user) as ctx:
+            return await auth.create_api_token(
+                ctx, user, name, permissions=permissions, expires_at=expires_at
+            )
+
+    async def set_csrf(self, token: str | None = None) -> str:
+        csrf = token or secrets.token_urlsafe(32)
+        sess = await self._load_session()
+        sess["csrf"] = csrf
+        await self._save_session(sess)
         self.client.headers["X-CSRF-Token"] = csrf
         return csrf
 
     async def force_login(self, user: auth.User | str) -> auth.User:
         if isinstance(user, str):
-            async with self.session() as db:
-                found = await db.scalar(select(auth.User).where(auth.User.username == user))
+            async with self.session("default") as db:
+                found = await db.scalar(
+                    select(self.reg.user_model).where(self.reg.user_model.username == user)
+                )
             if found is None:
                 raise ValueError(f"Unknown user {user!r}")
             account = found
         else:
             account = user
         now = time.time()
-        csrf = secrets.token_urlsafe()
-        payload = {
-            "uid": account.id,
-            "version": account.session_version,
-            "start": now,
-            "active": now,
-            "csrf": csrf,
-        }
-        self._set_session(payload)
+        csrf = secrets.token_urlsafe(32)
+        sess = SessionData(
+            {
+                "uid": account.id,
+                "version": account.session_version,
+                "start": now,
+                "active": now,
+                "csrf": csrf,
+            }
+        )
+        sess.rotate()
+        await self._save_session(sess)
         self.client.headers["X-CSRF-Token"] = csrf
         return account
 
     async def login(self, username: str, password: str) -> httpx.Response:
         self.logout()
-        self.set_csrf()
+        await self.set_csrf()
         response = await self.client.post(
             "/auth/login", data={"username": username, "password": password}
         )
-        self._sync_csrf()
+        await self._sync_csrf()
         return response
 
     def logout(self) -> None:
         self.client.cookies.clear()
         self.client.headers.pop("X-CSRF-Token", None)
+        self.client.headers.pop("Authorization", None)
 
     async def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         response = await self.client.request(method, url, **kwargs)
-        self._sync_csrf()
+        await self._sync_csrf()
         return response
 
     async def get(self, url: str, **kwargs: Any) -> httpx.Response:

@@ -1,12 +1,12 @@
 from obox import (
-    CalendarView,
-    CreateView,
-    DeleteView,
-    DetailView,
+    CalendarPage,
+    CreatePage,
+    DeletePage,
+    DetailPage,
     Form,
-    GridView,
+    GridPage,
     Page,
-    UpdateView,
+    UpdatePage,
     ViewNode,
     grid,
     route,
@@ -66,7 +66,7 @@ class ItemBase:
 
 
 @route()
-class ItemGrid(ItemBase, GridView):
+class ItemGrid(ItemBase, GridPage):
     modal = True
     filters = ["category"]
     search = ["code", "name"]
@@ -74,22 +74,22 @@ class ItemGrid(ItemBase, GridView):
 
 
 @route()
-class ItemDetail(ItemBase, DetailView):
+class ItemDetail(ItemBase, DetailPage):
     pass
 
 
 @route()
-class ItemCreate(ItemBase, CreateView):
+class ItemCreate(ItemBase, CreatePage):
     pass
 
 
 @route()
-class ItemUpdate(ItemBase, UpdateView):
+class ItemUpdate(ItemBase, UpdatePage):
     pass
 
 
 @route()
-class ItemDelete(ItemBase, DeleteView):
+class ItemDelete(ItemBase, DeletePage):
     pass
 
 
@@ -102,28 +102,28 @@ class TemplateForm(TemplateBase):
 
 
 @route()
-class TemplateGrid(TemplateBase, GridView):
+class TemplateGrid(TemplateBase, GridPage):
     modal = True
 
 
 @route()
-class TemplateDetail(TemplateForm, DetailView):
+class TemplateDetail(TemplateForm, DetailPage):
     pass
 
 
 @route()
-class TemplateCreate(TemplateForm, CreateView):
+class TemplateCreate(TemplateForm, CreatePage):
     pass
 
 
 @route()
-class TemplateUpdate(TemplateForm, UpdateView):
+class TemplateUpdate(TemplateForm, UpdatePage):
     async def before_update(self, ctx, obj):
         await TemplateService.prepare_orders(ctx, obj)
 
 
 @route()
-class TemplateDelete(TemplateBase, DeleteView):
+class TemplateDelete(TemplateBase, DeletePage):
     pass
 
 
@@ -132,17 +132,17 @@ class ScheduleBase:
 
 
 @route()
-class ScheduleGrid(ScheduleBase, GridView):
+class ScheduleGrid(ScheduleBase, GridPage):
     modal = True
 
 
 @route()
-class ScheduleDetail(ScheduleBase, DetailView):
+class ScheduleDetail(ScheduleBase, DetailPage):
     pass
 
 
 @route()
-class ScheduleCreate(ScheduleBase, CreateView):
+class ScheduleCreate(ScheduleBase, CreatePage):
     form_overrides = {"interval_pattern": Textarea()}
 
     async def after_create(self, ctx, obj):
@@ -150,13 +150,13 @@ class ScheduleCreate(ScheduleBase, CreateView):
 
 
 @route()
-class ScheduleDelete(ScheduleBase, DeleteView):
+class ScheduleDelete(ScheduleBase, DeletePage):
     async def before_delete(self, ctx, obj):
         await ScheduleService.purge_future(ctx, obj)
 
 
 @route()
-class ExecutionCreate(CreateView):
+class ExecutionCreate(CreatePage):
     model = Execution
     fields = ["item_id", "template_id", "planned_date"]
 
@@ -165,7 +165,7 @@ class ExecutionCreate(CreateView):
 
 
 @route()
-class ExecutionDelete(DeleteView):
+class ExecutionDelete(DeletePage):
     model = Execution
     fields = ["planned_date"]
 
@@ -190,7 +190,7 @@ class Sheet:
 
 
 @route()
-class ExecutionRead(Sheet, DetailView):
+class ExecutionRead(Sheet, DetailPage):
     pass
 
 
@@ -219,7 +219,7 @@ class ExecutionBottomToolbar(ViewNode):
 
 
 @route()
-class ExecutionUpdate(Sheet, UpdateView):
+class ExecutionUpdate(Sheet, UpdatePage):
     bottom_toolbar = ExecutionBottomToolbar
 
     def can_update(self, ctx, obj):
@@ -252,7 +252,7 @@ class ExecutionToolbar(ViewNode):
 
 
 @route()
-class ExecutionGrid(GridView):
+class ExecutionGrid(GridPage):
     toolbar = ExecutionToolbar
     label = "Danh sách"
     model = Execution
@@ -284,7 +284,7 @@ class OverdueGrid(ExecutionGrid):
 
 
 @route()
-class ExecutionCalendar(CalendarView):
+class ExecutionCalendar(CalendarPage):
     label = "Lịch"
     model = Execution
     modal = False
@@ -398,12 +398,12 @@ class LookupPage(Page):
 
 
 @route()
-class SurveyGrid(GridView):
+class SurveyGrid(GridPage):
     fields = ["feedback"]
     model = Survey
 
 
-@route(perm=None)
-class SurveyCreate(CreateView):
+@route(public=True)
+class SurveyCreate(CreatePage):
     fields = ["feedback"]
     model = Survey

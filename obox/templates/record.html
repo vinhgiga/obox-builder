@@ -7,21 +7,56 @@
   {% if not readonly %}<td class="text-center">
     <input type="hidden" name="{{ prefix }}id" value="{{ row.id or '' }}">
     {% if row.id %}<input class="form-check-input" type="checkbox" data-delete-row name="{{ prefix }}delete" aria-label="{{ _('Remove item') }}">
-    {% else %}<button class="btn btn-icon btn-ghost-danger" type="button" aria-label="{{ _('Remove row') }}" onclick="this.closest('tr').remove()">{{ icon("ti-x") }}</button>{% endif %}
+    {% else %}<button class="btn btn-icon btn-ghost-danger" type="button" aria-label="{{ _('Remove row') }}" data-remove-new-row>{{ icon("ti-x") }}</button>{% endif %}
   </td>{% endif %}
 </tr>
 {% endmacro %}
+{% block toolbar %}
+{% if mode == 'detail' and not fragment %}
+  {% if print_enabled|default(false) %}<a class="btn btn-sm" href="?print=1" target="_blank">{{ icon("ti-printer") }} {{ _('Print') }}</a>{% endif %}
+  {% if show_history|default(false) %}<button type="button" class="btn btn-sm" data-panel-toggle="panel-history">{{ icon("ti-history") }} {{ _('History') }}</button>{% endif %}
+  {% if show_comments|default(false) %}<button type="button" class="btn btn-sm" data-panel-toggle="panel-comments">{{ icon("ti-message") }} {{ _('Comments') }}</button>{% endif %}
+  {% for panel in custom_panels|default([]) %}<button type="button" class="btn btn-sm" data-panel-toggle="panel-{{ panel.key }}">{{ _(panel.title) }}</button>{% endfor %}
+{% endif %}
+{% endblock %}
 {% block content %}
-{% set navigation = fragment and mode in ['read', 'update'] %}
+{% set navigation = fragment and mode in ['detail', 'update'] %}
 {% if navigation %}
 <div class="record-nav d-flex align-items-center px-3 py-2 border-bottom" data-record="{{ ctx.request.url.path }}">
   {{ c.prev_record }} {{ c.next_record }} {{ c.close }}
 </div>
 {% endif %}
-<form {% if not fragment %}id="record-form" {% endif %}class="card card-body" enctype="multipart/form-data" method="post" {% if not readonly %}data-confirm-unsaved{% endif %} {% if record_list %}data-record-id="{{ obj.id }}" data-record-list="{{ record_list }}"{% endif %} {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
+<div class="record-layout d-flex gap-3 align-items-start{% if print_mode|default(false) %} obox-print-mode{% endif %}">
+<form {% if not fragment %}id="record-form" {% endif %}class="card card-body flex-grow-1" enctype="multipart/form-data" method="post" {% if not readonly %}data-confirm-unsaved data-prevent-double-submit{% endif %} {% if record_list %}data-record-id="{{ obj.id }}" data-record-list="{{ record_list }}"{% endif %} {% if fragment %}hx-post="{{ ctx.request.url.path }}" hx-target="this" hx-swap="none"{% else %}hx-boost="true"{% endif %}>
 <input type="hidden" name="csrf" value="{{ csrf }}">
-{% if spec.perm is none %}<input hidden tabindex="-1" name="website">{% endif %}
+{% if version_value|default(none) is not none %}<input type="hidden" name="_version" value="{{ version_value }}">{% endif %}
+{% if spec.perm is none %}<input hidden tabindex="-1" aria-hidden="true" name="website">{% endif %}
 {% block heading %}<h2>{{ _(spec.title or spec.name) }}</h2>{% endblock %}
+{% if non_field_errors|default([]) %}
+<div role="alert" class="alert alert-danger">{% for err in non_field_errors %}<div>{{ err }}</div>{% endfor %}</div>
+{% endif %}
+{% if mode == 'delete' %}
+  {% if protected_impacts|default([]) %}
+  <div class="alert alert-danger" role="alert">
+    <strong>{{ _('Deletion blocked by protected related records:') }}</strong>
+    <ul class="mb-0 mt-2">
+      {% for imp in protected_impacts %}
+      <li>{{ _(imp.label) }}: {{ imp.count }}{% if imp.samples %} ({{ imp.samples|join(', ') }}){% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if affected_impacts|default([]) %}
+  <div class="alert alert-warning" role="status">
+    <strong>{{ _('The following related records will also be affected:') }}</strong>
+    <ul class="mb-0 mt-2">
+      {% for imp in affected_impacts %}
+      <li>{{ _(imp.label) }} ({{ imp.action }}): {{ imp.count }}{% if imp.samples %} — {{ imp.samples|join(', ') }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+{% endif %}
 {% block fields %}
 {% if field_sections is defined %}
 {% for section in field_sections %}
@@ -79,8 +114,51 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mt-3 record-actions">
 {% if bottom_toolbar_html is defined and bottom_toolbar_html %}{{ bottom_toolbar_html }}
 {% elif view.bottom_toolbar %}{% if view.bottom_toolbar.template_name %}{% include view.bottom_toolbar.template_name %}{% else %}{% for part in bottom_parts %}{{ part }}{% endfor %}{% endif %}{% endif %}
-{% if fragment and not navigation %}<button type="button" class="btn" onclick="this.closest('dialog').close()">{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}
+{% if fragment and not navigation %}<button type="button" class="btn" data-close-dialog>{{ icon("ti-x") }}{{ _('Close') }}</button>{% endif %}
 </div>
 {% endif %}
 {% endif %}</form>
+
+{% if mode == 'detail' and not fragment and (show_history|default(false) or show_comments|default(false) or custom_panels|default([])) %}
+<aside class="record-side-panels">
+  {% if show_history|default(false) %}
+  <section id="panel-history" class="card card-body mb-3">
+    <h3 class="h4 mb-3">{{ _('History') }}</h3>
+    {% for entry in history_entries|default([]) %}
+    <div class="border-bottom pb-2 mb-2 small">
+      <div class="d-flex justify-content-between"><strong>{{ entry.username }}</strong><span class="text-secondary">{{ localize(entry.created_at) }}</span></div>
+      <div class="badge bg-secondary-lt mb-1">{{ entry.action }}</div>
+      {% for fname, old_v, new_v in entry.changes %}
+      <div><code>{{ fname }}</code>: <span class="text-secondary">{{ old_v }}</span> → <strong>{{ new_v }}</strong></div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="text-secondary small mb-0">{{ _('No history entries yet.') }}</p>{% endfor %}
+  </section>
+  {% endif %}
+  {% if show_comments|default(false) %}
+  <section id="panel-comments" class="card card-body mb-3">
+    <h3 class="h4 mb-3">{{ _('Comments') }}</h3>
+    {% for comment in comments_list|default([]) %}
+    <div class="border-bottom pb-2 mb-2 small">
+      <div class="d-flex justify-content-between"><strong>{{ comment.author }}</strong><span class="text-secondary">{{ localize(comment.created_at) }}</span></div>
+      <p class="mb-1">{{ comment.body }}</p>
+    </div>
+    {% else %}<p class="text-secondary small">{{ _('No comments yet.') }}</p>{% endfor %}
+    <form method="post" action="{{ url_for('obox.comments', table=view.model.__tablename__, record_id=obj.id) }}" class="mt-2">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="visually-hidden" for="new-comment-body">{{ _('Add a comment') }}</label>
+      <textarea id="new-comment-body" class="form-control mb-2" name="body" rows="2" placeholder="{{ _('Add a comment (use @username to mention)...') }}" required></textarea>
+      <button type="submit" class="btn btn-sm btn-primary">{{ _('Post comment') }}</button>
+    </form>
+  </section>
+  {% endif %}
+  {% for panel in custom_panels|default([]) %}
+  <section id="panel-{{ panel.key }}" class="card card-body mb-3">
+    <h3 class="h4 mb-2">{{ _(panel.title) }}</h3>
+    <div>{{ panel.content }}</div>
+  </section>
+  {% endfor %}
+</aside>
+{% endif %}
+</div>
 {% endblock %}

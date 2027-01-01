@@ -22,12 +22,12 @@ async def login(c, name):
 
 
 BASE = "/checksheet/execution"
-EDIT = BASE + "/1/edit"
+EDIT = BASE + "/1/update"
 
 
 async def create(c):
     r = await c.post(
-        BASE + "/new", data={"item_id": 1, "template_id": 1, "planned_date": str(c.today)}
+        BASE + "/create", data={"item_id": 1, "template_id": 1, "planned_date": str(c.today)}
     )
     assert r.status_code == 303, r.text
 
@@ -47,11 +47,11 @@ async def test_radio_override(client, monkeypatch):
     from obox.ui import RadioGroup
 
     monkeypatch.setattr(ExecutionCreate, "form_overrides", {"item_id": RadioGroup})
-    html = (await client.get(BASE + "/new")).text
+    html = (await client.get(BASE + "/create")).text
     assert 'id="radio-item_id-1"' in html
     assert 'for="radio-item_id-1"' in html
     assert "Motor" in html
-    response = await client.post(BASE + "/new", data={"item_id": "999"})
+    response = await client.post(BASE + "/create", data={"item_id": "999"})
     assert response.status_code == 422
     assert "item_id" in response.text
     await create(client)
@@ -235,14 +235,14 @@ async def test_dashboard(client):
 async def test_schedule(client):
     c = client
     base = "/checksheet/schedule"
-    page = await c.get(base + "/new")
+    page = await c.get(base + "/create")
     assert re.search(r'<textarea[^>]*name="interval_pattern" required>', page.text)
     data = {
         "template_id": 1,
         "item_id": 1,
         "interval_pattern": f"DTSTART:{c.today:%Y%m%d}\nRRULE:FREQ=DAILY;COUNT=3",
     }
-    assert (await c.post(base + "/new", data=data)).status_code == 303
+    assert (await c.post(base + "/create", data=data)).status_code == 303
     async with c.reg.database.session() as db:
         assert await db.scalar(select(func.count()).select_from(Execution)) == 3
     assert (await c.post(EDIT, data=form(c))).status_code == 303
@@ -255,7 +255,7 @@ async def test_schedule(client):
 async def test_public(client):
     c = client
     await login(c, None)
-    path = "/checksheet/survey/new"
+    path = "/checksheet/survey/create"
     assert (await c.post(path, data={"feedback": "ok"})).status_code == 200
     assert (await c.get("/checksheet/survey")).status_code == 303
     c.headers.clear()

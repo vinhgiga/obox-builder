@@ -1,15 +1,17 @@
-from obox import AppConfig, Tab
+from obox import AppConfig, Menu
 
 
 class ChecksheetConfig(AppConfig):
-    tabs = [
-        Tab("Thực hiện")[
+    name = "checksheet"
+    permissions = ["checksheet.execution.all"]
+    menu = [
+        Menu("Thực hiện")[
             "checksheet.execution.calendar",
-            "checksheet.execution.list",
+            "checksheet.execution.grid",
             "checksheet.execution.overdue",
-            "checksheet.schedule.list",
+            "checksheet.schedule.grid",
         ],
-        Tab("Thiết bị")["checksheet.item.list", "checksheet.lookup.view"],
-        Tab("Biểu mẫu")["checksheet.template.list"],
-        Tab("Thống kê")["checksheet.dashboard.view", "checksheet.query.view"],
+        Menu("Thiết bị")["checksheet.item.grid", "checksheet.lookup.view"],
+        Menu("Biểu mẫu")["checksheet.template.grid"],
+        Menu("Thống kê")["checksheet.dashboard.view", "checksheet.query.view"],
     ]

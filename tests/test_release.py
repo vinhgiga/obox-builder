@@ -1,7 +1,6 @@
 from datetime import UTC, datetime
 
 import pytest
-import settings
 from obox.core import Context
 from obox.files import Attachment
 from obox.query import Count, Day, Query
@@ -9,6 +8,8 @@ from sample.models import Category, Entry
 from sample.views import EntryCreate, EntryUpdate
 from sqlalchemy import insert, select
 from test_app import login
+
+import settings
 
 BASE = "/sample/entry"
 DATA = {"category_id": "1", "at": "2026-12-25 00:05"}
@@ -28,14 +29,14 @@ async def test_files(shop, monkeypatch):
     c = shop
     data = {**DATA, "lines-new-1-id": "", "lines-new-1-name": "test"}
     files = {"attachments": ("root.txt", b"a"), "lines-new-1-attachments": ("line.txt", b"b")}
-    result = await c.post(BASE + "/new", data=data, files=files)
+    result = await c.post(BASE + "/create", data=data, files=files)
     assert result.status_code == 303, result.text
-    for suffix in ("", "/new", "/1", "/1/edit"):
+    for suffix in ("", "/create", "/1", "/1/update"):
         assert (await c.get(BASE + suffix)).status_code == 200
     async with c.reg.database.session() as db:
         urls = {f.filename: "/_files/" + str(f.id) for f in await db.scalars(select(Attachment))}
     assert set(urls) == {"root.txt", "line.txt"}
-    c.reg.routes.pop("sample.entry.read")
+    c.reg.routes.pop("sample.entry.detail")
     for url in urls.values():
         assert (await c.get(url)).status_code == 200
     monkeypatch.setattr(EntryUpdate, "where", {"id": 99})
@@ -48,14 +49,14 @@ async def test_files(shop, monkeypatch):
     assert (await c.get(urls["line.txt"])).status_code == 404
     monkeypatch.delattr(EntryUpdate, "get_queryset")
     response = await c.post(
-        BASE + "/1/edit", data={**DATA, "lines-0-id": 1, "lines-0-delete": "on"}
+        BASE + "/1/update", data={**DATA, "lines-0-id": 1, "lines-0-delete": "on"}
     )
     assert response.status_code == 303
     assert (await c.get(urls["line.txt"])).status_code == 404
     async with c.reg.database.session() as db:
         assert list(await db.scalars(select(Attachment.filename))) == ["root.txt"]
     response = await c.post(
-        BASE + "/1/edit", data=data, files={"lines-new-1-attachments": ("new.txt", b"new")}
+        BASE + "/1/update", data=data, files={"lines-new-1-attachments": ("new.txt", b"new")}
     )
     assert response.status_code == 303
     async with c.reg.database.session() as db:
@@ -67,9 +68,9 @@ async def test_files(shop, monkeypatch):
 
 async def test_scoped_write_and_hook_error(shop, monkeypatch):
     monkeypatch.setattr(Entry, "scope", classmethod(lambda cls, ctx: {"category_id": 1}))
-    assert (await shop.post("/sample/category/new", data={"name": "B"})).status_code == 303
-    assert (await shop.post(BASE + "/new", data=DATA)).status_code == 303
-    for suffix in ("/new", "/1/edit"):
+    assert (await shop.post("/sample/category/create", data={"name": "B"})).status_code == 303
+    assert (await shop.post(BASE + "/create", data=DATA)).status_code == 303
+    for suffix in ("/create", "/1/update"):
         response = await shop.post(
             BASE + suffix,
             data={**DATA, "category_id": "2"},
@@ -86,13 +87,13 @@ async def test_scoped_write_and_hook_error(shop, monkeypatch):
 
     monkeypatch.setattr(EntryCreate, "clean", broken, raising=False)
     with pytest.raises(ValueError, match="broken hook"):
-        await shop.post(BASE + "/new", data=DATA)
+        await shop.post(BASE + "/create", data=DATA)
 
 
 async def test_dates_labels_and_navigation(shop):
     assert (await shop.get("/sample")).status_code == 303
-    assert (await shop.post(BASE + "/new", data=DATA)).status_code == 303
-    html = (await shop.get(BASE + "/1/edit")).text
+    assert (await shop.post(BASE + "/create", data=DATA)).status_code == 303
+    html = (await shop.get(BASE + "/1/update")).text
     assert 'value="2026-12-25 00:05"' in html
     assert "Đóng Máy" in (await shop.get(BASE + "/1")).text
     async with shop.reg.database.session() as db:
@@ -108,12 +109,12 @@ async def test_dates_labels_and_navigation(shop):
     assert "Đóng Máy" in grid.text
     assert "Category" in grid.text
     for _ in range(2):
-        assert (await shop.post(BASE + "/new", data=DATA)).status_code == 303
+        assert (await shop.post(BASE + "/create", data=DATA)).status_code == 303
     many = await shop.get(BASE, params={"f.at": "2026-12-25..2026-12-25"})
     assert many.headers["X-Obox-Queries"] == grid.headers["X-Obox-Queries"]
     assert "Đóng Máy" not in (await shop.get(BASE, params={"f.at": "2026-12-24"})).text
     duplicate = await shop.post(
-        "/sample/category/new", data={"name": "Đóng Máy"}, headers={"HX-Request": "true"}
+        "/sample/category/create", data={"name": "Đóng Máy"}, headers={"HX-Request": "true"}
     )
     assert duplicate.status_code == 422
     assert 'data-field-error="name"' in duplicate.text
@@ -123,7 +124,7 @@ async def test_lookup(shop, monkeypatch):
     async with shop.reg.database.session() as db:
         await db.execute(insert(Category), [{"name": f"Category {i}"} for i in range(20000)])
         await db.commit()
-    url = BASE + "/new"
+    url = BASE + "/create"
     html = (await shop.get(url)).text
     assert "obox-lookup" in html
     assert len(html) < 30000
@@ -132,7 +133,7 @@ async def test_lookup(shop, monkeypatch):
     ).json()
     assert options == [[20001, "Category 19999"]]
     assert (await shop.post(url, data={**DATA, "category_id": "20001"})).status_code == 303
-    assert "Category 19999" in (await shop.get(BASE + "/1/edit")).text
+    assert "Category 19999" in (await shop.get(BASE + "/1/update")).text
     assert (await shop.post(url, data={**DATA, "category_id": "30000"})).status_code == 422
 
     monkeypatch.setattr(Category, "scope", classmethod(lambda cls, ctx: {"id": 1}))
@@ -148,9 +149,9 @@ def test_scaffold(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
     monkeypatch.chdir(tmp_path)
-    assert CliRunner().invoke(cli, ["startproject", "demo"]).exit_code == 0
+    assert CliRunner().invoke(cli, ["createproject", "demo"]).exit_code == 0
     monkeypatch.chdir("demo")
-    assert "DEBUG=true" in (tmp_path / "demo/.env").read_text()
+    assert "OBOX_DEBUG=true" in (tmp_path / "demo/.env").read_text()
     assert "DEBUG" not in (tmp_path / "demo/settings.py").read_text()
-    monkeypatch.setenv("DEBUG", "false")
+    monkeypatch.setenv("OBOX_DEBUG", "false")
     assert not settings_from(ModuleType("settings")).DEBUG

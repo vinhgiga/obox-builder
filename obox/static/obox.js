@@ -180,8 +180,9 @@ function charts() {
     const urlFor = hit => grouped
       ? urls?.[hit?.datasetIndex]?.[hit?.index]
       : urls?.[hit?.index]
+    const chartType = canvas.dataset.chartType || "bar"
     new Chart(canvas, {
-      type: "bar",
+      type: chartType,
       data: {
         labels: grouped ? points.labels : points.map(p => p[0]),
         datasets
@@ -189,10 +190,12 @@ function charts() {
       options: {
         maintainAspectRatio: false,
         animation: false,
-        interaction: { mode: "index", intersect: false, axis: "x" },
+        interaction: chartType === "doughnut"
+          ? { mode: "nearest", intersect: true }
+          : { mode: "index", intersect: false, axis: "x" },
         plugins: {
           legend: {
-            display: grouped && datasets.length > 1,
+            display: chartType === "doughnut" || (grouped && datasets.length > 1),
             position: "bottom",
             labels: {
               generateLabels(chart) {
@@ -206,7 +209,7 @@ function charts() {
             }
           }
         },
-        scales: { y: { beginAtZero: true, ticks: {
+        scales: chartType === "doughnut" ? {} : { y: { beginAtZero: true, ticks: {
           precision: 0,
           callback: value => new Intl.NumberFormat(document.documentElement.lang).format(value)
         } } },
@@ -281,6 +284,33 @@ document.addEventListener("change", e => {
   syncGuards(e.target.form)
 })
 document.addEventListener("click", e => {
+  const actBtn = e.target.closest("[data-actions]")
+  if (actBtn) {
+    for (const act of JSON.parse(actBtn.dataset.actions)) {
+      const targetEl = document.getElementById("c-" + act.target)
+      if (!targetEl) continue
+      if (act.op === "show") targetEl.hidden = false
+      else if (act.op === "hide") targetEl.hidden = true
+      else if (act.op === "toggle") targetEl.hidden = !targetEl.hidden
+      else if (act.op === "refresh") htmx.trigger(targetEl, "obox:refresh")
+      else if (act.op === "clear") {
+        targetEl.querySelectorAll("input, select, textarea").forEach(input => applyControlValue(input, ""))
+      } else if (act.op === "set") {
+        targetEl.querySelectorAll("input, select, textarea").forEach(input => applyControlValue(input, act.value))
+      }
+    }
+    return
+  }
+  const removeNew = e.target.closest("[data-remove-new-row]")
+  if (removeNew) { removeNew.closest("tr")?.remove(); return }
+  const closeDlg = e.target.closest("[data-close-dialog]")
+  if (closeDlg) { closeDlg.closest("dialog")?.close(); return }
+  const panelToggle = e.target.closest("[data-panel-toggle]")
+  if (panelToggle) {
+    const panel = document.getElementById(panelToggle.dataset.panelToggle)
+    if (panel) panel.hidden = !panel.hidden
+    return
+  }
   const fillBtn = e.target.closest("[data-fill]")
   if (fillBtn) {
     const spec = JSON.parse(fillBtn.dataset.fill)
@@ -370,7 +400,7 @@ async function recordNavigation(modal) {
   const nav = modal.querySelector(".record-nav")
   modal.oncancel = null
   if (!nav) return
-  const form = nav.nextElementSibling
+  const form = modal.querySelector("form")
   const leave = action => leaveRecord(form, action)
   modal.oncancel = e => {
     if (e.target !== modal) return
@@ -593,6 +623,40 @@ document.addEventListener("change", e => {
 
 
 
+document.addEventListener("change", e => {
+  const pwToggle = e.target.closest?.("[data-toggle-password]")
+  if (pwToggle) {
+    const target = document.getElementById(pwToggle.dataset.togglePassword)
+    if (target) target.type = pwToggle.checked ? "text" : "password"
+  }
+})
+document.addEventListener("submit", e => {
+  const form = e.target.closest?.("form[data-prevent-double-submit]")
+  if (!form) return
+  if (form.dataset.submitting === "1") { e.preventDefault(); return }
+  form.dataset.submitting = "1"
+  setTimeout(() => { delete form.dataset.submitting }, 3000)
+})
+document.addEventListener("dragstart", e => {
+  const evEl = e.target.closest?.("[data-event-id]")
+  if (!evEl) return
+  e.dataTransfer?.setData("text/plain", evEl.dataset.eventId)
+})
+document.addEventListener("dragover", e => {
+  if (e.target.closest?.("[data-move-url] [data-day]")) e.preventDefault()
+})
+document.addEventListener("drop", async e => {
+  const dayCell = e.target.closest?.("[data-move-url] [data-day]")
+  if (!dayCell) return
+  e.preventDefault()
+  const moveUrl = dayCell.closest("[data-move-url]")?.dataset.moveUrl
+  const eventId = e.dataTransfer?.getData("text/plain")
+  if (!moveUrl || !eventId) return
+  const body = new URLSearchParams({ id: eventId, date: dayCell.dataset.day })
+  const headers = JSON.parse(document.body.getAttribute("hx-headers:inherited") || "{}")
+  const resp = await fetch(moveUrl, { method: "POST", headers, body })
+  if (resp.ok) location.reload()
+})
 customElements.define("obox-lookup", class extends HTMLElement {
   connectedCallback() {
     const [id, input, list] = this.children

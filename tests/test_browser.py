@@ -3,21 +3,22 @@ import os
 import socket
 
 import pytest
-import settings
 import uvicorn
 from checksheet.models import Item
 from checksheet.views import ExecutionCalendar, ItemGrid, ItemUpdate
 from obox.ui import SegmentedControl
 from test_app import PASSWORD, create, login
 
+import settings
+
 
 @pytest.fixture
 async def browser_client(make_client):
     async with make_client(INSTALLED_APPS=[*settings.INSTALLED_APPS, "sample"]) as c:
         await login(c, "admin")
-        await c.post("/sample/category/new", data={"name": "Demo"})
+        await c.post("/sample/category/create", data={"name": "Demo"})
         result = await c.post(
-            "/sample/entry/new", data={"category_id": "1", "at": "2026-12-25 10:00"}
+            "/sample/entry/create", data={"category_id": "1", "at": "2026-12-25 10:00"}
         )
         assert result.status_code == 303
         yield c
@@ -66,7 +67,7 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             await page.wait_for_selector(".month")
             assert not await page.locator(".event-more").count()
             calendar = page.url
-            await page.goto(url + "/checksheet/template/1/edit")
+            await page.goto(url + "/checksheet/template/1/update")
             await page.fill("[name=items-1-order]", "1")
             await page.click("main button.btn-primary")
             await page.wait_for_selector("main form [role=alert]")
@@ -163,7 +164,7 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             assert await page.locator(".app-tabs [aria-current]").inner_text() == "Thực hiện"
             await page.click('nav a[href="/checksheet/dashboard"]')
             await page.wait_for_function(
-                "document.querySelectorAll('canvas[data-chart]').length === 2"
+                "() => document.querySelectorAll('canvas[data-chart]').length === 2"
                 " && Object.keys(Chart.instances).length === 2"
             )
             assert await page.evaluate("htmx.version.startsWith('4.')")
@@ -189,7 +190,7 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             await canvas.click(position=pos)
             await page.wait_for_url("**/checksheet/execution?where=*")
             assert "Motor" in await page.locator("tbody").inner_text()
-            await page.goto(url + "/checksheet/execution/1/edit")
+            await page.goto(url + "/checksheet/execution/1/update")
             tools_box = await page.locator(".grid-tools").bounding_box()
             body_box = await page.locator(".view-body").bounding_box()
             bottom_box = await page.locator(".view-bottom").bounding_box()
@@ -278,7 +279,7 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
                 patch.setattr(ItemUpdate, "template_name", "navigation.html")
                 listing = url + "/checksheet/item?sort=-code&f.category=B"
                 await page.goto(listing)
-                await page.goto(url + "/checksheet/item/57/edit", referer=listing)
+                await page.goto(url + "/checksheet/item/57/update", referer=listing)
                 await page.click('[data-step="1"]')
                 await page.wait_for_selector("[name=code][value=B054]")
                 await page.wait_for_selector('[data-step="-1"]:enabled')
@@ -417,7 +418,7 @@ async def test_browser(browser_client, monkeypatch, tmp_path):
             await page.wait_for_selector("#modal[open]")
             assert not await extra.count()
             client.reg.settings.FK_AUTOCOMPLETE_THRESHOLD = 0
-            await page.goto(url + "/sample/entry/1/edit")
+            await page.goto(url + "/sample/entry/1/update")
             lookup = page.locator("obox-lookup input[type=search]")
             assert await lookup.input_value() == "Demo"
             await lookup.fill("De")

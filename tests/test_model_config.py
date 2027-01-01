@@ -393,8 +393,8 @@ async def test_auto_rel_query_and_label_inheritance(monkeypatch, tmp_path):
         # Detail/Create/Update/Delete headings inherit model label
         for url in (
             f"/mcapp/mc_child/{child_id}",
-            "/mcapp/mc_child/new",
-            f"/mcapp/mc_child/{child_id}/edit",
+            "/mcapp/mc_child/create",
+            f"/mcapp/mc_child/{child_id}/update",
             f"/mcapp/mc_child/{child_id}/delete",
         ):
             res = await t.get(url)

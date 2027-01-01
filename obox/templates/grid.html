@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon with context %}
 {% macro anchor(title,url) %}{% if url %}<a class="grid-action" aria-label="{{ _(title) }}" title="{{ _(title) }}" href="{{ url }}" {% if modal %}hx-get="{{ url }}" hx-target="#modal"{% endif %}>{{ icon({"Add":"ti-plus"}.get(title,"ti-circle-check")) }}{{ _(title) }}</a>{% endif %}{% endmacro %}
-{% block view_attrs %}data-config='{{ config|tojson }}' data-page="{{ page }}" data-total="{{ total.total_rows }}" data-size="{{ size }}"{% endblock %}
+{% block view_attrs %}data-config='{{ config|tojson }}' data-page="{{ page }}" data-total="{{ total.total_rows }}" data-size="{{ size }}"{% if next_cursor_url %} data-next-cursor="{{ next_cursor_url }}"{% endif %}{% endblock %}
 {% block toolbar %}
   {% for key,title,glyph in [('fields','Hide fields','ti-eye-off'),('filter','Filter','ti-filter'),('group','Group','ti-layout-list'),('sort','Sort','ti-arrows-sort'),('find','Search table','ti-search')] %}
-  {% if key!='filter' or view.filters %}
+  {% if key!='filter' or view.filters or view.filterable %}
   <details data-menu="{{ key }}" name="grid-menu">
     <summary title="{{ _(title) }}" aria-label="{{ _(title) }}">{{ icon(glyph) }}{% if key!='find' %}<span class="tool-label">{{ _(title) }}</span>{% endif %}<span class="tool-count">{{ '1' if key=='find' and ctx.params.get('q') }}</span></summary>
     <div class="grid-panel">
@@ -22,26 +22,31 @@
   </details>
   {% endif %}
   {% endfor %}
+  {% if import_url %}<a class="grid-action" href="{{ import_url }}" title="{{ _('Import') }}">{{ icon("ti-file-import") }}<span class="tool-label">{{ _('Import') }}</span></a>{% endif %}
+  {% if export_xlsx_url is defined %}<a class="grid-action" href="{{ export_xlsx_url }}" title="{{ _('Export Excel') }}">{{ icon("ti-file-spreadsheet") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
-<div class="grid-table">
-<div class="grid-scroll">
+<div class="grid-table grid-row-{{ config.row_height|default('md') }}">
+<div class="grid-scroll" tabindex="0" role="region" aria-label="{{ _(spec.title or spec.name) }}">
 <table class="table table-vcenter mb-0">
-<thead><tr><th class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if actions %}<input type="checkbox" data-select-all aria-label="{{ _('Select loaded records') }}" {% if not total.total_rows %}disabled{% endif %}>{% endif %}</th>
+<thead><tr><th class="grid-actions{% if view.row_actions or decorated_row_actions|default([]) %} has-row-actions{% endif %}">{% if actions %}<input type="checkbox" data-select-all aria-label="{{ _('Select loaded records') }}" {% if not total.total_rows %}disabled{% endif %}>{% endif %}</th>
 {% set types={"date":"ti-calendar","datetime":"ti-clock","bool":"ti-checkbox","int":"ti-hash","float":"ti-hash","Decimal":"ti-hash"} %}
 {% for n in names %}
-<th data-field="{{ n }}"><a href="{{ sort_url(n) }}" title="{{ config.labels[n] }}">{{ icon(types.get(kinds[n],"ti-letter-case")) }}<span>{{ config.labels[n] }}</span></a></th>
+<th data-field="{{ n }}"{% if n in config.pinned|default([]) %} class="grid-pinned"{% endif %}><a href="{{ sort_url(n) }}" title="{{ config.labels[n] }}">{{ icon(types.get(kinds[n],"ti-letter-case")) }}<span>{{ config.labels[n] }}</span></a></th>
 {% endfor %}
 </tr></thead>
 <tbody>
 {% for pk,headers,links,record_url,cells in rows %}
-{% for key,n in headers %}
+{% for header in headers %}
+{% set key = header[0] %}
+{% set n = header[1] %}
+{% set gstats = header[2] if header|length > 2 else {} %}
 {% set level=groups|length-loop.revindex %}
 {% set group_key = groups[level] %}
 {% set group_val = (choice_labels.get(group_key, {}).get(key|string) if choice_labels is defined else none) or (localize(key,kinds.get(group_key)) if key is not none else _('(Empty)')) %}
-<tr data-level="{{ level }}"><td colspan="{{ names|length+1 }}"><button type="button" aria-expanded="true">{{ config.labels[group_key] }} · {{ group_val }} ({{ localize(n) }})</button></td></tr>
+<tr data-level="{{ level }}"><td colspan="{{ names|length+1 }}"><button type="button" aria-expanded="true">{{ config.labels[group_key] }} · {{ group_val }} ({{ localize(n) }}){% for sk, sv in gstats.items() if sk != '_count' %} · {{ sk }}: {{ localize(sv) }}{% endfor %}</button></td></tr>
 {% endfor %}
-<tr><td class="grid-actions{% if view.row_actions %} has-row-actions{% endif %}">{% if actions %}<input type="checkbox" data-select-row value="{{ pk }}" aria-label="{{ _('Select record {id}', id=pk) }}">{% endif %}<span>{{ localize((page-1)*size+loop.index) }}</span>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}</td>{% for cell in cells %}{% set fname = names[loop.index0] %}{% set display = (choice_labels.get(fname, {}).get(cell|string) if choice_labels is defined else none) %}{% set text = display if display is not none else localize(cell) %}{% set badge = (choice_colors.get(fname, {}).get(cell|string) if choice_colors is defined else none) %}<td data-field="{{ fname }}" title="{{ text }}"{% if badge %} data-badge="{{ badge }}"{% endif %}>{% if loop.first and record_url %}<a class="grid-record-link" href="{{ record_url }}" data-id="{{ pk }}" {% if modal %}hx-get="{{ record_url }}" hx-target="#modal"{% endif %}>{% if badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</a>{% elif badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</td>{% endfor %}</tr>
+<tr><td class="grid-actions{% if view.row_actions or decorated_row_actions|default([]) %} has-row-actions{% endif %}">{% if actions %}<input type="checkbox" data-select-row value="{{ pk }}" aria-label="{{ _('Select record {id}', id=pk) }}">{% endif %}<span>{{ localize(offset_base|default((page-1)*size)+loop.index) }}</span>{% for title,url in links %}{{ anchor(title,url) }} {% endfor %}{% for ract in decorated_row_actions|default([]) %}<button type="button" class="btn btn-sm btn-{{ ract.variant }}-{{ ract.color }}" hx-post="{{ ctx.request.url.path.rstrip('/') }}/{{ pk }}/_ra/{{ ract.name }}"{% if ract.confirm %} hx-confirm="{{ _(ract.confirm) }}"{% endif %} hx-swap="none">{{ _(ract.label) }}</button> {% endfor %}</td>{% for cell in cells %}{% set fname = names[loop.index0] %}{% set display = (choice_labels.get(fname, {}).get(cell|string) if choice_labels is defined else none) %}{% set text = display if display is not none else localize(cell) %}{% set badge = (choice_colors.get(fname, {}).get(cell|string) if choice_colors is defined else none) %}<td data-field="{{ fname }}"{% if fname in config.pinned|default([]) %} class="grid-pinned"{% endif %} title="{{ text }}"{% if badge %} data-badge="{{ badge }}"{% endif %}>{% if loop.first and record_url %}<a class="grid-record-link" href="{{ record_url }}" data-id="{{ pk }}" {% if modal %}hx-get="{{ record_url }}" hx-target="#modal"{% endif %}>{% if badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</a>{% elif badge %}<span class="badge rounded-pill bg-{{ badge }} text-white">{{ text }}</span>{% else %}{{ text }}{% endif %}</td>{% endfor %}</tr>
 {% else %}<tr><td colspan="{{ names|length+1 }}">{{ _('No data.') }}</td></tr>{% endfor %}
 </tbody></table>
 </div>
@@ -57,9 +62,9 @@
 </form>
 {% endif %}
 <strong>{{ ngettext('{count} record', '{count} records', total.total_rows) }}</strong>
-{% for k in view.summary %}<span>{{ _(k) }} {{ localize(total[k]) }}</span>{% endfor %}
-{% if page>1 %}<a href="{{ change(page=page-1) }}">← {{ _('Previous page') }}</a>{% endif %}
+{% for k in summary_keys|default(view.summary) %}<span>{{ _(k) }} {{ localize(total[k]) }}</span>{% endfor %}
+{% if page>1 %}<a href="{{ change(page=page-1, cursor=none, last_group=none) }}">← {{ _('Previous page') }}</a>{% endif %}
 <span data-status aria-live="polite"></span>
-{% if page*size<total.total_rows %}<a data-next href="{{ change(page=page+1) }}">{{ _('Next page') }} →</a>{% endif %}
+{% if next_cursor_url %}<a data-next href="{{ next_cursor_url }}">{{ _('Next page') }} →</a>{% endif %}
 </footer></div>
 {% endblock %}

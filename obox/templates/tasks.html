@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container-xl py-4">
+  <h2 class="mb-3">{{ _('Background jobs') }}</h2>
+  <div class="card mb-4">
+    <div class="card-header"><h3 class="card-title">{{ _('Workers') }}</h3></div>
+    <div class="table-responsive">
+      <table class="table table-vcenter card-table">
+        <thead>
+          <tr>
+            <th>{{ _('Worker') }}</th>
+            <th>{{ _('Host') }}</th>
+            <th>{{ _('Queues') }}</th>
+            <th>{{ _('Status') }}</th>
+            <th>{{ _('Last heartbeat') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for w in workers %}
+          <tr>
+            <td><code>{{ w.worker_id }}</code></td>
+            <td>{{ w.hostname }}</td>
+            <td>{{ w.queues }}</td>
+            <td><span class="badge bg-{{ 'success' if w.status == 'online' else 'secondary' }}-lt">{{ w.status }}</span></td>
+            <td>{{ localize(w.last_heartbeat) }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="text-secondary">{{ _('No active workers.') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3 class="card-title">{{ _('Tasks') }}</h3></div>
+    <div class="table-responsive">
+      <table class="table table-vcenter card-table">
+        <thead>
+          <tr>
+            <th>{{ _('Task') }}</th>
+            <th>{{ _('Queue') }}</th>
+            <th>{{ _('State') }}</th>
+            <th>{{ _('Progress') }}</th>
+            <th>{{ _('Attempts') }}</th>
+            <th>{{ _('Created') }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in tasks %}
+          <tr>
+            <td>{{ t.name }}<div class="text-secondary small"><code>{{ t.task_id[:12] }}</code></div></td>
+            <td>{{ t.queue }}</td>
+            <td><span class="badge bg-{{ 'success' if t.state == 'SUCCESS' else ('danger' if t.state == 'FAILURE' else 'info') }}-lt">{{ t.state }}</span></td>
+            <td>{{ t.progress }}%</td>
+            <td>{{ t.attempts }}/{{ t.max_retries }}</td>
+            <td>{{ localize(t.created_at) }}</td>
+            <td class="text-end">
+              <div class="d-flex gap-1 justify-content-end">
+                {% if t.state in ('FAILURE', 'REVOKED') %}
+                <form method="post" action="{{ url_for('obox.tasks.retry', task_id=t.task_id) }}">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <button type="submit" class="btn btn-sm btn-outline-primary">{{ _('Retry') }}</button>
+                </form>
+                {% endif %}
+                {% if t.state in ('PENDING', 'RETRY', 'RECEIVED') %}
+                <form method="post" action="{{ url_for('obox.tasks.revoke', task_id=t.task_id) }}">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">{{ _('Revoke') }}</button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="text-secondary">{{ _('No tasks yet.') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

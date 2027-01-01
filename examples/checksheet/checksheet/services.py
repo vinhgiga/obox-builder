@@ -1,7 +1,8 @@
 from datetime import UTC, datetime, time, timedelta
 
 from dateutil.rrule import rrulestr
-from fastapi import HTTPException
+from obox import ValidationError
+from obox.db import reorder
 from obox.query import Predicate, Today
 from obox.uploads import purge
 from sqlalchemy import inspect
@@ -19,17 +20,7 @@ class TemplateService:
         ]
         if not changed or (not removed and all(item.id is None for item in changed)):
             return
-        used = {item.order for item in [*template.items, *removed]}
-        for item in changed:
-            used.update(inspect(item).attrs.order.history.deleted)
-        orders = [item.order for item in changed]
-        temporary = min(used)
-        for item in changed:
-            temporary -= 1
-            item.order = temporary
-        await ctx.db.flush()
-        for item, order in zip(changed, orders, strict=True):
-            item.order = order
+        await reorder(ctx.db, template.items, field="order")
 
 
 class ExecutionService:
@@ -51,7 +42,7 @@ class ExecutionService:
             )
         )
         if not ids:
-            raise HTTPException(422, "Biểu mẫu chưa có hạng mục")
+            raise ValidationError("Biểu mẫu chưa có hạng mục")
         for key in ids:
             ctx.add(ExecutionItem(execution_id=execution.id, template_item_id=key))
 
@@ -95,10 +86,10 @@ class ScheduleService:
         if not pattern.startswith("DTSTART:") or not any(
             "FREQ=" + f in pattern for f in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY")
         ):
-            raise HTTPException(422, "Cần DTSTART và RRULE theo ngày, tuần, tháng hoặc năm")
+            raise ValidationError("Cần DTSTART và RRULE theo ngày, tuần, tháng hoặc năm")
         lines = pattern.strip().splitlines()
         if len(lines) != 2 or not lines[1].startswith("RRULE:") or len(pattern) > 512:
-            raise HTTPException(422, "Lịch không hợp lệ")
+            raise ValidationError("Lịch không hợp lệ")
         parts = lines[1][6:].split(";")
         fields = dict(x.split("=", 1) for x in parts)
         if (
@@ -107,7 +98,7 @@ class ScheduleService:
             or int(fields.get("INTERVAL", 1)) < 1
             or fields.keys() & {"BYSECOND", "BYMINUTE", "BYHOUR"}
         ):
-            raise HTTPException(422, "Lịch không hợp lệ")
+            raise ValidationError("Lịch không hợp lệ")
         rule = rrulestr(pattern, ignoretz=True)
         start = datetime.combine(ctx.today(), time.min)
         dates = {

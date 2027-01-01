@@ -174,8 +174,8 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
             await db.commit()
             id1, id2, id3, id4 = k1.id, k2.id, k3.id, k4.id
 
-        # GET /new renders tree grouped by category > code, respects where=, shows search & required
-        page = await t.get(f"/tsapp/ts_schedule/new?initial.kit_id={id1}&initial.kit_id={id3}")
+        # GET /create renders tree grouped by category > code, respects where=, shows search
+        page = await t.get(f"/tsapp/ts_schedule/create?initial.kit_id={id1}&initial.kit_id={id3}")
         assert page.status_code == 200
         assert '<obox-picker data-field="kit_id">' in page.text
         assert '<ul class="obox-picker-tree">' in page.text
@@ -200,7 +200,7 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
 
         # Missing required selection -> 422 with field error
         missing = await t.post(
-            "/tsapp/ts_schedule/new",
+            "/tsapp/ts_schedule/create",
             data={"title": "Weekly"},
             headers={"HX-Request": "true"},
         )
@@ -210,7 +210,7 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
         # Inactive / filtered-out kit or nonexistent kit -> 422
         for bad_ids in ([str(id4)], [str(id1), "99999"], ["not-an-int"]):
             bad = await t.post(
-                "/tsapp/ts_schedule/new",
+                "/tsapp/ts_schedule/create",
                 data={"kit_id": bad_ids, "title": "Weekly"},
                 headers={"HX-Request": "true"},
             )
@@ -220,7 +220,7 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
         # Atomic rollback when second item fails before_create
         fail_on_kit.append(id2)
         failed = await t.post(
-            "/tsapp/ts_schedule/new",
+            "/tsapp/ts_schedule/create",
             data={"kit_id": [str(id1), str(id2)], "title": "Rollback"},
             headers={"HX-Request": "true"},
         )
@@ -234,7 +234,7 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
 
         # Submitting multiple kits (with duplicate) creates N deduplicated schedules
         created = await t.post(
-            "/tsapp/ts_schedule/new",
+            "/tsapp/ts_schedule/create",
             data={"kit_id": [str(id1), str(id3), str(id1)], "title": "Monthly"},
         )
         assert created.status_code == 303
@@ -246,35 +246,35 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
             assert [(s.kit_id, s.title) for s in schedules] == [(id1, "Monthly"), (id3, "Monthly")]
             first_schedule_id = schedules[0].id
 
-        # save_add redirects to /new; save_continue with N>1 redirects to list
+        # save_add redirects to /create; save_continue with N>1 redirects to list
         add_more = await t.post(
-            "/tsapp/ts_schedule/new",
+            "/tsapp/ts_schedule/create",
             data={"kit_id": [str(id1), str(id2)], "title": "Again", "intent": "save_add"},
         )
         assert add_more.status_code == 303
-        assert add_more.headers["location"] == "/tsapp/ts_schedule/new"
+        assert add_more.headers["location"] == "/tsapp/ts_schedule/create"
 
         multi_edit = await t.post(
-            "/tsapp/ts_schedule/new",
+            "/tsapp/ts_schedule/create",
             data={"kit_id": [str(id1), str(id2)], "title": "MultiEdit", "intent": "save_continue"},
         )
         assert multi_edit.status_code == 303
         assert multi_edit.headers["location"] == "/tsapp/ts_schedule"
 
-        # Single selection with intent="save_continue" still opens the created record's edit page
+        # Single selection with intent="save_continue" still opens the created record's update page
         single_edit = await t.post(
-            "/tsapp/ts_schedule/new",
+            "/tsapp/ts_schedule/create",
             data={"kit_id": [str(id2)], "title": "SingleEdit", "intent": "save_continue"},
         )
         assert single_edit.status_code == 303
-        assert single_edit.headers["location"].endswith("/edit")
+        assert single_edit.headers["location"].endswith("/update")
 
         # Read and Update actions remain single-FK
         read_res = await t.get(f"/tsapp/ts_schedule/{first_schedule_id}")
         assert read_res.status_code == 200
         assert "FE-02" in read_res.text
 
-        edit_res = await t.get(f"/tsapp/ts_schedule/{first_schedule_id}/edit")
+        edit_res = await t.get(f"/tsapp/ts_schedule/{first_schedule_id}/update")
         assert edit_res.status_code == 200
         assert '<select id="input-kit_id"' in edit_res.text
         assert "FE-INACTIVE" not in edit_res.text
@@ -439,5 +439,5 @@ def test_tree_select_startup_validation(monkeypatch):
         fields = ["kit_id", "title"]
         form_overrides = {"kit_id": Select(where={"nope": 1})}
 
-    with pytest.raises(ValueError, match="Unknown field"):
+    with pytest.raises(ValueError, match="Unknown filter field"):
         check_invalid(BadSelectWhere)

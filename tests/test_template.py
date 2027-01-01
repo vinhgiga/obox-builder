@@ -6,16 +6,19 @@ from test_app import EDIT as EXECUTION_EDIT
 from test_app import create, form
 
 BASE = "/checksheet/template"
-EDIT = BASE + "/1/edit"
+EDIT = BASE + "/1/update"
 
 
 async def test_record_neighbors(client):
     await create(client)
     response = await client.get("/checksheet/execution?sort=item.code&_neighbors=1")
     assert response.json() == [None, None]
-    await client.post(BASE + "/new", data={"name": "Monthly"})
-    assert (await client.get(BASE + "?sort=name&_neighbors=1")).json() == [BASE + "/2/edit", None]
-    assert (await client.get(BASE + "?sort=-name&_neighbors=1")).json() == [None, BASE + "/2/edit"]
+    await client.post(BASE + "/create", data={"name": "Monthly"})
+    assert (await client.get(BASE + "?sort=name&_neighbors=1")).json() == [BASE + "/2/update", None]
+    assert (await client.get(BASE + "?sort=-name&_neighbors=1")).json() == [
+        None,
+        BASE + "/2/update",
+    ]
     assert (await client.get(BASE + "?_neighbors=99")).json() == [None, None]
 
 
@@ -46,7 +49,7 @@ async def test_named_saves(client, monkeypatch):
 
 async def test_create_and_continue(client):
     response = await client.post(
-        BASE + "/new",
+        BASE + "/create",
         headers={"HX-Request": "true"},
         data={
             "name": "Monthly",
@@ -58,7 +61,7 @@ async def test_create_and_continue(client):
     )
     assert response.status_code == 204
     saved = json.loads(response.headers["HX-Trigger"])["obox:saved"]
-    assert saved["next_url"] == BASE + "/2/edit"
+    assert saved["next_url"] == BASE + "/2/update"
     page = (await client.get(saved["next_url"])).text
     assert 'value="Battery"' in page
     assert 'name="items-0-id"' in page
@@ -94,7 +97,7 @@ async def test_edit_reorder_and_replace(client):
             "intent": "save_add",
         },
     )
-    assert response.headers["location"] == BASE + "/new"
+    assert response.headers["location"] == BASE + "/create"
     page = (await client.get(BASE + "/1")).text
     assert "Noise" not in page
     assert page.index("Battery") < page.index("Oil level")

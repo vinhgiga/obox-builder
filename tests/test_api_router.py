@@ -198,11 +198,17 @@ async def test_api_router_webhooks_nested_custom_route_and_plain_fallback(make_c
         c.app.include_router(webhooks)
         c.app.include_router(parent)
 
-        # Plain FastAPI route fallback using CurrentContext + require() directly
-        @c.app.post("/plain/items", dependencies=[Depends(require("checksheet.item.create"))])
+        # Plain FastAPI sub-app fallback using CurrentContext + require() directly (§29)
+        from fastapi import FastAPI
+
+        plain_api = FastAPI(openapi_url=None)
+
+        @plain_api.post("/items", dependencies=[Depends(require("checksheet.item.create"))])
         async def plain_create(ctx: CurrentContext):
             ctx.add(Item(code="PLN1", category="P", name="Plain"))
             return {"created": "PLN1"}
+
+        c.app.mount_fastapi("/plain", plain_api)
 
         # Public webhook works anonymously without CSRF
         hook = await c.post("/hooks/ping")

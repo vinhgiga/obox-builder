@@ -35,7 +35,7 @@ async def test_schedule_rollback(client):
         "item_id": 1,
         "interval_pattern": f"DTSTART:{c.today:%Y%m%d}\nRRULE:FREQ=WEEKLY",
     }
-    assert (await c.post("/checksheet/schedule/new", data=data)).status_code == 422
+    assert (await c.post("/checksheet/schedule/create", data=data)).status_code == 422
     async with c.reg.database.session() as db:
         assert not await db.scalar(select(Schedule))
         assert not await db.scalar(select(Execution))
@@ -43,10 +43,11 @@ async def test_schedule_rollback(client):
 
 async def test_password_and_redirect(client):
     c = client
-    old_session = c.cookies.get("session")
+    cookie_name = c.reg.settings.SESSION_COOKIE_NAME
+    old_session = c.cookies.get(cookie_name)
     assert (
         await c.post("/auth/password", data={"old": "test-password", "password": "new-password"})
     ).status_code == 303
     c.cookies.clear()
-    c.cookies.set("session", old_session, domain="test.local")
+    c.cookies.set(cookie_name, old_session, domain="test.local")
     assert (await c.get("/checksheet/execution")).status_code == 303

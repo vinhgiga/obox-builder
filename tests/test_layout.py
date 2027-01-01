@@ -172,7 +172,7 @@ async def test_table_sortable(make_client, monkeypatch):
         desc = (await client.get("/checksheet/query/_c/items_table?items_table_sort=-code")).text
         assert desc.index("Motor") < desc.index("Alpha")
         bad = await client.get("/checksheet/query/_c/items_table?items_table_sort=invalid")
-        assert bad.status_code == 422
+        assert bad.status_code == 400
 
 
 async def test_bulk_modal_with_layout_and_validation(client, monkeypatch):

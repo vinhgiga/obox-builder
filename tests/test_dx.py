@@ -9,7 +9,6 @@ from types import ModuleType
 
 import obox
 import pytest
-import settings
 from checksheet.models import Item
 from obox import (
     Choices,
@@ -34,6 +33,8 @@ from obox.testing import TestApp
 from obox.ui import Button, Group, Inline, Link, Save, SegmentedControl, Select
 from obox.uploads import attachments
 from sqlalchemy import select
+
+import settings
 
 
 class TicketStatus(Choices):
@@ -205,7 +206,7 @@ async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
         assert "In Progress (1)" in grouped.text
 
         # CreateView renders row tuples and SegmentedControl auto-colors
-        new_res = await t.get("/dxapp/dx_ticket/new")
+        new_res = await t.get("/dxapp/dx_ticket/create")
         assert new_res.status_code == 200
         assert '<div class="row g-3">' in new_res.text
         assert "btn-outline-blue" in new_res.text
@@ -215,7 +216,7 @@ async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
 
         # Create via form with attachment works and attachment download honors view fields
         created = await t.post(
-            "/dxapp/dx_ticket/new",
+            "/dxapp/dx_ticket/create",
             data={
                 "code": "T-2",
                 "title": "New ticket",
@@ -685,11 +686,14 @@ async def test_testing_harness_helpers(tmp_path):
     installed = []
 
     def extra_setup(app):
+        from starlette.responses import JSONResponse
+
         installed.append(True)
 
-        @app.get("/ping")
-        async def ping():
-            return {"pong": True}
+        async def ping(request):
+            return JSONResponse({"pong": True})
+
+        app.add_route("/ping", ping, methods=["GET"])
 
     async with TestApp(settings, tmp_path=tmp_path, setup=extra_setup) as t:
         assert installed == [True]
