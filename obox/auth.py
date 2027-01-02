@@ -401,51 +401,46 @@ async def identify_session(ctx: Context) -> None:
         ctx.grants = await load_user_grants(ctx.db, user.id)
 
 
+def _is_expired(dt: datetime | None) -> bool:
+    if dt is None:
+        return False
+    exp = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+    return datetime.now(UTC) >= exp
+
+
 async def authenticate_bearer(ctx: Context, raw_token: str) -> bool:
     """Authenticate an API request using `Authorization: Bearer <token>` (§24)."""
     if not raw_token:
         return False
-    digest = hash_token(raw_token)
-    token = await ctx.db.scalar(select(APIToken).where(APIToken.token_hash == digest))
-    if token is None or token.revoked_at is not None:
+    token = await ctx.db.scalar(
+        select(APIToken).where(APIToken.token_hash == hash_token(raw_token))
+    )
+    if token is None or token.revoked_at is not None or _is_expired(token.expires_at):
         return False
-    now = datetime.now(UTC)
-    if token.expires_at is not None:
-        exp = (
-            token.expires_at.replace(tzinfo=UTC)
-            if token.expires_at.tzinfo is None
-            else token.expires_at
-        )
-        if now >= exp:
-            return False
-    user_cls = ctx.reg.user_model
-    user = await ctx.db.get(user_cls, token.user_id)
+    user = await ctx.db.get(ctx.reg.user_model, token.user_id)
     if user is None or not user.is_active:
         return False
-
     user_grants = await load_user_grants(ctx.db, user.id)
-    token_perms = token.permissions
     ctx.user = user
     ctx.api_token = token
-    if token_perms is not None:
-        # Token restricts permissions (never escalates beyond what the user can do)
-        if user.is_superuser:
-            ctx.grants = set(token_perms)
-            ctx.token_restricted = True
-        else:
-            allowed: set[str] = set()
-            for p in token_perms:
+    if (token_perms := token.permissions) is not None:
+        ctx.token_restricted = True
+        ctx.grants = (
+            set(token_perms)
+            if user.is_superuser
+            else {
+                p
+                for p in token_perms
                 if any(
                     g == p or g == "*" or (g.endswith(".*") and p.startswith(g[:-1]))
                     for g in user_grants
-                ):
-                    allowed.add(p)
-            ctx.grants = allowed
-            ctx.token_restricted = True
+                )
+            }
+        )
     else:
         ctx.grants = user_grants
         ctx.token_restricted = False
-    token.last_used_at = now
+    token.last_used_at = datetime.now(UTC)
     await ctx.db.flush()
     return True
 
@@ -539,35 +534,28 @@ async def request_password_reset(ctx: Context, identifier: str) -> str | None:
 
 
 async def complete_password_reset(
-    ctx: Context,
-    raw_token: str,
-    new_password: str,
+    ctx: Context, raw_token: str, new_password: str
 ) -> tuple[bool, list[str]]:
     """Consume a single-use password reset token, update password, revoke sessions & API tokens."""
+    invalid = [ctx.locale.gettext("Invalid or expired reset link.")]
     if not raw_token:
-        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
-    digest = hash_token(raw_token)
+        return False, invalid
     rec = await ctx.db.scalar(
-        select(PasswordResetToken).where(PasswordResetToken.token_hash == digest)
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(raw_token))
     )
-    now = datetime.now(UTC)
-    if rec is None or rec.used_at is not None:
-        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
-    exp = rec.expires_at.replace(tzinfo=UTC) if rec.expires_at.tzinfo is None else rec.expires_at
-    if now >= exp:
-        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
+    if rec is None or rec.used_at is not None or _is_expired(rec.expires_at):
+        return False, invalid
     user = await ctx.db.get(ctx.reg.user_model, rec.user_id)
     if user is None or not user.is_active:
-        return False, [ctx.locale.gettext("Invalid or expired reset link.")]
-    errors = await ctx.check_password(new_password, user)
-    if errors:
+        return False, invalid
+    if errors := await ctx.check_password(new_password, user):
         return False, errors
     backend = next((b for b in ctx.reg.auth_backends if b.can_change_password), None)
     if backend is None:
         return False, [ctx.locale.gettext("Password changes are not enabled.")]
     await backend.set_password(ctx, user, new_password)
     user.session_version += 1
-    rec.used_at = now
+    rec.used_at = datetime.now(UTC)
     await ctx.db.flush()
     await revoke_user_sessions(ctx.db, user.id)
     await revoke_user_tokens(ctx.db, user.id)
@@ -609,25 +597,27 @@ async def login(
 
 class UserService(ModelService[User], model=User):
     async def after_create(self, obj: User) -> None:
-        ctx = self._get_ctx()
-        if "auth.user_roles." + str(id(obj)) in ctx.memo:
-            await save_user_roles(ctx, obj)
+        await self._sync_roles(obj)
 
     async def after_update(self, obj: User) -> None:
+        await self._sync_roles(obj)
+
+    async def _sync_roles(self, obj: User) -> None:
         ctx = self._get_ctx()
-        if "auth.user_roles." + str(id(obj)) in ctx.memo:
+        if f"auth.user_roles.{id(obj)}" in ctx.memo:
             await save_user_roles(ctx, obj)
 
 
 class RoleService(ModelService[Role], model=Role):
     async def after_create(self, obj: Role) -> None:
-        ctx = self._get_ctx()
-        if "auth.role_permissions." + str(id(obj)) in ctx.memo:
-            await save_role_permissions(ctx, obj)
+        await self._sync_perms(obj)
 
     async def after_update(self, obj: Role) -> None:
+        await self._sync_perms(obj)
+
+    async def _sync_perms(self, obj: Role) -> None:
         ctx = self._get_ctx()
-        if "auth.role_permissions." + str(id(obj)) in ctx.memo:
+        if f"auth.role_permissions.{id(obj)}" in ctx.memo:
             await save_role_permissions(ctx, obj)
 
     async def before_delete(self, obj: Role) -> None:
@@ -728,8 +718,7 @@ async def user_context(ctx: Context, obj: User) -> dict[str, Any]:
 
 
 async def save_user(ctx: Context, obj: User, *, creating: bool) -> None:
-    password = ctx.text("password")
-    confirmation = ctx.text("confirm_password")
+    password, confirmation = ctx.text("password"), ctx.text("confirm_password")
     backend = ctx.reg.auth_backend
     history = inspect(obj).attrs.is_active.history
     sensitive = password or any(
@@ -738,22 +727,24 @@ async def save_user(ctx: Context, obj: User, *, creating: bool) -> None:
     if not creating:
         if obj.is_superuser and not ctx.user.is_superuser:
             raise HTTPException(403)
-        if not obj.is_active:
-            if obj.id == ctx.user.id:
-                raise HTTPException(403)
-            if obj.is_superuser and not await ctx.db.scalar(
-                select(User.id)
-                .where(User.id != obj.id, User.is_superuser, User.is_active)
-                .with_for_update()
-            ):
-                raise HTTPException(403)
+        if not obj.is_active and (
+            obj.id == ctx.user.id
+            or (
+                obj.is_superuser
+                and not await ctx.db.scalar(
+                    select(User.id)
+                    .where(User.id != obj.id, User.is_superuser, User.is_active)
+                    .with_for_update()
+                )
+            )
+        ):
+            raise HTTPException(403)
     if backend.can_change_password and ((creating and backend.password_required) or password):
         if not password:
             raise HTTPException(422, "Password is required.")
         if password != confirmation:
             raise HTTPException(422, "Passwords do not match")
-        errors = await ctx.check_password(password, obj)
-        if errors:
+        if errors := await ctx.check_password(password, obj):
             raise HTTPException(422, " ".join(errors))
         await backend.set_password(ctx, obj, password)
         if not creating:
@@ -768,9 +759,8 @@ async def save_user(ctx: Context, obj: User, *, creating: bool) -> None:
         obj.session_version += 1
         await revoke_user_sessions(ctx.db, obj.id)
 
-    raw_roles = ctx.form.getlist("roles")
     role_ids: set[int] = set()
-    for value in raw_roles:
+    for value in ctx.form.getlist("roles"):
         if (
             not isinstance(value, str)
             or not value.isdecimal()
@@ -779,9 +769,11 @@ async def save_user(ctx: Context, obj: User, *, creating: bool) -> None:
         ):
             raise HTTPException(422, "Invalid role selection.")
         role_ids.add(int(value))
-    valid_ids: set[int] = set()
-    if role_ids:
-        valid_ids = set[int](await ctx.db.scalars(select(Role.id).where(Role.id.in_(role_ids))))
+    valid_ids = (
+        set[int](await ctx.db.scalars(select(Role.id).where(Role.id.in_(role_ids))))
+        if role_ids
+        else set[int]()
+    )
     if valid_ids != role_ids:
         raise HTTPException(422, "Invalid role selection.")
     if not ctx.user.is_superuser:
@@ -790,11 +782,11 @@ async def save_user(ctx: Context, obj: User, *, creating: bool) -> None:
             if not creating
             else set[int]()
         )
-        changed = assigned ^ role_ids
-        if not creating and sensitive:
-            changed |= assigned
+        changed: set[int] = (assigned ^ role_ids) | (
+            assigned if not creating and sensitive else set[int]()
+        )
         await check_roles(ctx, changed)
-    ctx.memo["auth.user_roles." + str(id(obj))] = role_ids
+    ctx.memo[f"auth.user_roles.{id(obj)}"] = role_ids
 
 
 async def check_roles(ctx: Context, ids: set[int]) -> None:

@@ -157,12 +157,42 @@ def _table_name_for(cls: type[Model]) -> str:
     return vars(cls).get("__tablename__") or (label(cls) + "_" + snake(cls.__name__))
 
 
+def _soft_unique_index(tname: str, cols: Sequence[str]) -> Index:
+    return Index(
+        f"uq_{tname}_{'_'.join(cols)}",
+        *cols,
+        unique=True,
+        postgresql_where=text("deleted_at IS NULL"),
+        sqlite_where=text("deleted_at IS NULL"),
+    )
+
+
+def _str_list(v: Any) -> list[str]:
+    return [str(x) for x in v]
+
+
+def _str_set(v: Any) -> set[str]:
+    return {str(x) for x in v}
+
+
+_MODEL_CONFIG_FIELDS: tuple[tuple[str, str, Any], ...] = (
+    ("label", "__label__", str),
+    ("table", "__tablename__", str),
+    ("database", "__database__", str),
+    ("ordering", "__ordering__", _str_list),
+    ("history", "__history__", bool),
+    ("history_exclude", "__history_exclude__", _str_set),
+    ("comments", "__comments__", bool),
+    ("managed", "__managed__", bool),
+    ("public_fields", "__public_fields__", _str_set),
+)
+
+
 def _apply_model_config(cls: type[Model], raw_cfg: object, *, soft_delete: bool) -> bool:
     if not isinstance(raw_cfg, Mapping):
         raise TypeError(f"{cls.__name__}.model_config must be a mapping")
     cfg = cast("Mapping[str, Any]", raw_cfg)
-    unknown = set(cfg) - _MODEL_CONFIG_KEYS
-    if unknown:
+    if unknown := set(cfg) - _MODEL_CONFIG_KEYS:
         raise ValueError(f"{cls.__name__}.model_config has unknown keys: {sorted(unknown)}")
     ns = vars(cls)
     for cfg_key, dunder in _MODEL_CONFIG_DUNDERS:
@@ -170,56 +200,29 @@ def _apply_model_config(cls: type[Model], raw_cfg: object, *, soft_delete: bool)
             raise ValueError(f"{cls.__name__}: set either model_config[{cfg_key!r}] or {dunder}")
     if "resource" in cfg and "source" in cfg:
         raise ValueError(f"{cls.__name__}: set either model_config['resource'] or 'source'")
-    has_label = "label" in cfg
-    if has_label:
-        cls.__label__ = str(cfg["label"])
-    for cfg_key, dunder in (("table", "__tablename__"), ("database", "__database__")):
+    for cfg_key, dunder, conv in _MODEL_CONFIG_FIELDS:
         if cfg_key in cfg:
-            setattr(cls, dunder, str(cfg[cfg_key]))
+            setattr(cls, dunder, conv(cfg[cfg_key]))
     if "resource" in cfg or "source" in cfg:
-        val = str(cfg["resource"] if "resource" in cfg else cfg["source"])
-        cls.__resource__ = cls.__source__ = val
-    if "ordering" in cfg:
-        cls.__ordering__ = [str(item) for item in cfg["ordering"]]
-    if "history" in cfg:
-        cls.__history__ = bool(cfg["history"])
-    if "history_exclude" in cfg:
-        cls.__history_exclude__ = {str(x) for x in cfg["history_exclude"]}
-    if "comments" in cfg:
-        cls.__comments__ = bool(cfg["comments"])
-    if "managed" in cfg:
-        cls.__managed__ = bool(cfg["managed"])
-    if "public_fields" in cfg:
-        cls.__public_fields__ = {str(x) for x in cfg["public_fields"]}
+        cls.__resource__ = cls.__source__ = str(cfg.get("resource", cfg.get("source")))
 
     table_items: list[Any] = []
     tname = _table_name_for(cls)
-    if "unique" in cfg:
-        for group in cfg["unique"]:
-            col_names = [str(c) for c in group]
-            if not col_names:
-                raise ValueError(f"{cls.__name__}.model_config['unique']: empty entry")
-            if soft_delete:
-                table_items.append(
-                    Index(
-                        f"uq_{tname}_{'_'.join(col_names)}",
-                        *col_names,
-                        unique=True,
-                        postgresql_where=text("deleted_at IS NULL"),
-                        sqlite_where=text("deleted_at IS NULL"),
-                    )
-                )
-            else:
-                table_items.append(UniqueConstraint(*col_names))
-    if "indexes" in cfg:
-        for idx_spec in cfg["indexes"]:
-            col_names = [idx_spec] if isinstance(idx_spec, str) else [str(c) for c in idx_spec]
-            if not col_names:
-                raise ValueError(f"{cls.__name__}.model_config['indexes']: empty entry")
-            table_items.append(Index(f"ix_{tname}_{'_'.join(col_names)}", *col_names))
+    for group in cfg.get("unique", ()):
+        col_names = [str(c) for c in group]
+        if not col_names:
+            raise ValueError(f"{cls.__name__}.model_config['unique']: empty entry")
+        table_items.append(
+            _soft_unique_index(tname, col_names) if soft_delete else UniqueConstraint(*col_names)
+        )
+    for idx_spec in cfg.get("indexes", ()):
+        col_names = [idx_spec] if isinstance(idx_spec, str) else [str(c) for c in idx_spec]
+        if not col_names:
+            raise ValueError(f"{cls.__name__}.model_config['indexes']: empty entry")
+        table_items.append(Index(f"ix_{tname}_{'_'.join(col_names)}", *col_names))
     if table_items:
         _merge_table_args(cls, table_items)
-    return has_label
+    return "label" in cfg
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -444,15 +447,7 @@ class Model(DeclarativeBase):
                 mapped_col.column.append_foreign_key(ForeignKey(fk_ref, ondelete=ondelete))
             if soft_delete and not is_abstract and mapped_col.column.unique:
                 mapped_col.column.unique = False
-                soft_unique_indexes.append(
-                    Index(
-                        f"uq_{tname}_{name}",
-                        name,
-                        unique=True,
-                        postgresql_where=text("deleted_at IS NULL"),
-                        sqlite_where=text("deleted_at IS NULL"),
-                    )
-                )
+                soft_unique_indexes.append(_soft_unique_index(tname, [name]))
         if soft_unique_indexes:
             _merge_table_args(cls, soft_unique_indexes)
 
@@ -604,56 +599,38 @@ async def reorder(
     *,
     field: str = "order",
 ) -> None:
-    """Safely reorder rows subject to a unique (scope, order) constraint in two steps (§4.18).
-
-    Works reliably on both PostgreSQL and SQLite by temporarily moving changed rows to
-    non-colliding negative values, flushing, and then assigning final positions.
-    """
+    """Safely reorder rows subject to a unique (scope, order) constraint in two steps (§4.18)."""
     item_list = list(items)
     if not item_list:
         return
     item_cls = type(item_list[0])
-    if orders is None:
-        # Derive target orders from current attributes of modified items
-        target_orders = [int(getattr(item, field)) for item in item_list]
-        changed: list[tuple[Model, int]] = []
-        used: set[int] = set()
-        for item, target in zip(item_list, target_orders, strict=True):
-            used.add(target)
-            state = inspect(item)
-            hist = state.attrs[field].history
+    if orders is not None and len(orders) != len(item_list):
+        raise ValueError("orders must match the length of items")
+    target_orders = (
+        [int(getattr(item, field)) for item in item_list]
+        if orders is None
+        else [int(o) for o in orders]
+    )
+    used: set[int] = set(target_orders) | {
+        int(val)
+        for deleted_obj in db.deleted
+        if isinstance(deleted_obj, item_cls)
+        and (val := getattr(deleted_obj, field, None)) is not None
+    }
+    changed: list[tuple[Model, int]] = []
+    for item, target in zip(item_list, target_orders, strict=True):
+        if orders is None:
+            hist = inspect(item).attrs[field].history
             used.update(int(v) for v in hist.deleted if v is not None)
             if hist.has_changes():
                 changed.append((item, target))
-        for deleted_obj in db.deleted:
-            if isinstance(deleted_obj, item_cls):
-                val = getattr(deleted_obj, field, None)
-                if val is not None:
-                    used.add(int(val))
-        if not changed:
-            return
-    else:
-        if len(orders) != len(item_list):
-            raise ValueError("orders must match the length of items")
-        target_orders = [int(o) for o in orders]
-        used = set(target_orders)
-        for item in item_list:
-            cur = getattr(item, field, None)
-            if cur is not None:
+        else:
+            if (cur := getattr(item, field, None)) is not None:
                 used.add(int(cur))
-        for deleted_obj in db.deleted:
-            if isinstance(deleted_obj, item_cls):
-                val = getattr(deleted_obj, field, None)
-                if val is not None:
-                    used.add(int(val))
-        changed = [
-            (item, target)
-            for item, target in zip(item_list, target_orders, strict=True)
-            if getattr(item, field, None) != target
-        ]
-        if not changed:
-            return
-
+            if cur != target:
+                changed.append((item, target))
+    if not changed:
+        return
     temp = min(used, default=0) - 1
     for item, _ in changed:
         setattr(item, field, temp)

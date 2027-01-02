@@ -1004,44 +1004,42 @@ def _render_node(
         )
     if isinstance(node, (ui.Modal, ui.Drawer)):
         title_id = f"{node.id}-title"
-        body = render_children(node.children)
-        if isinstance(node, ui.Modal):
-            return Markup(
-                '<dialog id="{}" class="obox-modal modal-{}" closedby="{}" aria-labelledby="{}">'
-                '<div class="card border-0 m-0">'
-                '<div class="card-header d-flex justify-content-between">'
-                '<h1 id="{}" class="h3 m-0">{}</h1>'
-                '<button type="button" class="btn-close" command="close" '
-                'commandfor="{}" aria-label="{}"></button>'
-                '</div><div class="card-body">{}</div></div></dialog>'
-            ).format(
-                node.id,
-                node.size,
-                node.closedby,
-                title_id,
-                title_id,
-                ctx.locale.gettext(node.title),
-                node.id,
-                ctx.locale.gettext("Close"),
-                body,
-            )
+        is_modal = isinstance(node, ui.Modal)
+        dlg_cls = (
+            f"obox-modal modal-{node.size}"
+            if is_modal
+            else f"obox-drawer obox-drawer-{node.position}"
+        )
+        dlg_attr = (
+            Markup('closedby="{}"').format(node.closedby) if is_modal else Markup('popover="auto"')
+        )
+        close_attr = (
+            Markup('command="close" commandfor="{}"').format(node.id)
+            if is_modal
+            else Markup('popovertarget="{}" popovertargetaction="hide"').format(node.id)
+        )
         return Markup(
-            '<dialog id="{}" class="obox-drawer obox-drawer-{}" popover="auto" '
-            'aria-labelledby="{}"><div class="card border-0 h-100">'
+            '<dialog id="{}" class="{}" {} aria-labelledby="{}">'
+            '<div class="card border-0 {}">'
             '<div class="card-header d-flex justify-content-between">'
-            '<h2 id="{}" class="h4 m-0">{}</h2>'
-            '<button type="button" class="btn-close" popovertarget="{}" '
-            'popovertargetaction="hide" aria-label="{}"></button>'
-            '</div><div class="card-body overflow-auto">{}</div></div></dialog>'
+            '<{} id="{}" class="{} m-0">{}</{}>'
+            '<button type="button" class="btn-close" {} aria-label="{}"></button>'
+            '</div><div class="card-body{}">{}</div></div></dialog>'
         ).format(
             node.id,
-            node.position,
+            dlg_cls,
+            dlg_attr,
             title_id,
+            "m-0" if is_modal else "h-100",
+            "h1" if is_modal else "h2",
             title_id,
+            "h3" if is_modal else "h4",
             ctx.locale.gettext(node.title),
-            node.id,
+            "h1" if is_modal else "h2",
+            close_attr,
             ctx.locale.gettext("Close"),
-            body,
+            "" if is_modal else " overflow-auto",
+            render_children(node.children),
         )
     if isinstance(node, ui.Card):
         cls = theme.join_classes(

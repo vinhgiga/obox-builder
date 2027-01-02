@@ -594,20 +594,23 @@ def derive(app: str, resource: str, action: str, *, base_path: str | None = None
 def _normalize_methods(raw: Any, owner: str) -> tuple[str, ...]:
     if isinstance(raw, str) or not isinstance(raw, Sequence) or not raw:
         raise TypeError(f"{owner}: methods must be a non-empty sequence")
-    items = cast("Sequence[Any]", raw)
-    methods = tuple(dict.fromkeys(str(m).upper() for m in items))
+    methods = tuple(dict.fromkeys(str(m).upper() for m in cast("Sequence[Any]", raw)))
     if not set(methods) <= HTTP_METHODS:
         raise ValueError(f"{owner}: invalid HTTP methods {raw!r}")
     return methods
 
 
 def route(**opts: Any) -> Callable[[Any], Any]:
-    """Register a Page subclass or view function as an Obox route (§3, §15.5)."""
+    """Register a View subclass or view function as an Obox route (§3, §15.5)."""
     allowed_keys = {"path", "perm", "name", "public", "methods", "csrf", "api", "label"}
     if opts.keys() - allowed_keys:
         raise TypeError(opts)
-    if opts.get("public") and "perm" in opts and opts["perm"] is not None:
+    if opts.get("public") and opts.get("perm") is not None:
         raise ValueError("Cannot pass both public=True and perm=")
+    if "csrf" in opts and not isinstance(opts["csrf"], bool):
+        raise TypeError("csrf must be a bool")
+    if "label" in opts and opts["label"] is not None and not isinstance(opts["label"], str):
+        raise TypeError("label must be a str or None")
 
     def register[T](target: T) -> T:
         final_opts = dict(opts)
@@ -616,16 +619,6 @@ def route(**opts: Any) -> Callable[[Any], Any]:
         if inspect.isfunction(target):
             if "methods" in final_opts:
                 _normalize_methods(final_opts["methods"], target.__name__)
-            if "csrf" in final_opts and not isinstance(final_opts["csrf"], bool):
-                raise TypeError(f"{target.__name__}: csrf must be a bool")
-            if "api" in final_opts and not isinstance(final_opts["api"], bool):
-                raise TypeError(f"{target.__name__}: api must be a bool")
-            if (
-                "label" in final_opts
-                and final_opts["label"] is not None
-                and not isinstance(final_opts["label"], str)
-            ):
-                raise TypeError(f"{target.__name__}: label must be a string")
             vars(target)["route_options"] = final_opts
             return target
         if isinstance(target, type) and issubclass(target, View):
@@ -636,65 +629,61 @@ def route(**opts: Any) -> Callable[[Any], Any]:
                     raise TypeError(f"Move {target.__name__}.{key} to @route({key}=...)")
             target.route_options = final_opts
             return cast("T", target)
-        raise TypeError(f"@route() requires a Page/View subclass or function, got {target!r}")
+        raise TypeError(f"@route() requires a View subclass or function, got {target!r}")
 
     return register
+
+
+_CRUD_SHARED_ATTRS = (
+    "model",
+    "queryset",
+    "form_class",
+    "fields",
+    "filterable",
+    "filtering",
+    "ordering",
+    "grouping",
+    "search",
+    "load",
+    "readonly_fields",
+    "inlines",
+    "row_actions",
+    "summary",
+    "group_summary",
+    "form_overrides",
+    "label",
+    "labels",
+    "extra_context",
+)
+_CRUD_VIEWS: tuple[tuple[str, type[View]], ...] = (
+    ("grid", GridView),
+    ("detail", DetailView),
+    ("create", CreateView),
+    ("update", UpdateView),
+    ("delete", DeleteView),
+)
 
 
 def expand_crud(cls: type[CrudView], app: str) -> list[tuple[type[View], RouteSpec]]:
     """Expand a @crud() CrudView into concrete Grid/Detail/Create/Update/Delete views (§22)."""
     opts = cls.crud_options
     excluded = set(cls.exclude_views)
-    valid_views = {"grid", "detail", "create", "update", "delete"}
-    unknown = excluded - valid_views
-    if unknown:
+    if unknown := excluded - {k for k, _ in _CRUD_VIEWS}:
         raise ValueError(f"{cls.__name__}.exclude_views has unknown view names: {sorted(unknown)}")
     resource = opts.get("resource") or cls.model.__resource__
     base_path = opts.get("path")
-    shared_attrs: dict[str, Any] = {}
-    for attr in (
-        "model",
-        "queryset",
-        "form_class",
-        "fields",
-        "filterable",
-        "filtering",
-        "ordering",
-        "grouping",
-        "search",
-        "load",
-        "readonly_fields",
-        "inlines",
-        "row_actions",
-        "summary",
-        "group_summary",
-        "form_overrides",
-        "label",
-        "labels",
-        "extra_context",
-    ):
-        if attr in vars(cls):
-            shared_attrs[attr] = vars(cls)[attr]
-
-    mapping: list[tuple[str, type[View]]] = [
-        ("grid", GridView),
-        ("detail", DetailView),
-        ("create", CreateView),
-        ("update", UpdateView),
-        ("delete", DeleteView),
-    ]
+    shared_attrs = {k: vars(cls)[k] for k in _CRUD_SHARED_ATTRS if k in vars(cls)}
     out: list[tuple[type[View], RouteSpec]] = []
-    for action_key, base_cls in mapping:
+    for action_key, base_cls in _CRUD_VIEWS:
         if action_key in excluded:
             continue
         sub_attrs = dict(shared_attrs)
-        if action_key == "grid" and "paginate_by" in vars(cls):
-            sub_attrs["paginate_by"] = vars(cls)["paginate_by"]
-        if action_key == "grid" and "modal" in vars(cls):
-            sub_attrs["modal"] = vars(cls)["modal"]
+        if action_key == "grid":
+            for k in ("paginate_by", "modal"):
+                if k in vars(cls):
+                    sub_attrs[k] = vars(cls)[k]
         sub_cls = cast(
-            "type[View]",
-            type(f"{cls.__name__}_{action_key.title()}", (base_cls,), sub_attrs),
+            "type[View]", type(f"{cls.__name__}_{action_key.title()}", (base_cls,), sub_attrs)
         )
         sub_cls.__module__ = cls.__module__
         sub_cls.route_options = {}

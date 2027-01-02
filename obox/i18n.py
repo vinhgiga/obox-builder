@@ -262,7 +262,7 @@ class Localizer:
             return self.gettext(value)
         month = kind == "month"
         if isinstance(kind, str):
-            kinds: dict[str, type[object]] = {
+            kind = {
                 "date": date,
                 "datetime": datetime,
                 "datetime-local": datetime,
@@ -271,22 +271,18 @@ class Localizer:
                 "int": int,
                 "float": float,
                 "bool": bool,
-            }
-            kind = kinds.get(kind)
-        if isinstance(value, str) and kind in (datetime, date, time, Decimal, int, float):
+            }.get(kind)
+        parsers: dict[type[object], Any] = {
+            Decimal: Decimal,
+            datetime: datetime.fromisoformat,
+            date: date.fromisoformat,
+            time: time.fromisoformat,
+            int: int,
+            float: float,
+        }
+        if isinstance(value, str) and isinstance(kind, type) and (parse := parsers.get(kind)):
             try:
-                if kind is Decimal:
-                    value = Decimal(value)
-                elif kind is datetime:
-                    value = datetime.fromisoformat(value)
-                elif kind is date:
-                    value = date.fromisoformat(value)
-                elif kind is time:
-                    value = time.fromisoformat(value)
-                elif kind is int:
-                    value = int(value)
-                elif kind is float:
-                    value = float(value)
+                value = parse(value)
             except (ValueError, ArithmeticError):
                 return value
         if isinstance(value, bool):

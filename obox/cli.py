@@ -56,48 +56,42 @@ def _app_target() -> str:
 # ---------------------------------------------------------------------------
 
 
+def _write_files(root: Path, files: dict[str, str]) -> None:
+    for rel_path, content in files.items():
+        (root / rel_path).write_text(content, encoding="utf-8")
+
+
 @cli.command()
 def createproject(name: str) -> None:
     """Create a new Obox project (§0, UC1.1)."""
     if not name.isidentifier() or keyword.iskeyword(name):
         raise typer.BadParameter(name)
     root = Path(name)
-    root.mkdir()
-    (root / "migrations").mkdir()
-    (root / ".env").write_text(
-        "OBOX_DEBUG=true\nOBOX_SECRET_KEY=" + secrets.token_urlsafe(48) + "\n",
-        encoding="utf-8",
-    )
-    (root / ".gitignore").write_text(
-        ".env\n*.sqlite3\n*.db\nmedia/\nstaticfiles/\n__pycache__/\n",
-        encoding="utf-8",
-    )
-    (root / ".editorconfig").write_text(
-        "root = true\n\n[*]\ncharset = utf-8\nend_of_line = lf\n"
-        "indent_style = space\nindent_size = 4\ntrim_trailing_whitespace = true\n"
-        "insert_final_newline = true\n",
-        encoding="utf-8",
-    )
-    (root / "pyproject.toml").write_text(
-        f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
-        'requires-python = ">=3.12"\ndependencies = ["obox"]\n',
-        encoding="utf-8",
-    )
-    (root / "justfile").write_text(
-        "dev:\n    uv run obox dev\n\n"
-        "check:\n    uv run obox check\n\n"
-        "migrate:\n    uv run obox migrate\n\n"
-        "test:\n    uv run pytest -q\n",
-        encoding="utf-8",
-    )
-    (root / "settings.py").write_text(
-        'INSTALLED_APPS = ["obox.auth"]\n'
-        'DATABASES = {"default": "sqlite+aiosqlite:///db.sqlite3"}\n',
-        encoding="utf-8",
-    )
-    (root / "main.py").write_text(
-        "import settings\nimport obox\n\napp = obox.create_app(settings)\n",
-        encoding="utf-8",
+    (root / "migrations").mkdir(parents=True)
+    _write_files(
+        root,
+        {
+            ".env": f"OBOX_DEBUG=true\nOBOX_SECRET_KEY={secrets.token_urlsafe(48)}\n",
+            ".gitignore": ".env\n*.sqlite3\n*.db\nmedia/\nstaticfiles/\n__pycache__/\n",
+            ".editorconfig": (
+                "root = true\n\n[*]\ncharset = utf-8\nend_of_line = lf\n"
+                "indent_style = space\nindent_size = 4\ntrim_trailing_whitespace = true\n"
+                "insert_final_newline = true\n"
+            ),
+            "pyproject.toml": (
+                f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
+                'requires-python = ">=3.12"\ndependencies = ["obox"]\n'
+            ),
+            "justfile": (
+                "dev:\n    uv run obox dev\n\ncheck:\n    uv run obox check\n\n"
+                "migrate:\n    uv run obox migrate\n\ntest:\n    uv run pytest -q\n"
+            ),
+            "settings.py": (
+                'INSTALLED_APPS = ["obox.auth"]\n'
+                'DATABASES = {"default": "sqlite+aiosqlite:///db.sqlite3"}\n'
+            ),
+            "main.py": "import settings\nimport obox\n\napp = obox.create_app(settings)\n",
+        },
     )
     typer.echo(f"Created project {name}")
 
@@ -117,30 +111,21 @@ def createapp(name: str) -> None:
     ):
         raise typer.BadParameter(name)
     root = Path(name)
-    root.mkdir()
-    (root / "locale").mkdir()
-    (root / "__init__.py").write_text("", encoding="utf-8")
+    (root / "locale").mkdir(parents=True)
     class_prefix = "".join(part.capitalize() for part in name.split("_"))
-    (root / "apps.py").write_text(
-        f"from obox import AppConfig\n\n\nclass {class_prefix}Config(AppConfig):\n"
-        f'    name = "{name}"\n    menu = []\n',
-        encoding="utf-8",
-    )
-    (root / "models.py").write_text(
-        "from obox.db import Mapped, Model, ModelConfig, col\n",
-        encoding="utf-8",
-    )
-    (root / "services.py").write_text(
-        "from obox import ModelService\n",
-        encoding="utf-8",
-    )
-    (root / "forms.py").write_text(
-        "from obox import ModelForm\n",
-        encoding="utf-8",
-    )
-    (root / "views.py").write_text(
-        "from obox import GridView, route\n",
-        encoding="utf-8",
+    _write_files(
+        root,
+        {
+            "__init__.py": "",
+            "apps.py": (
+                f"from obox import AppConfig\n\n\nclass {class_prefix}Config(AppConfig):\n"
+                f'    name = "{name}"\n    menu = []\n'
+            ),
+            "models.py": "from obox.db import Mapped, Model, ModelConfig, col\n",
+            "services.py": "from obox import ModelService\n",
+            "forms.py": "from obox import ModelForm\n",
+            "views.py": "from obox import GridView, route\n",
+        },
     )
     with settings_file.open("a", encoding="utf-8") as f:
         f.write(f'\nINSTALLED_APPS.append("{name}")\n')
@@ -561,6 +546,18 @@ def collectstatic(output: Path | None = None) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _run_daemon(reg: Registry, runner: Any) -> None:
+    async def _serve() -> None:
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with contextlib.suppress(NotImplementedError):
+                loop.add_signal_handler(sig, runner.stop)
+        await runner.run()
+        await reg.database.dispose()
+
+    asyncio.run(_serve())
+
+
 @cli.command()
 def worker(
     queues: str = typer.Option("default", "--queues", "-q"),
@@ -569,34 +566,14 @@ def worker(
     """Run the database-backed background task worker (UC1.13, §28)."""
     reg = registry()
     queue_list = [q.strip() for q in queues.split(",") if q.strip()]
-    w = TaskWorker(reg, queues=queue_list, concurrency=concurrency)
-
-    async def _serve() -> None:
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            with contextlib.suppress(NotImplementedError):
-                loop.add_signal_handler(sig, w.stop)
-        await w.run()
-        await reg.database.dispose()
-
-    asyncio.run(_serve())
+    _run_daemon(reg, TaskWorker(reg, queues=queue_list, concurrency=concurrency))
 
 
 @cli.command()
 def scheduler(poll_interval: float = typer.Option(10.0, "--interval")) -> None:
     """Run the periodic task scheduler (UC1.14, §28)."""
     reg = registry()
-    sched = TaskScheduler(reg, poll_interval=poll_interval)
-
-    async def _serve() -> None:
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            with contextlib.suppress(NotImplementedError):
-                loop.add_signal_handler(sig, sched.stop)
-        await sched.run()
-        await reg.database.dispose()
-
-    asyncio.run(_serve())
+    _run_daemon(reg, TaskScheduler(reg, poll_interval=poll_interval))
 
 
 # ---------------------------------------------------------------------------

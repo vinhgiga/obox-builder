@@ -85,42 +85,17 @@ async def collect_related(
                 if count <= 0:
                     continue
                 rows = list(await db.scalars(select(other).where(cond).limit(sample_limit)))
-                samples = [str(r) for r in rows]
                 ondelete = (fk_obj.ondelete or "RESTRICT").upper()
-                model_label = other.__label__ or other.__name__
-                if ondelete == "CASCADE":
-                    affected.append(
-                        RelatedImpact(
-                            model=other,
-                            label=model_label,
-                            count=count,
-                            action="cascade",
-                            field=column.name,
-                            samples=samples,
-                        )
-                    )
-                elif ondelete == "SET NULL":
-                    affected.append(
-                        RelatedImpact(
-                            model=other,
-                            label=model_label,
-                            count=count,
-                            action="set_null",
-                            field=column.name,
-                            samples=samples,
-                        )
-                    )
-                else:
-                    protected.append(
-                        RelatedImpact(
-                            model=other,
-                            label=model_label,
-                            count=count,
-                            action="protected",
-                            field=column.name,
-                            samples=samples,
-                        )
-                    )
+                action = {"CASCADE": "cascade", "SET NULL": "set_null"}.get(ondelete, "protected")
+                impact = RelatedImpact(
+                    model=other,
+                    label=other.__label__ or other.__name__,
+                    count=count,
+                    action=action,
+                    field=column.name,
+                    samples=[str(r) for r in rows],
+                )
+                (protected if action == "protected" else affected).append(impact)
     return protected, affected
 
 
@@ -233,6 +208,18 @@ class ModelService[M: Model]:
     async def after_delete(self, obj: M) -> None:
         return None
 
+    async def _log_history(
+        self,
+        active: Context,
+        obj: Model,
+        action: str,
+        old_values: dict[str, Any],
+        new_values: dict[str, Any],
+    ) -> None:
+        from .history import record_history
+
+        await record_history(active, obj, action, old_values=old_values, new_values=new_values)
+
     async def create(
         self,
         data: Mapping[str, Any],
@@ -243,28 +230,21 @@ class ModelService[M: Model]:
         active = self._get_ctx(ctx)
         model = self.model
         instance: M = obj if obj is not None else cast("M", model())
-        mapper = sa_inspect(model)
-        valid_cols = set(mapper.columns.keys())
+        valid_cols = set(sa_inspect(model).columns.keys())
         for key, value in data.items():
             if key in valid_cols and key != "id":
                 setattr(instance, key, value)
         await _call_hook(self.before_create, instance, data)
-        if isinstance(instance, Stamped) and getattr(instance, "created_by_id", None) is None:
-            uid = getattr(active.user, "id", None)
-            if uid is not None:
-                instance.created_by_id = uid
+        if (
+            isinstance(instance, Stamped)
+            and getattr(instance, "created_by_id", None) is None
+            and (uid := getattr(active.user, "id", None)) is not None
+        ):
+            instance.created_by_id = uid
         active.db.add(instance)
         await active.db.flush()
         if model.__history__:
-            from .history import record_history
-
-            await record_history(
-                active,
-                instance,
-                "create",
-                old_values={},
-                new_values=snapshot_model(instance),
-            )
+            await self._log_history(active, instance, "create", {}, snapshot_model(instance))
         await _call_hook(self.after_create, instance)
         return instance
 
@@ -288,25 +268,14 @@ class ModelService[M: Model]:
                 f"expected {expected_version}, found {obj.version}"
             )
         old_snap = snapshot_model(obj) if model.__history__ else {}
-        mapper = sa_inspect(model)
-        valid_cols = set(mapper.columns.keys())
+        valid_cols = set(sa_inspect(model).columns.keys())
         for key, value in data.items():
             if key in valid_cols and key not in ("id", "version"):
                 setattr(obj, key, value)
         await _call_hook(self.before_update, obj, data)
         await active.db.flush()
-        if model.__history__:
-            from .history import record_history
-
-            new_snap = snapshot_model(obj)
-            if new_snap != old_snap:
-                await record_history(
-                    active,
-                    obj,
-                    "update",
-                    old_values=old_snap,
-                    new_values=new_snap,
-                )
+        if model.__history__ and (new_snap := snapshot_model(obj)) != old_snap:
+            await self._log_history(active, obj, "update", old_snap, new_snap)
         await _call_hook(self.after_update, obj)
         return obj
 
@@ -344,8 +313,7 @@ class ModelService[M: Model]:
 
                 await active.db.execute(
                     delete(Comment).where(
-                        Comment.table_name == model.__tablename__,
-                        Comment.record_id == pk_str,
+                        Comment.table_name == model.__tablename__, Comment.record_id == pk_str
                     )
                 )
             if history_policy == "purge":
@@ -366,14 +334,8 @@ class ModelService[M: Model]:
                 ) from exc
             action = "delete"
         if model.__history__ and (action != "delete" or history_policy != "purge"):
-            from .history import record_history
-
-            await record_history(
-                active,
-                obj,
-                action,
-                old_values=old_snap,
-                new_values={} if action == "delete" else snapshot_model(obj),
+            await self._log_history(
+                active, obj, action, old_snap, {} if action == "delete" else snapshot_model(obj)
             )
         await _call_hook(self.after_delete, obj)
 
@@ -385,15 +347,7 @@ class ModelService[M: Model]:
         obj.restore()
         await active.db.flush()
         if type(obj).__history__:
-            from .history import record_history
-
-            await record_history(
-                active,
-                obj,
-                "restore",
-                old_values=old_snap,
-                new_values=snapshot_model(obj),
-            )
+            await self._log_history(active, obj, "restore", old_snap, snapshot_model(obj))
         return obj
 
     async def bulk_update(

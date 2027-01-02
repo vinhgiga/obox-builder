@@ -407,64 +407,46 @@ def where(
                 raise FilterError(gettext_noop("Expected an object for '{field}'."), field=name)
             v = cast("dict[str, Any]", v)
             target_scope = ctx.scope(target) if ctx else None
+
+            def _scoped(expr: ColumnElement[bool], sc: Any = target_scope) -> ColumnElement[bool]:
+                return and_(expr, sc) if sc is not None else expr
+
             if r.property.uselist:
                 for op, test in v.items():
                     expr = sub(test, target, pre)
                     if op == "some":
-                        terms.append(
-                            r.any(and_(expr, target_scope) if target_scope is not None else expr)
-                        )
+                        terms.append(r.any(_scoped(expr)))
                     elif op == "none":
-                        terms.append(
-                            ~r.any(and_(expr, target_scope) if target_scope is not None else expr)
-                        )
+                        terms.append(~r.any(_scoped(expr)))
                     elif op == "every":
-                        bad = (
-                            and_(target_scope, expr.is_not(true()))
-                            if target_scope is not None
-                            else expr.is_not(true())
-                        )
-                        terms.append(~r.any(bad))
+                        terms.append(~r.any(_scoped(expr.is_not(true()))))
                     else:
                         raise FilterError(
                             gettext_noop("Invalid operator '{operator}' for '{field}'."),
                             operator=op,
                             field=name,
                         )
+            elif "is" in v or "isNot" in v:
+                for rel_op, rel_val in v.items():
+                    if rel_op not in ("is", "isNot"):
+                        raise FilterError(
+                            gettext_noop("Invalid operator '{operator}' for '{field}'."),
+                            operator=rel_op,
+                            field=name,
+                        )
+                    negate = (rel_op == "is") == (rel_val is None)
+                    pred = (
+                        r.has(target_scope)
+                        if (rel_val is None and target_scope is not None)
+                        else (
+                            r.has()
+                            if rel_val is None
+                            else r.has(_scoped(sub(rel_val, target, pre)))
+                        )
+                    )
+                    terms.append(~pred if negate else pred)
             else:
-                if "is" in v or "isNot" in v:
-                    for rel_op, rel_val in v.items():
-                        if rel_op == "is":
-                            if rel_val is None:
-                                terms.append(
-                                    ~r.has(target_scope) if target_scope is not None else ~r.has()
-                                )
-                            else:
-                                test = sub(rel_val, target, pre)
-                                if target_scope is not None:
-                                    test = and_(test, target_scope)
-                                terms.append(r.has(test))
-                        elif rel_op == "isNot":
-                            if rel_val is None:
-                                terms.append(
-                                    r.has(target_scope) if target_scope is not None else r.has()
-                                )
-                            else:
-                                test = sub(rel_val, target, pre)
-                                if target_scope is not None:
-                                    test = and_(test, target_scope)
-                                terms.append(~r.has(test))
-                        else:
-                            raise FilterError(
-                                gettext_noop("Invalid operator '{operator}' for '{field}'."),
-                                operator=rel_op,
-                                field=name,
-                            )
-                else:
-                    test = sub(v, target, pre)
-                    if target_scope is not None:
-                        test = and_(test, target_scope)
-                    terms.append(r.has(test))
+                terms.append(r.has(_scoped(sub(v, target, pre))))
         else:
             if allowed is not None and name not in allowed:
                 raise FilterError(gettext_noop("Field '{field}' is not in filters."), field=name)
@@ -677,24 +659,12 @@ class Query:
         if self.search:
             needle = normalize_nfc(self.search.term)
             if self.search.accent_insensitive:
-                unacc = unaccent_text(needle) or ""
-                stmt = stmt.where(
-                    or_(
-                        *(
-                            _unaccent_expr(column(k), ctx, m).contains(unacc, autoescape=True)
-                            for k in self.search.fields
-                        )
-                    )
-                )
+                target_needle = unaccent_text(needle) or ""
+                exprs = [_unaccent_expr(column(k), ctx, m) for k in self.search.fields]
             else:
-                stmt = stmt.where(
-                    or_(
-                        *(
-                            func.lower(column(k)).contains(needle.lower(), autoescape=True)
-                            for k in self.search.fields
-                        )
-                    )
-                )
+                target_needle = needle.lower()
+                exprs = [func.lower(column(k)) for k in self.search.fields]
+            stmt = stmt.where(or_(*(e.contains(target_needle, autoescape=True) for e in exprs)))
         if self.groups:
             stmt = stmt.group_by(*list(cols.values())[: len(self.groups)])
         for k, v in self.having.items():
@@ -704,9 +674,7 @@ class Query:
             c = cols[key] if key in cols else column(key)
             stmt = stmt.order_by(order_clause(c, desc=order.startswith("-")))
         for r in joins:
-            stmt = stmt.outerjoin(
-                r.and_(ctx.scope(r.property.mapper.class_)) if ctx else r
-            )
+            stmt = stmt.outerjoin(r.and_(ctx.scope(r.property.mapper.class_)) if ctx else r)
         return stmt
 
 

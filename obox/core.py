@@ -8,6 +8,7 @@ import re
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
@@ -266,12 +267,11 @@ class Registry:
         ]
 
         # Auth backends (§2.3, UC24.7)
-        backend_specs: list[Any] = [
-            *self.settings.effective_auth_backends(),
-            *(spec for p in self.plugins for spec in p.auth_backends),
-        ]
         self.auth_backends: list[auth.AuthBackend] = []
-        for spec in backend_specs:
+        for spec in [
+            *self.settings.effective_auth_backends(),
+            *(s for p in self.plugins for s in p.auth_backends),
+        ]:
             try:
                 b = build_backend(spec)
             except ValueError as exc:
@@ -286,15 +286,12 @@ class Registry:
         self.password_validators: list[Any] = []
         for spec in self.settings.PASSWORD_VALIDATORS:
             try:
-                validator = build_backend(spec)
+                v = build_backend(spec)
             except ValueError as exc:
                 raise ValueError(f"Invalid auth component: {spec!r}") from exc
-            self.password_validators.append(validator)
-        if any(
-            not callable(getattr(validator, "validate", None))
-            for validator in self.password_validators
-        ):
-            raise ValueError("PASSWORD_VALIDATORS entries must implement validate")
+            if not callable(getattr(v, "validate", None)):
+                raise ValueError("PASSWORD_VALIDATORS entries must implement validate")
+            self.password_validators.append(v)
 
         self.database = Database(self.settings, models)
         self.email_backend: EmailBackend = build_email_backend(self.settings)
@@ -363,9 +360,7 @@ class Registry:
                         self.custom_routes.extend(obj.routes)
             if not is_builtin and app_name in RESERVED_APP_NAMES:
                 reserved = sorted(RESERVED_APP_NAMES)
-                raise ValueError(
-                    f"App name {app_name!r} clashes with reserved path ({reserved})"
-                )
+                raise ValueError(f"App name {app_name!r} clashes with reserved path ({reserved})")
             self.app_packages.setdefault(app_name, pkg)
 
             for mod in filter(None, mods):
@@ -493,11 +488,7 @@ class Registry:
             self._validate_form_overrides(obj, declared)
 
         for spec in specs:
-            if (
-                obj.action == "view"
-                and nodes
-                and "perm" not in obj.route_options
-            ):
+            if obj.action == "view" and nodes and "perm" not in obj.route_options:
                 spec.perm = (
                     auth.AnyOf(
                         *(
@@ -574,18 +565,7 @@ class Registry:
         out: dict[str, GridRowAction] = {}
         for name, act in raw.items():
             perm = act.perm if act.perm is not None else f"{app_name}.{resource}.{act.name}"
-            final = GridRowAction(
-                name=act.name,
-                label=act.label,
-                handler=act.handler,
-                perm=perm,
-                form=act.form,
-                confirm=act.confirm,
-                href=act.href,
-                color=act.color,
-                variant=act.variant,
-                icon=act.icon,
-            )
+            final = replace(act, perm=perm)
             self.permissions.update(codes(final.perm))
             if final.form is not None and final.form not in self.nodes:
                 self.nodes[final.form] = form_nodes = ui.graph(final.form)
@@ -611,7 +591,6 @@ class Registry:
                 )
             if act.name in actions:
                 raise ValueError(f"{view.__name__}: duplicate action {act.name!r}")
-            # Default action perm: {app}.{resource}.{method_name} on methods (§17, UC24.5)
             is_method = any(vars(cls).get(entry.__name__) is entry for cls in view.__mro__)
             effective_perm = (
                 act.perm
@@ -619,21 +598,7 @@ class Registry:
                 else (f"{app_name}.{resource}.{act.name}" if is_method else None)
             )
             if effective_perm != act.perm:
-                act = GridAction(
-                    name=act.name,
-                    label=act.label,
-                    handler=act.handler,
-                    perm=effective_perm,
-                    form=act.form,
-                    selection_field=act.selection_field,
-                    submit_label=act.submit_label,
-                    confirm=act.confirm,
-                    color=act.color,
-                    variant=act.variant,
-                    icon=act.icon,
-                    template_name=act.template_name,
-                    background_over=act.background_over,
-                )
+                act = replace(act, perm=effective_perm)
             self.permissions.update(codes(act.perm))
             if act.template_name:
                 self.env.get_template(act.template_name)
@@ -819,45 +784,40 @@ class RecordActions:
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
 
+    @staticmethod
+    def _make[T: ui.Component](comp: T, name: str) -> T:
+        comp.name = name
+        comp.ephemeral = True
+        return comp
+
     @property
     def save(self) -> ui.Save:
-        c = ui.Save()
-        c.name = "save"
-        c.ephemeral = True
-        return c
+        return self._make(ui.Save(), "save")
 
     @property
     def save_add(self) -> ui.Save:
-        c = ui.Save("Save and add another", destination="create", variant="default")
-        c.name = "save_add"
-        c.ephemeral = True
-        return c
+        return self._make(
+            ui.Save("Save and add another", destination="create", variant="default"), "save_add"
+        )
 
     @property
     def save_continue(self) -> ui.Save:
-        c = ui.Save("Save and continue editing", destination="update", variant="default")
-        c.name = "save_continue"
-        c.ephemeral = True
-        return c
+        return self._make(
+            ui.Save("Save and continue editing", destination="update", variant="default"),
+            "save_continue",
+        )
 
     @property
     def save_next(self) -> ui.Save:
-        c = ui.Save("Save and open next", destination="next", variant="default")
-        c.name = "save_next"
-        c.ephemeral = True
-        return c
+        return self._make(
+            ui.Save("Save and open next", destination="next", variant="default"), "save_next"
+        )
 
     @property
     def delete(self) -> ui.Link:
-        c = ui.Link(
-            action="delete",
-            label="Delete",
-            color="danger",
-            variant="outline",
+        return self._make(
+            ui.Link(action="delete", label="Delete", color="danger", variant="outline"), "delete"
         )
-        c.name = "delete"
-        c.ephemeral = True
-        return c
 
 
 class Context:
@@ -907,14 +867,12 @@ class Context:
         self.values = SimpleNamespace()
         self.elevated = False
         self.tabs = {}
-        self.params = request.query_params if request else QueryParams()
-        self.hx = bool(request and request.headers.get("HX-Request"))
-        self.fragment = (
-            self.hx
-            and not self.request.headers.get("HX-Boosted")
-            and not self.request.headers.get("HX-History-Restore-Request")
-        )
+        self.params = QueryParams()
+        self.hx = False
+        self.fragment = False
         self.form = FormData()
+        if request is not None:
+            self.bind_request(request)
         if self._db is not None:
             event.listen(self._db.sync_session, "after_flush", self.collect)
 

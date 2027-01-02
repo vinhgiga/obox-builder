@@ -251,6 +251,121 @@ def _normalize_group_summary(
     return specs
 
 
+async def _export_response(
+    ctx: Context, fmt: str, headers: list[str], rows: list[list[Any]], filename: str, title: str
+) -> Response:
+    if fmt == "csv":
+        return Response(
+            export_csv(headers, rows, localizer=ctx.locale).encode("utf-8-sig"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'},
+        )
+    xlsx_bytes = await export_xlsx(headers, rows, title=title, localizer=ctx.locale)
+    return Response(
+        xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'},
+    )
+
+
+def _record_link_helper(
+    ctx: Context, m: type[Model]
+) -> tuple[RouteSpec | None, type[UpdateView] | None, type[DeleteView] | None, bool]:
+    update_spec = related_route(ctx, m, "update")
+    update_view = (
+        update_spec.view
+        if update_spec
+        and issubclass(update_spec.view, UpdateView)
+        and ctx.has_perm(update_spec.perm)
+        else None
+    )
+    delete_spec = related_route(ctx, m, "delete")
+    delete_view = (
+        delete_spec.view
+        if delete_spec
+        and issubclass(delete_spec.view, DeleteView)
+        and ctx.has_perm(delete_spec.perm)
+        else None
+    )
+    has_custom = (
+        update_view is not None and update_view.can_update is not UpdateView.can_update
+    ) or (delete_view is not None and delete_view.can_delete is not DeleteView.can_delete)
+    return update_spec, update_view, delete_view, has_custom
+
+
+async def _resolve_record_url(
+    ctx: Context,
+    m: type[Model],
+    pk: Any,
+    obj: Any | None,
+    update_spec: RouteSpec | None,
+    update_view: type[UpdateView] | None,
+    delete_view: type[DeleteView] | None,
+) -> str | None:
+    if (
+        update_spec is not None
+        and update_view is not None
+        and (
+            obj is None
+            or await call(ctx.view_instance(update_view).can_update, ctx, obj)
+            or (
+                delete_view is not None
+                and await call(ctx.view_instance(delete_view).can_delete, ctx, obj)
+            )
+        )
+    ):
+        return ctx.url(update_spec.name, id=pk)
+    return link(ctx, m, "detail", pk)
+
+
+async def _resolve_task_spec(view_name: str, user_id: int | None) -> tuple[Context, RouteSpec]:
+    from .core import current
+
+    ctx = current.get(None)
+    if ctx is None:
+        raise RuntimeError("Background task requires active Obox Context")
+    if user_id is not None and getattr(ctx.user, "id", None) != user_id:
+        user = await ctx.db.get(ctx.reg.user_model, user_id)
+        if user is None or not user.is_active:
+            raise HTTPException(403)
+        ctx.user = user
+    spec = ctx.reg.routes.get(view_name)
+    if spec is None or not ctx.has_perm(spec.perm):
+        raise HTTPException(403)
+    return ctx, spec
+
+
+async def _upsert_import_rows(
+    ctx: Context,
+    v: type[ImportView],
+    rows: list[dict[str, Any]],
+    import_fields: list[str],
+) -> int:
+    m = v.model
+    form_cls: type[ModelForm] = (
+        v.form_class
+        if v.form_class is not None and issubclass(v.form_class, ModelForm)
+        else ModelForm.for_model(m, fields=import_fields)
+    )
+    service = get_service(m, ctx=ctx)
+    key_fields = [v.key] if isinstance(v.key, str) else list(v.key) if v.key else []
+    for row_data in rows:
+        existing = None
+        if key_fields and all(row_data.get(kf) is not None for kf in key_fields):
+            lookup = service.get_queryset(ctx)
+            for kf in key_fields:
+                lookup = lookup.where(getattr(m, kf) == row_data[kf])
+            existing = await ctx.db.scalar(lookup)
+        form = form_cls(row_data, instance=existing, ctx=ctx)
+        if not await form.is_valid():
+            raise HTTPException(422, str(form.errors or form.non_field_errors))
+        if existing is not None:
+            await service.update(existing, form.writable_data(), ctx=ctx)
+        else:
+            await service.create(form.writable_data(), ctx=ctx)
+    return len(rows)
+
+
 @task(name="obox.bulk_action")
 async def _run_bulk_action_task(
     *,
@@ -260,25 +375,12 @@ async def _run_bulk_action_task(
     user_id: int | None = None,
     form_values: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from .core import current
-
-    ctx = current.get(None)
-    if ctx is None:
-        raise RuntimeError("Background bulk action requires active Obox Context")
-    if user_id is not None and getattr(ctx.user, "id", None) != user_id:
-        user = await ctx.db.get(ctx.reg.user_model, user_id)
-        if user is None or not user.is_active:
-            raise HTTPException(403)
-        ctx.user = user
-    spec = ctx.reg.routes.get(view_name)
-    if spec is None or not ctx.has_perm(spec.perm):
-        raise HTTPException(403)
+    ctx, spec = await _resolve_task_spec(view_name, user_id)
     action = ctx.reg.actions.get(spec.view, {}).get(action_name)
     if action is None or not ctx.has_perm(action.perm):
         raise HTTPException(403)
     model = spec.view.model
-    pk_col = pk_columns(model)[0]
-    stmt = ctx.q(model).where(pk_col.in_(ids))
+    stmt = ctx.q(model).where(pk_columns(model)[0].in_(ids))
     fn = action.handler
     is_view_method = any(vars(cls).get(fn.__name__) is fn for cls in spec.view.__mro__)
     bound_handler = getattr(ctx.view_instance(spec.view), fn.__name__) if is_view_method else fn
@@ -299,50 +401,73 @@ async def _run_import_task(
     import_fields: list[str],
     user_id: int | None = None,
 ) -> dict[str, Any]:
-    from .core import current
-
-    ctx = current.get(None)
-    if ctx is None:
-        raise RuntimeError("Background import requires active Obox Context")
-    if user_id is not None and getattr(ctx.user, "id", None) != user_id:
-        user = await ctx.db.get(ctx.reg.user_model, user_id)
-        if user is None or not user.is_active:
-            raise HTTPException(403)
-        ctx.user = user
-    spec = ctx.reg.routes.get(view_name)
-    if spec is None or not ctx.has_perm(spec.perm):
-        raise HTTPException(403)
-    v = cast("type[ImportView]", spec.view)
-    m = v.model
-    form_cls: type[ModelForm] = (
-        v.form_class
-        if v.form_class is not None and issubclass(v.form_class, ModelForm)
-        else ModelForm.for_model(m, fields=import_fields)
-    )
-    service = get_service(m, ctx=ctx)
-    raw_key = v.key
-    key_fields = [raw_key] if isinstance(raw_key, str) else list(raw_key) if raw_key else []
-    count = 0
-    for row_data in rows:
-        existing = None
-        if key_fields and all(kf in row_data and row_data[kf] is not None for kf in key_fields):
-            lookup_stmt = service.get_queryset(ctx)
-            for kf in key_fields:
-                lookup_stmt = lookup_stmt.where(getattr(m, kf) == row_data[kf])
-            existing = await ctx.db.scalar(lookup_stmt)
-        form = form_cls(row_data, instance=existing, ctx=ctx)
-        if not await form.is_valid():
-            raise HTTPException(422, str(form.errors or form.non_field_errors))
-        if existing is not None:
-            await service.update(existing, form.writable_data(), ctx=ctx)
-        else:
-            await service.create(form.writable_data(), ctx=ctx)
-        count += 1
+    ctx, spec = await _resolve_task_spec(view_name, user_id)
+    count = await _upsert_import_rows(ctx, cast("type[ImportView]", spec.view), rows, import_fields)
     return {"imported": count}
 
 
+async def _validate_node_form(
+    ctx: Context,
+    form_nodes: dict[str, ui.Component],
+    bases: dict[str, tuple[type[Model], Any]],
+) -> dict[str, Any]:
+    from .components import data, read, tree_values
+
+    values: dict[str, Any] = {}
+    for name, node in form_nodes.items():
+        if node.parent is not None or not isinstance(node, ui.TextInput):
+            continue
+        field_name = node.field_name or name
+        lbl = node.label or name
+        try:
+            val = read(ctx, node)
+        except ValueError as exc:
+            raise ValidationError(
+                ctx.locale.gettext(
+                    gettext_noop("{field} is invalid"), field=ctx.locale.gettext(lbl)
+                ),
+                field=field_name,
+            ) from exc
+        empty = val in (None, "", []) or val is False or (isinstance(val, str) and not val.strip())
+        if node.required and empty:
+            raise ValidationError(
+                ctx.locale.gettext(
+                    gettext_noop("{field} is required"), field=ctx.locale.gettext(lbl)
+                ),
+                field=field_name,
+            )
+        if isinstance(val, str):
+            if node.maxlength is not None and len(val) > node.maxlength:
+                raise ValidationError(lbl, field=field_name)
+            val = val.strip()
+        if isinstance(node, ui.Select) and not empty:
+            base_model, base_stmt = bases.get(name, (None, None))
+            payload = await data(ctx, node, False, base=base_stmt, fallback_model=base_model)
+            target_model = node.data or base_model
+            allowed_vals = (
+                tree_values(payload.get("nodes", []))
+                if isinstance(node, ui.TreeSelect)
+                else {str(k) for k, _ in payload.get("options", [])}
+            )
+            is_multi = isinstance(node, ui.MultiSelect)
+            items = cast("list[Any]", val) if (is_multi and isinstance(val, list)) else [val]
+            if any(str(item) not in allowed_vals for item in items):
+                raise ValidationError(
+                    ctx.locale.gettext(
+                        gettext_noop("Invalid value for {field}"), field=ctx.locale.gettext(lbl)
+                    ),
+                    field=field_name,
+                )
+            if target_model is not None:
+                col = field(target_model, node.value)
+                coerced = [coerce(col, str(item), ctx) for item in items]
+                val = coerced if is_multi else coerced[0]
+        values[name] = val
+    return values
+
+
 async def bulk(ctx: Context) -> Response:
-    from .components import data, part, read, render_layout, tree_values
+    from .components import part, render_layout
 
     view = ctx.spec.view
     action_name = ctx.request.path_params["action"]
@@ -461,81 +586,11 @@ async def bulk(ctx: Context) -> Response:
             isinstance(v, FormField) for cls in form_cls.__mro__ for v in vars(cls).values()
         )
         if form_nodes or (has_bulk_clean and not has_declarative_fields):
-            values: dict[str, Any] = {}
-            for name, node in form_nodes.items():
-                if node.parent is not None or not isinstance(node, ui.TextInput):
-                    continue
-                field_name = node.field_name or name
-                lbl = node.label or name
-                try:
-                    val = read(ctx, node)
-                except ValueError as exc:
-                    raise ValidationError(
-                        ctx.locale.gettext(
-                            gettext_noop("{field} is invalid"),
-                            field=ctx.locale.gettext(lbl),
-                        ),
-                        field=field_name,
-                    ) from exc
-                empty = (
-                    val in (None, "", [])
-                    or val is False
-                    or (isinstance(val, str) and not val.strip())
-                )
-                if node.required and empty:
-                    raise ValidationError(
-                        ctx.locale.gettext(
-                            gettext_noop("{field} is required"),
-                            field=ctx.locale.gettext(lbl),
-                        ),
-                        field=field_name,
-                    )
-                if isinstance(val, str):
-                    if node.maxlength is not None and len(val) > node.maxlength:
-                        raise ValidationError(lbl, field=field_name)
-                    val = val.strip()
-                if isinstance(node, ui.Select) and not empty:
-                    base_entry = bases.get(name)
-                    base_model = base_entry[0] if base_entry is not None else None
-                    base_stmt = base_entry[1] if base_entry is not None else None
-                    payload = await data(
-                        ctx, node, False, base=base_stmt, fallback_model=base_model
-                    )
-                    target_model = node.data or base_model
-                    if isinstance(node, ui.TreeSelect):
-                        allowed_vals = tree_values(payload.get("nodes", []))
-                    else:
-                        allowed_vals = {str(k) for k, _ in payload.get("options", [])}
-                    if isinstance(node, ui.MultiSelect):
-                        selected_items = cast("list[Any]", val) if isinstance(val, list) else []
-                        if any(str(item) not in allowed_vals for item in selected_items):
-                            raise ValidationError(
-                                ctx.locale.gettext(
-                                    gettext_noop("Invalid value for {field}"),
-                                    field=ctx.locale.gettext(lbl),
-                                ),
-                                field=field_name,
-                            )
-                        if target_model is not None:
-                            col = field(target_model, node.value)
-                            val = [coerce(col, str(item), ctx) for item in selected_items]
-                    else:
-                        if str(val) not in allowed_vals:
-                            raise ValidationError(
-                                ctx.locale.gettext(
-                                    gettext_noop("Invalid value for {field}"),
-                                    field=ctx.locale.gettext(lbl),
-                                ),
-                                field=field_name,
-                            )
-                        if target_model is not None:
-                            val = coerce(field(target_model, node.value), str(val), ctx)
-                values[name] = val
+            values = await _validate_node_form(ctx, form_nodes, bases)
             form_data = SimpleNamespace(cleaned_data=values, **values)
             if has_bulk_clean:
                 clean_hook = cast("Any", ctx.view_instance(form_cls)).clean
-                cleaned = await call(clean_hook, ctx, rows, form_data)
-                if cleaned:
+                if cleaned := await call(clean_hook, ctx, rows, form_data):
                     values.update(cleaned)
                     form_data = SimpleNamespace(cleaned_data=values, **values)
         elif issubclass(form_cls, DeclarativeForm):
@@ -708,90 +763,49 @@ async def grid(ctx: Context) -> Response:
     if "row_action" in ctx.request.path_params:
         return await row_action_endpoint(ctx)
 
+    def _label_for(k: str) -> str:
+        if k in annotations_meta:
+            return ctx.locale.gettext(annotations_meta[k].label)
+        if k in displays_meta:
+            return ctx.locale.gettext(displays_meta[k].label)
+        return ctx.locale.gettext(field_label(m, k, v.labels))
+
+    def _cell_val(k: str, obj: Any, ann_vals: Mapping[str, Any], *, plain: bool = False) -> Any:
+        if k in annotations_exprs:
+            return ann_vals[k]
+        if k in displays_meta:
+            disp = displays_meta[k].fn(view_inst, obj)
+            return disp.label if (plain and isinstance(disp, ui.Component)) else disp
+        return value(obj, k)
+
     # Built-in Excel & CSV export (§17, §30)
     if export_fmt := p.get("_export"):
         export_stmt = stmt.options(*loaders(m, [*db_path_names, *v.load]))
         for ann_key, ann_expr in annotations_exprs.items():
             export_stmt = export_stmt.add_columns(ann_expr.label(ann_key))
-        raw_export = list(await ctx.db.execute(export_stmt))
-        export_headers = [
-            ctx.locale.gettext(
-                annotations_meta[k].label
-                if k in annotations_meta
-                else (displays_meta[k].label if k in displays_meta else field_label(m, k, v.labels))
-            )
-            for k in names
-        ]
         ann_keys = list(annotations_exprs)
-        export_rows: list[list[Any]] = []
-        for row_tuple in raw_export:
-            obj = row_tuple[0]
-            ann_vals = dict(zip(ann_keys, row_tuple[1:], strict=True))
-            cells_out: list[Any] = []
-            for k in names:
-                if k in annotations_exprs:
-                    cells_out.append(ann_vals[k])
-                elif k in displays_meta:
-                    disp = displays_meta[k].fn(view_inst, obj)
-                    cells_out.append(disp.label if isinstance(disp, ui.Component) else disp)
-                else:
-                    cells_out.append(value(obj, k))
-            export_rows.append(cells_out)
-        filename_base = m.__resource__
-        if export_fmt == "csv":
-            csv_text = export_csv(export_headers, export_rows, localizer=ctx.locale)
-            return Response(
-                csv_text.encode("utf-8-sig"),
-                media_type="text/csv; charset=utf-8",
-                headers={"Content-Disposition": f'attachment; filename="{filename_base}.csv"'},
-            )
-        xlsx_bytes = await export_xlsx(
-            export_headers,
+        export_rows = [
+            [
+                _cell_val(
+                    k, row_tuple[0], dict(zip(ann_keys, row_tuple[1:], strict=True)), plain=True
+                )
+                for k in names
+            ]
+            for row_tuple in await ctx.db.execute(export_stmt)
+        ]
+        return await _export_response(
+            ctx,
+            export_fmt,
+            [_label_for(k) for k in names],
             export_rows,
-            title=v.label or m.__label__ or m.__name__,
-            localizer=ctx.locale,
-        )
-        return Response(
-            xlsx_bytes,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="{filename_base}.xlsx"'},
+            m.__resource__,
+            v.label or m.__label__ or m.__name__,
         )
 
-    update_spec = related_route(ctx, m, "update")
-    update_view = (
-        update_spec.view
-        if update_spec
-        and issubclass(update_spec.view, UpdateView)
-        and ctx.has_perm(update_spec.perm)
-        else None
-    )
-    delete_spec = related_route(ctx, m, "delete")
-    delete_view = (
-        delete_spec.view
-        if delete_spec
-        and issubclass(delete_spec.view, DeleteView)
-        and ctx.has_perm(delete_spec.perm)
-        else None
-    )
-    has_custom_check = (
-        update_view is not None and update_view.can_update is not UpdateView.can_update
-    ) or (delete_view is not None and delete_view.can_delete is not DeleteView.can_delete)
+    update_spec, update_view, delete_view, has_custom_check = _record_link_helper(ctx, m)
 
     async def record_url(pk: Any, obj: Any | None = None) -> str | None:
-        if (
-            update_spec is not None
-            and update_view is not None
-            and (
-                obj is None
-                or await call(ctx.view_instance(update_view).can_update, ctx, obj)
-                or (
-                    delete_view is not None
-                    and await call(ctx.view_instance(delete_view).can_delete, ctx, obj)
-                )
-            )
-        ):
-            return ctx.url(update_spec.name, id=pk)
-        return link(ctx, m, "detail", pk)
+        return await _resolve_record_url(ctx, m, pk, obj, update_spec, update_view, delete_view)
 
     def _order_col(key: str) -> Any:
         bare = key.removeprefix("-")
@@ -1007,25 +1021,9 @@ async def grid(ctx: Context) -> Response:
         previous = keys
         last_group_keys = keys
 
-        rendered_cells: list[Any] = []
-        for k in names:
-            if k in annotations_exprs:
-                rendered_cells.append(ann_vals[k])
-            elif k in displays_meta:
-                rendered_cells.append(displays_meta[k].fn(view_inst, obj))
-            else:
-                rendered_cells.append(value(obj, k))
-
+        rendered_cells = [_cell_val(k, obj, ann_vals) for k in names]
         pk_id = encode_pk(obj)
-        rows.append(
-            (
-                pk_id,
-                headers,
-                links,
-                await record_url(pk_id, obj),
-                rendered_cells,
-            )
-        )
+        rows.append((pk_id, headers, links, await record_url(pk_id, obj), rendered_cells))
         if has_more:
             next_cursor = encode_cursor(cursor_vals)
 
@@ -1109,13 +1107,6 @@ async def grid(ctx: Context) -> Response:
         )
         if pref_rec is not None:
             saved_prefs = pref_rec.prefs
-
-    def _label_for(k: str) -> str:
-        if k in annotations_meta:
-            return ctx.locale.gettext(annotations_meta[k].label)
-        if k in displays_meta:
-            return ctx.locale.gettext(displays_meta[k].label)
-        return ctx.locale.gettext(field_label(m, k, v.labels))
 
     def _kind_for(k: str) -> str:
         if k in annotations_exprs:
@@ -1217,10 +1208,7 @@ async def import_screen(ctx: Context) -> Response:
     form_cls: type[ModelForm] = (
         v.form_class
         if v.form_class is not None and issubclass(v.form_class, ModelForm)
-        else cast(
-            "type[ModelForm]",
-            type(f"{m.__name__}ImportForm", (ModelForm,), {"model": m, "fields": import_fields}),
-        )
+        else ModelForm.for_model(m, fields=import_fields)
     )
 
     preview_rows: list[dict[str, Any]] = []
@@ -1246,28 +1234,7 @@ async def import_screen(ctx: Context) -> Response:
                 )
                 ctx.toast(ctx.locale.gettext("Import queued in background."), color="info")
                 return HTMLResponse("", 202, headers={"X-Obox-Task-Id": task_rec.task_id})
-            service = get_service(m, ctx=ctx)
-            raw_key = v.key
-            key_fields: list[str] = (
-                [raw_key] if isinstance(raw_key, str) else list(raw_key) if raw_key else []
-            )
-            for row_data in staged_list:
-                existing = None
-                if key_fields and all(
-                    kf in row_data and row_data[kf] is not None for kf in key_fields
-                ):
-                    lookup_stmt = service.get_queryset(ctx)
-                    for kf in key_fields:
-                        lookup_stmt = lookup_stmt.where(getattr(m, kf) == row_data[kf])
-                    existing = await ctx.db.scalar(lookup_stmt)
-                form = form_cls(row_data, instance=existing, ctx=ctx)
-                if not await form.is_valid():
-                    raise HTTPException(422, str(form.errors or form.non_field_errors))
-                if existing is not None:
-                    await service.update(existing, form.writable_data(), ctx=ctx)
-                else:
-                    await service.create(form.writable_data(), ctx=ctx)
-                imported_count += 1
+            imported_count = await _upsert_import_rows(ctx, v, staged_list, import_fields)
             confirmed = True
             ctx.add_message(
                 "success",
@@ -1396,20 +1363,14 @@ async def month(ctx: Context) -> Response:
         range_start, range_end = weeks[0][0], weeks[-1][-1]
         prev_params = {"view": cal_mode, "month": (first - timedelta(days=1)).strftime("%Y-%m")}
         next_params = {"view": cal_mode, "month": (first + timedelta(days=32)).strftime("%Y-%m")}
-    elif cal_mode == "week":
-        first = anchor - timedelta(days=anchor.weekday())
-        days_list = [first + timedelta(days=i) for i in range(7)]
-        weeks = [days_list]
-        range_start, range_end = days_list[0], days_list[-1]
-        prev_params = {"view": cal_mode, "date": (first - timedelta(days=7)).isoformat()}
-        next_params = {"view": cal_mode, "date": (first + timedelta(days=7)).isoformat()}
     else:
-        first = anchor
-        days_list = [first + timedelta(days=i) for i in range(3)]
+        span = 7 if cal_mode == "week" else 3
+        first = anchor - timedelta(days=anchor.weekday()) if span == 7 else anchor
+        days_list = [first + timedelta(days=i) for i in range(span)]
         weeks = [days_list]
         range_start, range_end = days_list[0], days_list[-1]
-        prev_params = {"view": cal_mode, "date": (first - timedelta(days=3)).isoformat()}
-        next_params = {"view": cal_mode, "date": (first + timedelta(days=3)).isoformat()}
+        prev_params = {"view": cal_mode, "date": (first - timedelta(days=span)).isoformat()}
+        next_params = {"view": cal_mode, "date": (first + timedelta(days=span)).isoformat()}
 
     # Optional client filter DSL on calendar (§16.3, §21)
     allowed = set(v.filterable)
@@ -1436,55 +1397,29 @@ async def month(ctx: Context) -> Response:
 
     cal_fields = field_names(v) or ()
     stmt = ctx.queryset.options(*loaders(m, cal_fields))
-    cal_view = ctx.view_instance(v)
-    format_event = cal_view.event
-    update_spec = related_route(ctx, m, "update")
-    update_view = (
-        update_spec.view
-        if update_spec
-        and issubclass(update_spec.view, UpdateView)
-        and ctx.has_perm(update_spec.perm)
-        else None
-    )
-    delete_spec = related_route(ctx, m, "delete")
-    delete_view = (
-        delete_spec.view
-        if delete_spec
-        and issubclass(delete_spec.view, DeleteView)
-        and ctx.has_perm(delete_spec.perm)
-        else None
-    )
+    format_event = ctx.view_instance(v).event
+    update_spec, update_view, delete_view, _ = _record_link_helper(ctx, m)
     can_move = update_spec is not None and update_view is not None
+
+    def _event_title(obj: Any) -> str:
+        return " · ".join(str(ctx.locale.format(value(obj, f))) for f in cal_fields) or str(obj)
 
     events: dict[date, list[tuple[str | CalendarEvent, str | None, int]]] = {}
     timeline_events: list[dict[str, Any]] = []
     for obj in await ctx.db.scalars(stmt):
         ev = format_event(obj)
         if ev is None and v.color_field:
-            title_txt = " · ".join(
-                str(ctx.locale.format(value(obj, f))) for f in cal_fields
-            ) or str(obj)
-            ev = CalendarEvent(title=title_txt, color=str(value(obj, v.color_field) or "blue"))
-        event_url = (
-            ctx.url(update_spec.name, id=obj.id)
-            if update_spec is not None
-            and update_view is not None
-            and (
-                await call(ctx.view_instance(update_view).can_update, ctx, obj)
-                or (
-                    delete_view is not None
-                    and await call(ctx.view_instance(delete_view).can_delete, ctx, obj)
-                )
+            ev = CalendarEvent(
+                title=_event_title(obj), color=str(value(obj, v.color_field) or "blue")
             )
-            else link(ctx, m, "detail", obj.id)
+        event_url = await _resolve_record_url(
+            ctx, m, obj.id, obj, update_spec, update_view, delete_view
         )
         start_d: date = getattr(obj, v.date_field)
         end_d: date = (
             getattr(obj, v.end_field) if (v.end_field and getattr(obj, v.end_field)) else start_d
         )
-        display_ev: str | CalendarEvent = (
-            ev or " · ".join(str(ctx.locale.format(value(obj, f))) for f in cal_fields) or str(obj)
-        )
+        display_ev: str | CalendarEvent = ev or _event_title(obj)
         timeline_events.append(
             {"id": obj.id, "start": start_d, "end": end_d, "event": display_ev, "url": event_url}
         )
@@ -1503,12 +1438,7 @@ async def month(ctx: Context) -> Response:
             .limit(50)
         )
         undated.extend(
-            {
-                "id": obj.id,
-                "title": " · ".join(str(ctx.locale.format(value(obj, f))) for f in cal_fields)
-                or str(obj),
-                "url": link(ctx, m, "detail", obj.id),
-            }
+            {"id": obj.id, "title": _event_title(obj), "url": link(ctx, m, "detail", obj.id)}
             for obj in await ctx.db.scalars(undated_stmt)
         )
 
@@ -1565,19 +1495,8 @@ async def analytics_screen(ctx: Context) -> Response:
         rows_out = [
             [r["key"], *[cell["value"] for cell in r["cells"]]] for r in piv.get("rows", [])
         ]
-        fmt = ctx.params.get("format", "xlsx")
-        if fmt == "csv":
-            csv_text = export_csv(headers, rows_out, localizer=ctx.locale)
-            return Response(
-                csv_text.encode("utf-8-sig"),
-                media_type="text/csv; charset=utf-8",
-                headers={"Content-Disposition": f'attachment; filename="{pivot_name}.csv"'},
-            )
-        xlsx_bytes = await export_xlsx(headers, rows_out, title=pivot_name, localizer=ctx.locale)
-        return Response(
-            xlsx_bytes,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="{pivot_name}.xlsx"'},
+        return await _export_response(
+            ctx, ctx.params.get("format", "xlsx"), headers, rows_out, pivot_name, pivot_name
         )
     return await render(ctx, "page.html")
 

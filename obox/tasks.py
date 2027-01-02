@@ -463,31 +463,32 @@ class TaskWorker:
             if rec is None:
                 return None
             if not is_pg:
-                # Atomic conditional claim for SQLite
                 res = await db.execute(
                     update(TaskRecord)
                     .where(
                         TaskRecord.id == rec.id,
                         TaskRecord.state.in_([TaskState.PENDING.value, TaskState.RETRY.value]),
                     )
-                    .values(
-                        state=TaskState.RECEIVED.value,
-                        worker_id=self.worker_id,
-                        locked_at=now,
-                    )
+                    .values(state=TaskState.RECEIVED.value, worker_id=self.worker_id, locked_at=now)
                 )
                 if not getattr(res, "rowcount", 0):
                     await db.rollback()
                     return None
-                rec.state = TaskState.RECEIVED.value
-                rec.worker_id = self.worker_id
-                rec.locked_at = now
-            else:
-                rec.state = TaskState.RECEIVED.value
-                rec.worker_id = self.worker_id
-                rec.locked_at = now
+            rec.state = TaskState.RECEIVED.value
+            rec.worker_id = self.worker_id
+            rec.locked_at = now
             await db.commit()
             return rec
+
+    async def _update_record(self, rec: TaskRecord, **fields: Any) -> TaskRecord:
+        async with self.reg.database.session("default") as db:
+            row = await db.get(TaskRecord, rec.id)
+            if row is None:
+                return rec
+            for k, v in fields.items():
+                setattr(row, k, v)
+            await db.commit()
+            return row
 
     async def execute_record(self, rec: TaskRecord) -> TaskRecord:
         from .core import Context, current
@@ -495,15 +496,12 @@ class TaskWorker:
         task_obj = get_task(rec.name)
         now = datetime.now(UTC)
         if task_obj is None:
-            async with self.reg.database.session("default") as db:
-                row = await db.get(TaskRecord, rec.id)
-                if row is not None:
-                    row.state = TaskState.FAILURE.value
-                    row.error = f"Unknown task {rec.name!r}"
-                    row.finished_at = now
-                    await db.commit()
-                    return row
-            return rec
+            return await self._update_record(
+                rec,
+                state=TaskState.FAILURE.value,
+                error=f"Unknown task {rec.name!r}",
+                finished_at=now,
+            )
 
         async with self.reg.database.session("default") as db:
             row = await db.get(TaskRecord, rec.id)
@@ -511,15 +509,13 @@ class TaskWorker:
                 return row or rec
             row.state = TaskState.STARTED.value
             row.attempts += 1
-            row.started_at = now
-            row.locked_at = now
+            row.started_at = row.locked_at = now
             await db.commit()
             rec = row
 
         args = cast("list[Any]", json.loads(rec.args_json))
         kwargs = cast("dict[str, Any]", json.loads(rec.kwargs_json))
-        tctx = TaskContext(rec, self.reg)
-        ttok = current_task.set(tctx)
+        ttok = current_task.set(TaskContext(rec, self.reg))
         sem = self._task_sem(task_obj)
         try:
             async with self.reg.database.session("default") as task_db:
@@ -534,10 +530,11 @@ class TaskWorker:
                                 return await task_obj(*args, **kwargs)
                         return await task_obj(*args, **kwargs)
 
-                    if rec.timeout:
-                        result = await asyncio.wait_for(_invoke(), timeout=rec.timeout)
-                    else:
-                        result = await _invoke()
+                    result = (
+                        await asyncio.wait_for(_invoke(), timeout=rec.timeout)
+                        if rec.timeout
+                        else await _invoke()
+                    )
                     await task_db.commit()
                     await ctx.run_on_commit()
                 except BaseException:
@@ -546,37 +543,33 @@ class TaskWorker:
                     raise
                 finally:
                     current.reset(ctok)
-            async with self.reg.database.session("default") as db:
-                row = await db.get(TaskRecord, rec.id)
-                if row is not None:
-                    row.state = TaskState.SUCCESS.value
-                    row.progress = 100
-                    row.result_json = json.dumps(result, default=str)
-                    row.error = None
-                    row.finished_at = datetime.now(UTC)
-                    await db.commit()
-                    return row
-            return rec
+            return await self._update_record(
+                rec,
+                state=TaskState.SUCCESS.value,
+                progress=100,
+                result_json=json.dumps(result, default=str),
+                error=None,
+                finished_at=datetime.now(UTC),
+            )
         except Exception as exc:
             err_text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
             logger.exception("Task %s (%s) failed", rec.name, rec.task_id)
-            async with self.reg.database.session("default") as db:
-                row = await db.get(TaskRecord, rec.id)
-                if row is not None:
-                    if row.attempts <= row.max_retries:
-                        backoff = task_obj.retry_backoff**row.attempts
-                        row.state = TaskState.RETRY.value
-                        row.run_at = datetime.now(UTC) + timedelta(seconds=backoff)
-                        row.worker_id = None
-                        row.locked_at = None
-                        row.error = err_text
-                    else:
-                        row.state = TaskState.FAILURE.value
-                        row.error = err_text
-                        row.finished_at = datetime.now(UTC)
-                    await db.commit()
-                    return row
-            return rec
+            if rec.attempts <= rec.max_retries:
+                backoff = task_obj.retry_backoff**rec.attempts
+                return await self._update_record(
+                    rec,
+                    state=TaskState.RETRY.value,
+                    run_at=datetime.now(UTC) + timedelta(seconds=backoff),
+                    worker_id=None,
+                    locked_at=None,
+                    error=err_text,
+                )
+            return await self._update_record(
+                rec,
+                state=TaskState.FAILURE.value,
+                error=err_text,
+                finished_at=datetime.now(UTC),
+            )
         finally:
             current_task.reset(ttok)
 
