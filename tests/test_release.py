@@ -39,10 +39,10 @@ async def test_files(shop, monkeypatch):
     c.reg.routes.pop("sample.entry.detail")
     for url in urls.values():
         assert (await c.get(url)).status_code == 200
-    monkeypatch.setattr(EntryUpdate, "where", {"id": 99})
+    monkeypatch.setattr(EntryUpdate, "filtering", {"id": 99})
     for url in urls.values():
         assert (await c.get(url)).status_code == 404
-    monkeypatch.setattr(EntryUpdate, "where", None)
+    monkeypatch.setattr(EntryUpdate, "filtering", None)
     monkeypatch.setattr(
         EntryUpdate, "get_queryset", lambda self, ctx, q: q.where(Entry.id == 2), raising=False
     )
@@ -67,7 +67,16 @@ async def test_files(shop, monkeypatch):
 
 
 async def test_scoped_write_and_hook_error(shop, monkeypatch):
-    monkeypatch.setattr(Entry, "scope", classmethod(lambda cls, ctx: {"category_id": 1}))
+    from obox.services import _SERVICE_REGISTRY, ModelService
+
+    class EntryScopeService(ModelService[Entry]):
+        __abstract__ = True
+        model = Entry
+
+        def scope(self, user):
+            return {"category_id": 1}
+
+    monkeypatch.setitem(_SERVICE_REGISTRY, Entry, EntryScopeService)
     assert (await shop.post("/sample/category/create", data={"name": "B"})).status_code == 303
     assert (await shop.post(BASE + "/create", data=DATA)).status_code == 303
     for suffix in ("/create", "/1/update"):
@@ -136,7 +145,16 @@ async def test_lookup(shop, monkeypatch):
     assert "Category 19999" in (await shop.get(BASE + "/1/update")).text
     assert (await shop.post(url, data={**DATA, "category_id": "30000"})).status_code == 422
 
-    monkeypatch.setattr(Category, "scope", classmethod(lambda cls, ctx: {"id": 1}))
+    from obox.services import _SERVICE_REGISTRY, ModelService
+
+    class CategoryScopeService(ModelService[Category]):
+        __abstract__ = True
+        model = Category
+
+        def scope(self, user):
+            return {"id": 1}
+
+    monkeypatch.setitem(_SERVICE_REGISTRY, Category, CategoryScopeService)
     assert "Category 19999" not in (await shop.get(BASE)).text
     assert (await shop.post(url, data={**DATA, "category_id": "20001"})).status_code == 422
 

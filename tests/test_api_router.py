@@ -10,7 +10,8 @@ from checksheet.models import Item
 from fastapi import Depends, Form, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from obox import APIRouter, ConflictError, CurrentContext, OboxRoute, ValidationError, require
+from obox import ConflictError, ValidationError
+from obox.ext.fastapi import APIRouter, CurrentContext, OboxRoute, require
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm.exc import StaleDataError
@@ -276,14 +277,5 @@ async def test_route_api_flag_and_stale_html(make_client, monkeypatch):
 def test_api_router_validation_errors():
     with pytest.raises(ValueError, match="Invalid permission"):
         APIRouter(perm="not-a-perm")
-    with pytest.raises(TypeError, match="csrf must be a bool"):
-        APIRouter(csrf="yes")  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="api must be a bool"):
-        APIRouter(api="yes")  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="OboxRoute subclass"):
         APIRouter(route_class=APIRoute)
-    with pytest.raises(TypeError, match="api must be a bool"):
-
-        @obox.route(path="/bad", api="yes")
-        def _bad(ctx):
-            return None

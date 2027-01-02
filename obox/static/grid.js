@@ -711,9 +711,31 @@ function setupGrid(grid) {
         parents.push(row)
         const toggle = row.querySelector("button")
         toggle.style.paddingLeft = 12 + level * 22 + "px"
-        toggle.onclick = () => {
+        toggle.onclick = async () => {
           row.collapsed = !row.collapsed
           toggle.setAttribute("aria-expanded", !row.collapsed)
+          if (!row.collapsed && row.dataset.groupLazy && row.dataset.groupKey) {
+            row.dataset.groupLazy = ""
+            const url = new URL(location.href)
+            url.searchParams.set("_expand_group", row.dataset.groupKey)
+            const res = await fetch(url, {headers: {"HX-Request": "true"}})
+            if (res.ok) {
+              const payload = await res.json()
+              const idx = rows.indexOf(row)
+              const extra = (payload.rows || []).map(item => ({
+                id: String(item.id),
+                actions: "",
+                url: null,
+                modal: false,
+                badges: {},
+                values: Object.fromEntries(config.fields.map((f, i) => [f, String(item.cells[i] ?? "")])),
+                parents: [...row.parents, row],
+              }))
+              rows.splice(idx + 1, 0, ...extra)
+              loaded += extra.length
+              status.textContent = number.format(loaded) + " / " + number.format(Number(grid.dataset.total))
+            }
+          }
           rebuild()
         }
       } else {

@@ -18,6 +18,7 @@ from . import ui
 from .core import ValidationError, call
 from .db import Choices
 from .excel import export_csv, export_xlsx, generate_import_template, parse_xlsx_rows
+from .fieldtypes import encode_pk, pk_columns, pk_condition
 from .forms import ModelForm
 from .i18n import gettext_noop
 from .query import (
@@ -42,18 +43,19 @@ from .query import (
     where,
 )
 from .services import get_service
+from .tasks import task
 from .uploads import is_attachment
 from .views import (
     CalendarEvent,
-    CalendarPage,
-    CreatePage,
-    DeletePage,
-    DetailPage,
+    CalendarView,
+    CreateView,
+    DeleteView,
+    DetailView,
     GridPreference,
-    ImportPage,
+    ImportView,
     RouteSpec,
     Selection,
-    UpdatePage,
+    UpdateView,
     field_names,
     uses_layout,
 )
@@ -193,7 +195,7 @@ def related_route(ctx: Context, m: type[Model], action: str) -> RouteSpec | None
     return None
 
 
-def link(ctx: Context, m: type[Model], action: str, pk: int | None = None, **kw: Any) -> str | None:
+def link(ctx: Context, m: type[Model], action: str, pk: Any = None, **kw: Any) -> str | None:
     spec = ctx.reg.find(m, action)
     if not spec or not ctx.has_perm(spec.perm):
         return None
@@ -247,6 +249,96 @@ def _normalize_group_summary(
                 agg = fn() if op_name == "count" else fn(col_name)
                 specs.append((f"{col_name}_{op_name}", op_name, agg))
     return specs
+
+
+@task(name="obox.bulk_action")
+async def _run_bulk_action_task(
+    *,
+    view_name: str,
+    action_name: str,
+    ids: list[Any],
+    user_id: int | None = None,
+    form_values: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from .core import current
+
+    ctx = current.get(None)
+    if ctx is None:
+        raise RuntimeError("Background bulk action requires active Obox Context")
+    if user_id is not None and getattr(ctx.user, "id", None) != user_id:
+        user = await ctx.db.get(ctx.reg.user_model, user_id)
+        if user is None or not user.is_active:
+            raise HTTPException(403)
+        ctx.user = user
+    spec = ctx.reg.routes.get(view_name)
+    if spec is None or not ctx.has_perm(spec.perm):
+        raise HTTPException(403)
+    action = ctx.reg.actions.get(spec.view, {}).get(action_name)
+    if action is None or not ctx.has_perm(action.perm):
+        raise HTTPException(403)
+    model = spec.view.model
+    pk_col = pk_columns(model)[0]
+    stmt = ctx.q(model).where(pk_col.in_(ids))
+    fn = action.handler
+    is_view_method = any(vars(cls).get(fn.__name__) is fn for cls in spec.view.__mro__)
+    bound_handler = getattr(ctx.view_instance(spec.view), fn.__name__) if is_view_method else fn
+    selection = Selection(ctx, model, stmt)
+    if action.form is not None:
+        vals = form_values or {}
+        await call(bound_handler, selection, SimpleNamespace(cleaned_data=vals, **vals))
+    else:
+        await call(bound_handler, selection)
+    return {"count": len(ids)}
+
+
+@task(name="obox.import_rows")
+async def _run_import_task(
+    *,
+    view_name: str,
+    rows: list[dict[str, Any]],
+    import_fields: list[str],
+    user_id: int | None = None,
+) -> dict[str, Any]:
+    from .core import current
+
+    ctx = current.get(None)
+    if ctx is None:
+        raise RuntimeError("Background import requires active Obox Context")
+    if user_id is not None and getattr(ctx.user, "id", None) != user_id:
+        user = await ctx.db.get(ctx.reg.user_model, user_id)
+        if user is None or not user.is_active:
+            raise HTTPException(403)
+        ctx.user = user
+    spec = ctx.reg.routes.get(view_name)
+    if spec is None or not ctx.has_perm(spec.perm):
+        raise HTTPException(403)
+    v = cast("type[ImportView]", spec.view)
+    m = v.model
+    form_cls: type[ModelForm] = (
+        v.form_class
+        if v.form_class is not None and issubclass(v.form_class, ModelForm)
+        else ModelForm.for_model(m, fields=import_fields)
+    )
+    service = get_service(m, ctx=ctx)
+    raw_key = v.key
+    key_fields = [raw_key] if isinstance(raw_key, str) else list(raw_key) if raw_key else []
+    count = 0
+    for row_data in rows:
+        existing = None
+        if key_fields and all(kf in row_data and row_data[kf] is not None for kf in key_fields):
+            lookup_stmt = service.get_queryset(ctx)
+            for kf in key_fields:
+                lookup_stmt = lookup_stmt.where(getattr(m, kf) == row_data[kf])
+            existing = await ctx.db.scalar(lookup_stmt)
+        form = form_cls(row_data, instance=existing, ctx=ctx)
+        if not await form.is_valid():
+            raise HTTPException(422, str(form.errors or form.non_field_errors))
+        if existing is not None:
+            await service.update(existing, form.writable_data(), ctx=ctx)
+        else:
+            await service.create(form.writable_data(), ctx=ctx)
+        count += 1
+    return {"imported": count}
 
 
 async def bulk(ctx: Context) -> Response:
@@ -458,27 +550,31 @@ async def bulk(ctx: Context) -> Response:
                 raise ValidationError(msg, field=first_field)
             form_data = inst
 
+    if action.background_over is not None and len(rows) > action.background_over:
+        raw_vals = getattr(form_data, "cleaned_data", None)
+        task_rec = await _run_bulk_action_task.enqueue(
+            view_name=ctx.spec.name,
+            action_name=action.name,
+            ids=[r.id for r in rows],
+            user_id=getattr(ctx.user, "id", None),
+            form_values=(
+                dict(cast("Mapping[str, Any]", raw_vals)) if isinstance(raw_vals, Mapping) else None
+            ),
+        )
+        ctx.toast(ctx.locale.gettext("Action queued in background."), color="info")
+        return HTMLResponse("", 202, headers={"X-Obox-Task-Id": task_rec.task_id})
+
     fn = action.handler
     is_view_method = any(vars(cls).get(fn.__name__) is fn for cls in view.__mro__)
     bound_handler = getattr(ctx.view_instance(view), fn.__name__) if is_view_method else fn
     ctx.queryset = stmt
     selection = Selection(ctx, model, stmt)
 
-    # Support both new signature `(self, selection[, form])` and legacy `(ctx, queryset[, form])`
-    sig_params = list(inspect.signature(bound_handler).parameters)
-    uses_selection = bool(sig_params and sig_params[0] == "selection")
-    if uses_selection:
-        response = (
-            await call(bound_handler, selection, form_data)
-            if form_cls is not None
-            else await call(bound_handler, selection)
-        )
-    else:
-        response = (
-            await call(bound_handler, ctx, stmt, form_data)
-            if form_cls is not None
-            else await call(bound_handler, ctx, stmt)
-        )
+    response = (
+        await call(bound_handler, selection, form_data)
+        if form_cls is not None
+        else await call(bound_handler, selection)
+    )
     if response is not None:
         return response
     ctx.emit("obox:saved", count=len(rows))
@@ -496,7 +592,11 @@ async def row_action_endpoint(ctx: Context) -> Response:
     if not ctx.has_perm(ract.perm):
         raise HTTPException(403)
     model = view.model
-    obj = await ctx.db.scalar(ctx.base_queryset.where(model.id == pk_raw))
+    try:
+        cond = pk_condition(model, pk_raw)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(404) from exc
+    obj = await ctx.db.scalar(ctx.base_queryset.where(cond))
     if obj is None:
         raise HTTPException(404)
     bound = getattr(ctx.view_instance(view), ract.handler.__name__)
@@ -541,7 +641,7 @@ async def grid(ctx: Context) -> Response:
     ]
     sql_names = [k for k in names if k not in displays_meta]
     db_path_names = [k for k in sql_names if k not in annotations_exprs]
-    allowed = set(v.filters) | set(v.filterable)
+    allowed = set(v.filterable)
 
     try:
         conditions: list[Any] = [json.loads(p.get("where", "{}"))]
@@ -582,7 +682,12 @@ async def grid(ctx: Context) -> Response:
     sorts: list[str] = (
         ordering_param("sort", sortable_fields) if "sort" in p else list(default_order)
     )
-    order: list[str] = [*grouping, *sorts, "id"]
+    pk_keys = [c.key for c in pk_columns(m)]
+    order: list[str] = [
+        *grouping,
+        *sorts,
+        *(k for k in pk_keys if k not in grouping and k not in sorts),
+    ]
     accent_ins = bool(getattr(v, "accent_insensitive", False)) or p.get("accent_insensitive") == "1"
     search = (
         Search(v.search, p["q"], accent_insensitive=accent_ins) if v.search and p.get("q") else None
@@ -656,7 +761,7 @@ async def grid(ctx: Context) -> Response:
     update_view = (
         update_spec.view
         if update_spec
-        and issubclass(update_spec.view, UpdatePage)
+        and issubclass(update_spec.view, UpdateView)
         and ctx.has_perm(update_spec.perm)
         else None
     )
@@ -664,15 +769,15 @@ async def grid(ctx: Context) -> Response:
     delete_view = (
         delete_spec.view
         if delete_spec
-        and issubclass(delete_spec.view, DeletePage)
+        and issubclass(delete_spec.view, DeleteView)
         and ctx.has_perm(delete_spec.perm)
         else None
     )
     has_custom_check = (
-        update_view is not None and update_view.can_update is not UpdatePage.can_update
-    ) or (delete_view is not None and delete_view.can_delete is not DeletePage.can_delete)
+        update_view is not None and update_view.can_update is not UpdateView.can_update
+    ) or (delete_view is not None and delete_view.can_delete is not DeleteView.can_delete)
 
-    async def record_url(pk: int, obj: Any | None = None) -> str | None:
+    async def record_url(pk: Any, obj: Any | None = None) -> str | None:
         if (
             update_spec is not None
             and update_view is not None
@@ -806,7 +911,7 @@ async def grid(ctx: Context) -> Response:
     ]
 
     # Keyset cursor OR offset pagination (§17)
-    size = int(getattr(v, "page_size", None) or getattr(v, "paginate_by", 50))
+    size = int(getattr(v, "paginate_by", 50))
     cursor_param = p.get("cursor", "")
     order_cols_exprs = [_order_col(key) for key in order]
     order_dirs = [key.startswith("-") for key in order]
@@ -843,17 +948,28 @@ async def grid(ctx: Context) -> Response:
             previous = []
 
     eager_loaders = list(loaders(m, [*db_path_names, *v.load]))
-    executed = list(await ctx.db.execute(page_stmt.options(*eager_loaders).limit(size + 1)))
-    has_more = len(executed) > size
-    executed = executed[:size]
+    pag_cls = getattr(v, "paginator_class", None)
+    if pag_cls is not None:
+        paginator = pag_cls(size)
+        executed, has_more = await call(
+            paginator.paginate,
+            ctx,
+            page_stmt.options(*eager_loaders),
+            page=page,
+            cursor=cursor_param or None,
+        )
+    else:
+        executed = list(await ctx.db.execute(page_stmt.options(*eager_loaders).limit(size + 1)))
+        has_more = len(executed) > size
+        executed = executed[:size]
 
     async def row_action_allowed(action_link: ui.Link, obj: Any) -> bool:
         target_obj = ctx.view_instance(ctx.reg.routes[action_link.target].view)
-        if isinstance(target_obj, UpdatePage):
+        if isinstance(target_obj, UpdateView):
             return bool(await call(target_obj.can_update, ctx, obj))
-        if isinstance(target_obj, DeletePage):
+        if isinstance(target_obj, DeleteView):
             return bool(await call(target_obj.can_delete, ctx, obj))
-        if isinstance(target_obj, DetailPage):
+        if isinstance(target_obj, DetailView):
             return bool(await call(target_obj.can_read, ctx, obj))
         return True
 
@@ -900,12 +1016,13 @@ async def grid(ctx: Context) -> Response:
             else:
                 rendered_cells.append(value(obj, k))
 
+        pk_id = encode_pk(obj)
         rows.append(
             (
-                obj.id,
+                pk_id,
                 headers,
                 links,
-                await record_url(obj.id, obj),
+                await record_url(pk_id, obj),
                 rendered_cells,
             )
         )
@@ -969,7 +1086,7 @@ async def grid(ctx: Context) -> Response:
         if create_spec
         and ctx.has_perm(create_spec.perm)
         and (
-            not issubclass(create_spec.view, CreatePage)
+            not issubclass(create_spec.view, CreateView)
             or await call(ctx.view_instance(create_spec.view).can_create, ctx)
         )
         else None
@@ -1067,7 +1184,7 @@ async def grid(ctx: Context) -> Response:
 
 async def import_screen(ctx: Context) -> Response:
     """Excel `.xlsx` import page with template download, preview, and single-tx commit (§17)."""
-    v = cast("type[ImportPage]", ctx.spec.view)
+    v = cast("type[ImportView]", ctx.spec.view)
     m = v.model
     # Require create or update perm in addition to import perm (§17)
     app_prefix = ctx.spec.name.rsplit(".", 1)[0]
@@ -1119,12 +1236,22 @@ async def import_screen(ctx: Context) -> Response:
             )
             if not staged_raw or not isinstance(staged_raw, list):
                 raise HTTPException(422, gettext_noop("No staged import data found."))
+            staged_list = cast("list[dict[str, Any]]", staged_raw)
+            if len(staged_list) > v.async_threshold:
+                task_rec = await _run_import_task.enqueue(
+                    view_name=ctx.spec.name,
+                    rows=staged_list,
+                    import_fields=import_fields,
+                    user_id=getattr(ctx.user, "id", None),
+                )
+                ctx.toast(ctx.locale.gettext("Import queued in background."), color="info")
+                return HTMLResponse("", 202, headers={"X-Obox-Task-Id": task_rec.task_id})
             service = get_service(m, ctx=ctx)
             raw_key = v.key
             key_fields: list[str] = (
                 [raw_key] if isinstance(raw_key, str) else list(raw_key) if raw_key else []
             )
-            for row_data in cast("list[dict[str, Any]]", staged_raw):
+            for row_data in staged_list:
                 existing = None
                 if key_fields and all(
                     kf in row_data and row_data[kf] is not None for kf in key_fields
@@ -1200,8 +1327,8 @@ async def import_screen(ctx: Context) -> Response:
 
 
 async def calendar_move(ctx: Context) -> Response:
-    """Handle drag-to-move and resize events on CalendarPage with perm & validation (§21)."""
-    v = cast("type[CalendarPage]", ctx.spec.view)
+    """Handle drag-to-move and resize events on CalendarView with perm & validation (§21)."""
+    v = cast("type[CalendarView]", ctx.spec.view)
     m = v.model
     update_spec = related_route(ctx, m, "update")
     perm = update_spec.perm if update_spec else f"{ctx.spec.name.rsplit('.', 1)[0]}.update"
@@ -1222,7 +1349,7 @@ async def calendar_move(ctx: Context) -> Response:
         raise HTTPException(404)
     if (
         update_spec
-        and issubclass(update_spec.view, UpdatePage)
+        and issubclass(update_spec.view, UpdateView)
         and not await call(ctx.view_instance(update_spec.view).can_update, ctx, obj)
     ):
         raise HTTPException(403)
@@ -1242,10 +1369,10 @@ async def calendar_move(ctx: Context) -> Response:
 
 
 async def month(ctx: Context) -> Response:
-    """CalendarPage: month, week, and 3-day views, multi-day events, and side panel (§21)."""
+    """CalendarView: month, week, and 3-day views, multi-day events, and side panel (§21)."""
     from .components import partial
 
-    v = cast("type[CalendarPage]", ctx.spec.view)
+    v = cast("type[CalendarView]", ctx.spec.view)
     m = v.model
     cal_mode = ctx.params.get("view", getattr(v, "default_view", "month"))
     if cal_mode not in ("month", "week", "3day"):
@@ -1285,7 +1412,7 @@ async def month(ctx: Context) -> Response:
         next_params = {"view": cal_mode, "date": (first + timedelta(days=3)).isoformat()}
 
     # Optional client filter DSL on calendar (§16.3, §21)
-    allowed = set(v.filters) | set(v.filterable)
+    allowed = set(v.filterable)
     if ctx.params.get("where"):
         try:
             cal_filter = json.loads(ctx.params["where"])
@@ -1315,7 +1442,7 @@ async def month(ctx: Context) -> Response:
     update_view = (
         update_spec.view
         if update_spec
-        and issubclass(update_spec.view, UpdatePage)
+        and issubclass(update_spec.view, UpdateView)
         and ctx.has_perm(update_spec.perm)
         else None
     )
@@ -1323,7 +1450,7 @@ async def month(ctx: Context) -> Response:
     delete_view = (
         delete_spec.view
         if delete_spec
-        and issubclass(delete_spec.view, DeletePage)
+        and issubclass(delete_spec.view, DeleteView)
         and ctx.has_perm(delete_spec.perm)
         else None
     )
@@ -1464,13 +1591,7 @@ async def prepare_queryset(ctx: Context) -> None:
         extra_anns = {
             k: ann.fn(view_inst) for k, ann in ctx.reg.annotations_map.get(view, {}).items()
         }
-        # Combine page-level `where` and `filtering` with row-level scope via AND (UC15.4, UC16.6)
-        combined_where = (
-            {"AND": [view.where, view.filtering]}
-            if view.where is not None and view.filtering is not None
-            else (view.filtering if view.filtering is not None else view.where)
-        )
-        ctx.queryset = Query(view.model, where=combined_where, annotations=extra_anns).compile(
+        ctx.queryset = Query(view.model, where=view.filtering, annotations=extra_anns).compile(
             ctx, base=base
         )
     if hook := getattr(view_inst, "get_queryset", None):
@@ -1479,6 +1600,8 @@ async def prepare_queryset(ctx: Context) -> None:
             ctx.queryset = await call(hook, ctx, ctx.queryset)
         else:
             ctx.queryset = await call(hook, ctx)
+    if hasattr(view, "model") and ctx.queryset is not None:
+        ctx.queryset = ctx.apply_scope(ctx.queryset, view.model)
     ctx.base_queryset = ctx.queryset
 
 

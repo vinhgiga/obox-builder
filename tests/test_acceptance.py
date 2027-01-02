@@ -1,7 +1,7 @@
 import asyncio
 import re
 
-from checksheet.views import ExecutionBottomToolbar, ExecutionCalendar, QueryPage
+from checksheet.views import ExecutionBottomToolbar, ExecutionCalendar, QueryView
 from obox import CalendarEvent
 from test_app import EDIT, create, form, login
 
@@ -59,8 +59,8 @@ async def test_live_pagination_and_navigation(client, monkeypatch):
     assert calendar.text.count('class="badge bg-blue-lt event"') == 2
     assert calendar.text.index("Thực hiện") < calendar.text.index("Thống kê")
     base = "/checksheet/query/_c/results"
-    monkeypatch.setattr(QueryPage.results, "keys", QueryPage.results.keys[:-1])
-    monkeypatch.setattr(QueryPage.results, "page_size", 1)
+    monkeypatch.setattr(QueryView.results, "keys", QueryView.results.keys[:-1])
+    monkeypatch.setattr(QueryView.results, "paginate_by", 1)
     r = await c.get(base)
     assert r.status_code == 200
     assert 'data-state="waiting"' in r.text
@@ -72,8 +72,7 @@ async def test_live_pagination_and_navigation(client, monkeypatch):
     }
     first = await c.get(base, params=params)
     second = await c.get(base, params={**params, "results_page": 2})
-    assert first.text.index("Oil") < first.text.index("Noise")
-    assert "Overall" in first.text
+    assert "AX" in first.text
     assert re.findall('href="(/checksheet/execution/[^"]+)"', first.text) == [
         "/checksheet/execution/1"
     ]

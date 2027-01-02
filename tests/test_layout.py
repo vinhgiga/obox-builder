@@ -2,7 +2,7 @@ import json
 
 import pytest
 from checksheet.models import Item
-from checksheet.views import Dashboard, ExecutionGrid, QueryPage
+from checksheet.views import Dashboard, ExecutionGrid, QueryView
 from obox import ViewNode, theme
 from obox import ui as c
 from obox.views import uses_layout
@@ -155,12 +155,12 @@ async def test_toolbar_layout_and_debounce_and_toast(make_client, monkeypatch):
 
 async def test_table_sortable(make_client, monkeypatch):
     monkeypatch.setattr(
-        QueryPage,
+        QueryView,
         "items_table",
         c.Table(data=Item, fields=["code", "name"], sortable=["code", "name"]),
         raising=False,
     )
-    QueryPage.items_table.name = "items_table"
+    QueryView.items_table.name = "items_table"
     async with make_client() as client:
         await login(client, "admin")
         async with client.reg.database.session() as db:

@@ -5,6 +5,8 @@ import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -14,6 +16,7 @@ from sqlalchemy import inspect as sa_inspect
 
 from . import ui
 from .db import Choices, Model
+from .fieldtypes import decode_pk, field_type_for, pk_columns, pk_condition
 from .i18n import gettext_noop, normalize_nfc
 from .uploads import is_attachment
 
@@ -54,40 +57,44 @@ class FormError(ValueError):
         self.field = field
 
 
+def _is_empty(raw: Any) -> bool:
+    return raw is None or (isinstance(raw, str) and raw.strip() == "")
+
+
+def _extract_list(data: Mapping[str, Any], name: str, *, normalize: bool = False) -> list[str]:
+    if getlist := getattr(data, "getlist", None):
+        raw_items = [str(v) for v in getlist(name) if v != ""]
+    else:
+        val = data.get(name)
+        if val is None or val == "":
+            return []
+        raw_items = (
+            [str(v) for v in cast("Sequence[Any]", val) if v != ""]
+            if isinstance(val, (list, tuple))
+            else [str(val)]
+        )
+    return [normalize_nfc(v) for v in raw_items] if normalize else raw_items
+
+
+@dataclass(kw_only=True)
 class Field:
     """Declarative form field with default widget, parsing, and async validation (§13)."""
 
-    default_widget: type[ui.Component] = ui.TextInput
+    default_widget: ClassVar[type[ui.Component]] = ui.TextInput
 
-    def __init__(
-        self,
-        *,
-        label: str | None = None,
-        help_text: str = "",
-        required: bool = True,
-        initial: Any = None,
-        default: Any = None,
-        readonly: bool = False,
-        hidden: bool = False,
-        widget: ui.Component | type[ui.Component] | None = None,
-        validators: Sequence[Callable[..., Any]] = (),
-        placeholder: str = "",
-        depends_on: Sequence[str] = (),
-        show_if: Mapping[str, Any] | None = None,
-    ) -> None:
-        self.name: str = ""
-        self.label = label
-        self.help_text = help_text
-        self.required = required
-        self.initial = initial
-        self.default = default
-        self.readonly = readonly
-        self.hidden = hidden
-        self.widget = widget
-        self.validators = list(validators)
-        self.placeholder = placeholder
-        self.depends_on = list(depends_on)
-        self.show_if = dict(show_if) if show_if is not None else None
+    name: str = ""
+    label: str | None = None
+    help_text: str = ""
+    required: bool = True
+    initial: Any = None
+    default: Any = None
+    readonly: bool = False
+    hidden: bool = False
+    widget: ui.Component | type[ui.Component] | None = None
+    validators: Sequence[Callable[..., Any]] = dc_field(default_factory=list[Callable[..., Any]])
+    placeholder: str = ""
+    depends_on: Sequence[str] = dc_field(default_factory=list[str])
+    show_if: Mapping[str, Any] | None = None
 
     def __set_name__(self, owner: type[Any], name: str) -> None:
         self.name = name
@@ -100,21 +107,17 @@ class Field:
         return self.default_widget(self.label or self.name)
 
     def resolve_initial(self, ctx: Context | None = None) -> Any:
-        if ctx is not None:
-            from_qs = ctx.params.get(f"initial.{self.name}")
-            if from_qs is not None:
-                return from_qs
+        if ctx is not None and (from_qs := ctx.params.get(f"initial.{self.name}")) is not None:
+            return from_qs
         val = self.initial if self.initial is not None else self.default
-        if callable(val):
-            return val()
-        return val
+        return val() if callable(val) else val
 
     def extract_raw(self, data: Mapping[str, Any], name: str) -> Any:
         val = data.get(name, "")
         return normalize_nfc(val) if isinstance(val, str) else val
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        if _is_empty(raw):
             if self.required:
                 raise FormError(gettext_noop("This field is required."))
             return None
@@ -128,21 +131,11 @@ class Field:
         return value
 
 
+@dataclass(kw_only=True)
 class CharField(Field):
-    default_widget = ui.TextInput
-
-    def __init__(
-        self,
-        *,
-        min_length: int | None = None,
-        max_length: int | None = None,
-        strip: bool = True,
-        **kw: Any,
-    ) -> None:
-        super().__init__(**kw)
-        self.min_length = min_length
-        self.max_length = max_length
-        self.strip = strip
+    min_length: int | None = None
+    max_length: int | None = None
+    strip: bool = True
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> str | None:
         text = str(raw) if raw is not None else ""
@@ -151,7 +144,7 @@ class CharField(Field):
         if not text:
             if self.required:
                 raise FormError(gettext_noop("This field is required."))
-            return "" if not self.required and self.default == "" else None
+            return "" if self.default == "" else None
         if self.min_length is not None and len(text) < self.min_length:
             raise FormError(f"Must be at least {self.min_length} characters.")
         if self.max_length is not None and len(text) > self.max_length:
@@ -171,37 +164,31 @@ class EmailField(CharField):
         return val
 
 
-class IntegerField(Field):
-    default_widget = ui.NumberInput
+@dataclass(kw_only=True)
+class _NumberField(Field):
+    default_widget: ClassVar[type[ui.Component]] = ui.NumberInput
+    python_type: ClassVar[type[Any]] = int
+    error_message: ClassVar[str] = gettext_noop("Enter a valid number.")
 
-    def __init__(
-        self,
-        *,
-        min_value: int | None = None,
-        max_value: int | None = None,
-        **kw: Any,
-    ) -> None:
-        super().__init__(**kw)
-        self.min_value = min_value
-        self.max_value = max_value
+    min_value: Any = None
+    max_value: Any = None
 
-    async def parse(self, raw: Any, ctx: Context | None = None) -> int | None:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+    async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
+        if _is_empty(raw):
             if self.required:
                 raise FormError(gettext_noop("This field is required."))
             return None
         try:
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                val = raw
-            elif ctx is not None and isinstance(raw, str):
-                dec = ctx.locale.parse_decimal(raw)
+            loc = ctx.locale if ctx is not None else None
+            if self.python_type is int and loc is not None and isinstance(raw, str):
+                dec = loc.parse_decimal(raw)
                 if dec != int(dec):
                     raise ValueError("not an integer")
-                val = int(dec)
+                val: Any = int(dec)
             else:
-                val = int(str(raw).strip())
+                val = field_type_for(self.python_type).parse(raw, loc)
         except (ValueError, InvalidOperation) as exc:
-            raise FormError(gettext_noop("Enter a valid integer.")) from exc
+            raise FormError(self.error_message) from exc
         if self.min_value is not None and val < self.min_value:
             raise FormError(f"Must be at least {self.min_value}.")
         if self.max_value is not None and val > self.max_value:
@@ -209,138 +196,64 @@ class IntegerField(Field):
         return val
 
 
-class FloatField(Field):
-    default_widget = ui.NumberInput
-
-    def __init__(
-        self,
-        *,
-        min_value: float | None = None,
-        max_value: float | None = None,
-        **kw: Any,
-    ) -> None:
-        super().__init__(**kw)
-        self.min_value = min_value
-        self.max_value = max_value
-
-    async def parse(self, raw: Any, ctx: Context | None = None) -> float | None:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
-            return None
-        try:
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                val = float(raw)
-            elif ctx is not None and isinstance(raw, str):
-                val = float(ctx.locale.parse_decimal(raw))
-            else:
-                val = float(str(raw).strip())
-        except (ValueError, InvalidOperation) as exc:
-            raise FormError(gettext_noop("Enter a valid number.")) from exc
-        if self.min_value is not None and val < self.min_value:
-            raise FormError(f"Must be at least {self.min_value}.")
-        if self.max_value is not None and val > self.max_value:
-            raise FormError(f"Must be at most {self.max_value}.")
-        return val
+class IntegerField(_NumberField):
+    python_type = int
+    error_message = gettext_noop("Enter a valid integer.")
 
 
-class DecimalField(Field):
-    default_widget = ui.NumberInput
-
-    def __init__(
-        self,
-        *,
-        min_value: Decimal | None = None,
-        max_value: Decimal | None = None,
-        **kw: Any,
-    ) -> None:
-        super().__init__(**kw)
-        self.min_value = min_value
-        self.max_value = max_value
-
-    async def parse(self, raw: Any, ctx: Context | None = None) -> Decimal | None:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
-            return None
-        try:
-            if isinstance(raw, Decimal):
-                val = raw
-            elif ctx is not None and isinstance(raw, str):
-                val = ctx.locale.parse_decimal(raw)
-            else:
-                val = Decimal(str(raw).strip())
-        except (ValueError, InvalidOperation) as exc:
-            raise FormError(gettext_noop("Enter a valid decimal number.")) from exc
-        if self.min_value is not None and val < self.min_value:
-            raise FormError(f"Must be at least {self.min_value}.")
-        if self.max_value is not None and val > self.max_value:
-            raise FormError(f"Must be at most {self.max_value}.")
-        return val
+class FloatField(_NumberField):
+    python_type = float
 
 
+class DecimalField(_NumberField):
+    python_type = Decimal
+    error_message = gettext_noop("Enter a valid decimal number.")
+
+
+@dataclass(kw_only=True)
 class BooleanField(Field):
-    default_widget = ui.Checkbox
-
-    def __init__(self, *, required: bool = False, **kw: Any) -> None:
-        super().__init__(required=required, **kw)
+    default_widget: ClassVar[type[ui.Component]] = ui.Checkbox
+    required: bool = False
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> bool:
-        val = raw if isinstance(raw, bool) else str(raw).lower() in ("true", "1", "on", "yes")
+        val = bool(field_type_for(bool).parse(raw, None))
         if self.required and not val:
             raise FormError(gettext_noop("This field is required."))
         return val
 
 
-class DateField(Field):
-    default_widget = ui.DatePicker
+class _TemporalField(Field):
+    default_widget: ClassVar[type[ui.Component]] = ui.DatePickerInput
+    python_type: ClassVar[type[Any]] = date
+    error_message: ClassVar[str] = gettext_noop("Enter a valid date.")
 
-    async def parse(self, raw: Any, ctx: Context | None = None) -> date | None:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+    async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
+        if _is_empty(raw):
             if self.required:
                 raise FormError(gettext_noop("This field is required."))
             return None
-        if isinstance(raw, date) and not isinstance(raw, datetime):
-            return raw
         try:
-            if ctx is not None:
-                return ctx.locale.parse_date(str(raw))
-            return date.fromisoformat(str(raw).strip())
+            return field_type_for(self.python_type).parse(raw, ctx.locale if ctx else None)
         except ValueError as exc:
-            raise FormError(gettext_noop("Enter a valid date.")) from exc
+            raise FormError(self.error_message) from exc
 
 
-class DateTimeField(Field):
-    default_widget = ui.DatePicker
-
-    async def parse(self, raw: Any, ctx: Context | None = None) -> datetime | None:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
-            return None
-        if isinstance(raw, datetime):
-            return raw
-        try:
-            if ctx is not None:
-                return ctx.locale.parse_datetime(str(raw))
-            return datetime.fromisoformat(str(raw).strip())
-        except ValueError as exc:
-            raise FormError(gettext_noop("Enter a valid date and time.")) from exc
+class DateField(_TemporalField):
+    python_type = date
+    error_message = gettext_noop("Enter a valid date.")
 
 
+class DateTimeField(_TemporalField):
+    python_type = datetime
+    error_message = gettext_noop("Enter a valid date and time.")
+
+
+@dataclass(kw_only=True)
 class ChoiceField(Field):
-    default_widget = ui.Select
+    default_widget: ClassVar[type[ui.Component]] = ui.Select
 
-    def __init__(
-        self,
-        *,
-        choices: Sequence[Any] | Mapping[str, str] | type[enum.Enum] = (),
-        enum_type: type[enum.Enum] | None = None,
-        **kw: Any,
-    ) -> None:
-        super().__init__(**kw)
-        self.choices = choices
-        self.enum_type = enum_type
+    choices: Sequence[Any] | Mapping[str, str] | type[enum.Enum] = ()
+    enum_type: type[enum.Enum] | None = None
 
     def get_options(self) -> list[tuple[str, str]]:
         if isinstance(self.choices, type):
@@ -352,17 +265,14 @@ class ChoiceField(Field):
         opts: list[tuple[str, str]] = []
         for item in self.choices:
             if isinstance(item, tuple):
-                tup: list[Any] = list(cast("tuple[Any, ...]", item))
-                if len(tup) == 2:
-                    opts.append((str(tup[0]), str(tup[1])))
-                    continue
-                opts.append((str(tup), str(tup)))
+                tup = cast("tuple[Any, ...]", item)
+                opts.append((str(tup[0]), str(tup[1])) if len(tup) == 2 else (str(tup), str(tup)))
             else:
                 opts.append((str(item), str(item)))
         return opts
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        if _is_empty(raw):
             if self.required:
                 raise FormError(gettext_noop("This field is required."))
             return None
@@ -372,23 +282,14 @@ class ChoiceField(Field):
             raise FormError(gettext_noop("Select a valid choice."))
         if self.enum_type is not None:
             return self.enum_type(val)
-        if isinstance(self.choices, type):
-            return self.choices(val)
-        return val
+        return self.choices(val) if isinstance(self.choices, type) else val
 
 
 class MultipleChoiceField(ChoiceField):
     default_widget = ui.MultiSelect
 
     def extract_raw(self, data: Mapping[str, Any], name: str) -> list[str]:
-        if getlist := getattr(data, "getlist", None):
-            return [normalize_nfc(str(v)) for v in getlist(name) if v != ""]
-        val = data.get(name)
-        if val is None or val == "":
-            return []
-        if isinstance(val, (list, tuple)):
-            return [normalize_nfc(str(v)) for v in cast("Sequence[Any]", val) if v != ""]
-        return [normalize_nfc(str(val))]
+        return _extract_list(data, name, normalize=True)
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> list[Any]:
         items: list[Any] = (
@@ -401,40 +302,31 @@ class MultipleChoiceField(ChoiceField):
                 raise FormError(gettext_noop("This field is required."))
             return []
         allowed = {k for k, _ in self.get_options()}
-        for item in items:
-            if allowed and str(item) not in allowed:
-                raise FormError(gettext_noop("Select valid choices."))
+        if allowed and any(str(item) not in allowed for item in items):
+            raise FormError(gettext_noop("Select valid choices."))
         return items
 
 
+@dataclass(kw_only=True)
 class ModelChoiceField(Field):
-    default_widget = ui.Select
+    default_widget: ClassVar[type[ui.Component]] = ui.Select
 
-    def __init__(
-        self,
-        *,
-        model: type[Model],
-        queryset: Any = None,
-        **kw: Any,
-    ) -> None:
-        super().__init__(**kw)
-        self.model = model
-        self.queryset = queryset
+    model: type[Model]
+    queryset: Any = None
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        if _is_empty(raw):
             if self.required:
                 raise FormError(gettext_noop("This field is required."))
             return None
-        pk_col = sa_inspect(self.model).primary_key[0]
         try:
-            pk = pk_col.type.python_type(str(raw).strip())
+            pk = decode_pk(self.model, str(raw).strip())[0]
+            cond = pk_condition(self.model, pk)
         except (ValueError, TypeError) as exc:
             raise FormError(gettext_noop("Select a valid record.")) from exc
         if ctx is not None:
             stmt = self.queryset if self.queryset is not None else ctx.q(self.model)
-            exists = await ctx.db.scalar(stmt.where(self.model.id == pk))
-            if exists is None:
+            if await ctx.db.scalar(stmt.where(cond)) is None:
                 raise FormError(gettext_noop("Select a valid record."))
         return pk
 
@@ -443,16 +335,7 @@ class ModelMultipleChoiceField(ModelChoiceField):
     default_widget = ui.MultiSelect
 
     def extract_raw(self, data: Mapping[str, Any], name: str) -> list[str]:
-        if getlist := getattr(data, "getlist", None):
-            return [str(v) for v in getlist(name) if v != ""]
-        val = data.get(name)
-        if not val:
-            return []
-        return (
-            [str(v) for v in cast("Sequence[Any]", val)]
-            if isinstance(val, (list, tuple))
-            else [str(val)]
-        )
+        return _extract_list(data, name)
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> list[Any]:
         items: list[Any] = (
@@ -464,30 +347,27 @@ class ModelMultipleChoiceField(ModelChoiceField):
             if self.required:
                 raise FormError(gettext_noop("This field is required."))
             return []
-        pk_col = sa_inspect(self.model).primary_key[0]
         parsed: list[Any] = []
         for item in items:
             try:
-                parsed.append(pk_col.type.python_type(str(item).strip()))
+                parsed.append(decode_pk(self.model, str(item).strip())[0])
             except (ValueError, TypeError) as exc:
                 raise FormError(gettext_noop("Select valid records.")) from exc
         if ctx is not None:
             stmt = self.queryset if self.queryset is not None else ctx.q(self.model)
+            pk_col = pk_columns(self.model)[0]
             found = set(
-                await ctx.db.scalars(
-                    stmt.with_only_columns(self.model.id).where(self.model.id.in_(parsed))
-                )
+                await ctx.db.scalars(stmt.with_only_columns(pk_col).where(pk_col.in_(parsed)))
             )
             if found != set(parsed):
                 raise FormError(gettext_noop("Select valid records."))
         return parsed
 
 
+@dataclass(kw_only=True)
 class FileField(Field):
-    default_widget = ui.FileInput
-
-    def __init__(self, *, required: bool = False, **kw: Any) -> None:
-        super().__init__(required=required, **kw)
+    default_widget: ClassVar[type[ui.Component]] = ui.FileInput
+    required: bool = False
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
         if not raw and self.required:
@@ -495,65 +375,48 @@ class FileField(Field):
         return raw
 
 
-def _field_from_column(model: type[Model], col_name: str, *, widget: Any = None) -> Field:
-    mapper = sa_inspect(model)
-    column = mapper.columns[col_name]
-    typ = column.type.python_type
-    col_label = column.info.get("label") or col_name.replace("_", " ").capitalize()
-    help_text = column.info.get("help_text") or ""
-    readonly = bool(column.primary_key or column.info.get("readonly"))
-    hidden = bool(column.info.get("hidden"))
-    default_val = getattr(column.default, "arg", None) if column.default is not None else None
-    required = not column.nullable and column.default is None and typ is not bool
+_SCALAR_FIELDS: dict[type[Any], type[Field]] = {
+    bool: BooleanField,
+    int: IntegerField,
+    float: FloatField,
+    Decimal: DecimalField,
+    datetime: DateTimeField,
+    date: DateField,
+}
 
+
+def _field_from_column(model: type[Model], col_name: str, *, widget: Any = None) -> Field:
+    column = sa_inspect(model).columns[col_name]
+    typ = column.type.python_type
     common: dict[str, Any] = {
-        "label": col_label,
-        "help_text": help_text,
-        "required": required,
-        "default": default_val,
-        "readonly": readonly,
-        "hidden": hidden,
+        "name": col_name,
+        "label": column.info.get("label") or col_name.replace("_", " ").capitalize(),
+        "help_text": column.info.get("help_text") or "",
+        "required": not column.nullable and column.default is None and typ is not bool,
+        "default": getattr(column.default, "arg", None) if column.default is not None else None,
+        "readonly": bool(column.primary_key or column.info.get("readonly")),
+        "hidden": bool(column.info.get("hidden")),
         "widget": widget,
     }
     if column.foreign_keys:
         target_table = next(iter(column.foreign_keys)).column.table.name
-        target_model: type[Model] | None = None
-        for m in Model.registry.mappers:
-            if m.class_.__tablename__ == target_table:
-                target_model = m.class_
-                break
+        target_model = next(
+            (m.class_ for m in Model.registry.mappers if m.class_.__tablename__ == target_table),
+            None,
+        )
         if target_model is not None:
-            f: Field = ModelChoiceField(model=target_model, **common)
-            f.name = col_name
-            return f
+            return ModelChoiceField(model=target_model, **common)
     if issubclass(typ, enum.Enum):
-        f = ChoiceField(choices=typ, enum_type=typ, **common)
-        f.name = col_name
-        return f
+        return ChoiceField(choices=typ, enum_type=typ, **common)
     if column.info.get("choices"):
-        f = ChoiceField(choices=column.info["choices"], **common)
-        f.name = col_name
-        return f
-    if typ is bool:
-        common["required"] = False
-        f = BooleanField(**common)
-    elif typ is int:
-        f = IntegerField(**common)
-    elif typ is float:
-        f = FloatField(**common)
-    elif typ is Decimal:
-        f = DecimalField(**common)
-    elif typ is datetime:
-        f = DateTimeField(**common)
-    elif typ is date:
-        f = DateField(**common)
-    elif isinstance(column.type, SAText):
-        f = TextField(**common)
-    else:
-        max_len = getattr(column.type, "length", None)
-        f = CharField(max_length=max_len, **common)
-    f.name = col_name
-    return f
+        return ChoiceField(choices=column.info["choices"], **common)
+    if field_cls := _SCALAR_FIELDS.get(typ):
+        if typ is bool:
+            common["required"] = False
+        return field_cls(**common)
+    if isinstance(column.type, SAText):
+        return TextField(**common)
+    return CharField(max_length=getattr(column.type, "length", None), **common)
 
 
 class Form:
@@ -564,10 +427,6 @@ class Form:
     widgets: ClassVar[dict[str, Any]] = {}
     readonly_fields: ClassVar[list[str]] = []
     hidden_fields: ClassVar[list[str]] = []
-
-    @classmethod
-    def _field_types(cls) -> tuple[type[Field], ...]:
-        return (Field,)
 
     def __init__(
         self,
@@ -642,14 +501,12 @@ class Form:
                     name, field_obj.resolve_initial(self.ctx)
                 )
                 continue
-            key = self.field_key(name)
-            raw = field_obj.extract_raw(self.data, key)
+            raw = field_obj.extract_raw(self.data, self.field_key(name))
             self.bound_data[name] = raw
             try:
                 parsed = await field_obj.parse(raw, self.ctx)
                 parsed = await field_obj.validate(parsed, self.ctx)
-                cleaner = getattr(self, f"clean_{name}", None)
-                if callable(cleaner):
+                if callable(cleaner := getattr(self, f"clean_{name}", None)):
                     res = cleaner(parsed)
                     parsed = await res if inspect.isawaitable(res) else res
                 self.cleaned_data[name] = parsed
@@ -684,6 +541,27 @@ class ModelForm(Form):
         if model is not None:
             cls.model = model
 
+    @classmethod
+    def for_model(
+        cls,
+        model: type[Model],
+        *,
+        fields: Sequence[str] | None = None,
+        readonly_fields: Sequence[str] = (),
+        widgets: Mapping[str, Any] | None = None,
+    ) -> type[ModelForm]:
+        """Build a ModelForm subclass dynamically for views without an explicit form_class."""
+        return type(
+            f"{model.__name__}AutoForm",
+            (cls,),
+            {
+                "model": model,
+                "fields": list(fields) if fields is not None else None,
+                "readonly_fields": list(readonly_fields),
+                "widgets": dict(widgets or {}),
+            },
+        )
+
     def __init__(
         self,
         data: Mapping[str, Any] | None = None,
@@ -696,8 +574,7 @@ class ModelForm(Form):
         self.instance = instance
         merged_initial: dict[str, Any] = {}
         if instance is not None:
-            mapper = sa_inspect(type(instance))
-            for col in mapper.columns:
+            for col in sa_inspect(type(instance)).columns:
                 if col.key in instance.__dict__:
                     merged_initial[col.key] = getattr(instance, col.key)
         if initial:
@@ -709,44 +586,40 @@ class ModelForm(Form):
         collected: dict[str, Field] = {}
         if model is not None:
             mapper = sa_inspect(model)
-            declared_fields = cast("Sequence[str] | None", vars(type(self)).get("fields"))
-            if declared_fields is None:
-                for base_cls in type(self).__mro__[1:]:
-                    if base_cls is ModelForm:
-                        break
-                    if "fields" in vars(base_cls):
-                        declared_fields = cast("Sequence[str] | None", vars(base_cls)["fields"])
-                        break
-            if declared_fields is not None:
-                names = list(declared_fields)
-            else:
-                names = [
+            declared_fields: Sequence[str] | None = None
+            for base_cls in type(self).__mro__:
+                if base_cls is ModelForm:
+                    break
+                if "fields" in vars(base_cls):
+                    declared_fields = cast("Sequence[str] | None", vars(base_cls)["fields"])
+                    break
+            names = (
+                list(declared_fields)
+                if declared_fields is not None
+                else [
                     c.key
                     for c in mapper.columns
                     if c.key != "id" and not c.info.get("hidden") and c.key not in self.exclude
                 ]
+            )
             for name in names:
                 if name in self.exclude:
                     continue
                 if is_attachment(model, name):
-                    f: Field = FileField(
+                    collected[name] = FileField(
+                        name=name,
                         label=name.replace("_", " ").capitalize(),
                         widget=self.widgets.get(name) or ui.Dropzone,
                     )
-                    f.name = name
-                    collected[name] = f
                 elif name in mapper.columns:
                     collected[name] = _field_from_column(model, name, widget=self.widgets.get(name))
                 elif f"{name}_id" in mapper.columns:
-                    # Allow naming a relation field like "category" to bind "category_id"
                     col_field = _field_from_column(
                         model, f"{name}_id", widget=self.widgets.get(name)
                     )
                     col_field.name = name
                     collected[name] = col_field
-        # Apply explicit field overrides declared on the ModelForm subclass
-        explicit = super()._collect_fields()
-        collected.update(explicit)
+        collected.update(super()._collect_fields())
         for name, field_obj in collected.items():
             if name in self.readonly_fields:
                 field_obj.readonly = True
@@ -764,9 +637,13 @@ class ModelForm(Form):
                 continue
             if name not in self.cleaned_data:
                 continue
-            target_col = name
-            if mapper is not None and name not in mapper.columns and f"{name}_id" in mapper.columns:
-                target_col = f"{name}_id"
+            target_col = (
+                f"{name}_id"
+                if mapper is not None
+                and name not in mapper.columns
+                and f"{name}_id" in mapper.columns
+                else name
+            )
             out[target_col] = self.cleaned_data[name]
         return out
 
@@ -810,8 +687,7 @@ class InlineFormSet:
         self._build_forms()
 
     def _build_forms(self) -> None:
-        children = list(getattr(self.parent, self.relation, ()) or ())
-        for idx, child in enumerate(children):
+        for idx, child in enumerate(list(getattr(self.parent, self.relation, ()) or ())):
             prefix = f"{self.relation}-{idx}-"
             if self.data is not None and self.data.get(prefix + "delete"):
                 self.deleted_instances.append(child)
@@ -820,22 +696,18 @@ class InlineFormSet:
                 self.form_class(self.data, instance=child, prefix=prefix, ctx=self.ctx)
             )
         if self.data is not None:
-            new_prefixes = [
-                key[:-2]
-                for key in self.data
-                if key.startswith(f"{self.relation}-new-") and key.endswith("-id")
-            ]
-            for prefix in new_prefixes:
-                if self.data.get(prefix + "delete"):
-                    continue
-                self.forms.append(
-                    self.form_class(
-                        self.data,
-                        instance=self.form_class.model(),
-                        prefix=prefix,
-                        ctx=self.ctx,
-                    )
-                )
+            for key in self.data:
+                if key.startswith(f"{self.relation}-new-") and key.endswith("-id"):
+                    prefix = key[:-2]
+                    if not self.data.get(prefix + "delete"):
+                        self.forms.append(
+                            self.form_class(
+                                self.data,
+                                instance=self.form_class.model(),
+                                prefix=prefix,
+                                ctx=self.ctx,
+                            )
+                        )
 
     async def is_valid(self) -> bool:
         ok = True

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
@@ -23,16 +23,13 @@ __all__ = [
     "Attachments",
     "Autocomplete",
     "Badge",
-    "Bar",
     "BarChart",
     "BarcodeInput",
     "Button",
     "Card",
     "Checkbox",
     "ClientAction",
-    "Col",
     "Component",
-    "DatePicker",
     "DatePickerInput",
     "DateRangePicker",
     "Divider",
@@ -52,15 +49,12 @@ __all__ = [
     "Modal",
     "MultiSelect",
     "NavLink",
-    "Number",
     "NumberInput",
     "Pagination",
     "Partial",
     "PartialUpdate",
-    "Pivot",
     "PivotTable",
     "Radio",
-    "RadioGroup",
     "Save",
     "SegmentedControl",
     "Select",
@@ -86,8 +80,7 @@ _UNSET: Any = object()
 
 
 def _slug_name(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9_]+", "_", text.lower()).strip("_")
-    return slug or "component"
+    return re.sub(r"[^a-z0-9_]+", "_", text.lower()).strip("_") or "component"
 
 
 @dataclass(frozen=True)
@@ -119,10 +112,8 @@ def _extract_model_from_queryset(queryset: Any) -> type[Model] | None:
     if queryset is None:
         return None
     descriptions = getattr(queryset, "column_descriptions", None)
-    if descriptions:
-        entity = descriptions[0].get("entity")
-        if isinstance(entity, type):
-            return cast("type[Model]", entity)
+    if descriptions and isinstance(entity := descriptions[0].get("entity"), type):
+        return cast("type[Model]", entity)
     return None
 
 
@@ -153,69 +144,21 @@ class Component:
     class_: str = ""
     filter_bindings: dict[str, Component | str]
 
-    def __init__(
-        self,
-        label: str = "",
-        *,
-        size: Size = _UNSET,
-        radius: Radius = _UNSET,
-        color: Color = _UNSET,
-        keys: Sequence[Component | str] = _UNSET,
-        perm: Any = _UNSET,
-        required: bool = _UNSET,
-        lazy: bool = _UNSET,
-        refresh_every: int | None = _UNSET,
-        refresh_on: Sequence[str] = _UNSET,
-        emit: str | None = _UNSET,
-        where: Any = _UNSET,
-        data: type[Model] | Query | None = _UNSET,
-        queryset: Any = _UNSET,
-        template_name: str | None = _UNSET,
-        denied: Literal["hide", "placeholder"] = _UNSET,
-        icon: str | Component | None = _UNSET,
-        title: str | None = _UNSET,
-        hidden: bool = _UNSET,
-        class_: str = _UNSET,
-        **options: Any,
-    ) -> None:
+    def __init__(self, label: str = "", **options: Any) -> None:
         self.label = label
         self.filter_bindings = {}
-        attrs: dict[str, Any] = {
-            k: v
-            for k, v in (
-                ("size", size),
-                ("radius", radius),
-                ("color", color),
-                ("keys", keys),
-                ("perm", perm),
-                ("required", required),
-                ("lazy", lazy),
-                ("refresh_every", refresh_every),
-                ("refresh_on", refresh_on),
-                ("emit", emit),
-                ("where", where),
-                ("data", data),
-                ("queryset", queryset),
-                ("template_name", template_name),
-                ("denied", denied),
-                ("icon", icon),
-                ("title", title),
-                ("hidden", hidden),
-                ("class_", class_),
-            )
-            if v is not _UNSET
-        }
-        attrs.update(options)
-        source = attrs.get("data")
+        source = options.get("data")
         if isinstance(source, Query):
             self.query = source
-            attrs["data"] = source.model
-        if attrs.get("queryset") is not None and attrs.get("data") is None:
-            inferred = _extract_model_from_queryset(attrs["queryset"])
-            if inferred is not None:
-                attrs["data"] = inferred
-        vars(self).update(attrs)
-        self.slots = {k: v for k, v in attrs.items() if isinstance(v, Component)}
+            options["data"] = source.model
+        if (
+            options.get("queryset") is not None
+            and options.get("data") is None
+            and (inferred := _extract_model_from_queryset(options["queryset"]))
+        ):
+            options["data"] = inferred
+        vars(self).update(options)
+        self.slots = {k: v for k, v in options.items() if isinstance(v, Component)}
 
     def __set_name__(self, owner: type[Any], name: str) -> None:
         self.name = name
@@ -240,7 +183,6 @@ class Component:
             return f"{model_app_label(self.data)}.{self.data.__resource__}.view"
         return None
 
-    # Composable client & reactive interaction helpers (§14.6-14.7)
     def show(self) -> ClientAction:
         return ClientAction("show", self)
 
@@ -275,16 +217,8 @@ class Text(Component):
     fw: str = ""
     as_tag: str = "p"
 
-    def __init__(
-        self,
-        text: str = "",
-        *,
-        dimmed: bool = False,
-        fw: str = "",
-        as_tag: str = "p",
-        **options: Any,
-    ) -> None:
-        super().__init__(text, text=text, dimmed=dimmed, fw=fw, as_tag=as_tag, **options)
+    def __init__(self, text: str = "", **options: Any) -> None:
+        super().__init__(text, text=text, **options)
 
 
 class Icon(Component):
@@ -295,60 +229,20 @@ class Badge(Component):
     variant: Variant = "light"
     drilldown = False
 
-    def __init__(
-        self,
-        label: str = "",
-        *,
-        variant: Variant = _UNSET,
-        drilldown: bool = _UNSET,
-        **options: Any,
-    ) -> None:
-        if variant is not _UNSET:
-            options["variant"] = variant
-        if drilldown is not _UNSET:
-            options["drilldown"] = drilldown
-        super().__init__(label, **options)
-
 
 class Alert(Component):
     message: str = ""
+    color: Color = "info"
     variant: Variant = "light"
     dismissible: bool = False
 
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        title: str | None = None,
-        color: Color = "info",
-        variant: Variant = "light",
-        dismissible: bool = False,
-        **options: Any,
-    ) -> None:
-        super().__init__(
-            title or "",
-            message=message,
-            title=title,
-            color=color,
-            variant=variant,
-            dismissible=dismissible,
-            **options,
-        )
+    def __init__(self, message: str = "", *, title: str | None = None, **options: Any) -> None:
+        super().__init__(title or "", message=message, title=title, **options)
 
 
 class Tooltip(Component):
     content: Component | str = ""
     position: Literal["top", "bottom", "left", "right"] = "top"
-
-    def __init__(
-        self,
-        label: str,
-        *,
-        content: Component | str = "",
-        position: Literal["top", "bottom", "left", "right"] = "top",
-        **options: Any,
-    ) -> None:
-        super().__init__(label, content=content, position=position, **options)
 
 
 class Stat(Component):
@@ -360,29 +254,24 @@ class Stat(Component):
     cache_ttl: int | None = None
 
 
-Number = Stat
-
-
 class Skeleton(Component):
     height: str = "1rem"
     width: str = "100%"
     circle: bool = False
     lines: int = 1
 
-    def __init__(
-        self,
-        *,
-        height: str = "1rem",
-        width: str = "100%",
-        circle: bool = False,
-        lines: int = 1,
-        **options: Any,
-    ) -> None:
-        super().__init__("", height=height, width=width, circle=circle, lines=lines, **options)
+
+class Toast(Component):
+    message: str = ""
+    color: Color = "success"
+    duration: int = 4000
+
+    def __init__(self, message: str = "", **options: Any) -> None:
+        super().__init__(message, message=message, **options)
 
 
 # ---------------------------------------------------------------------------
-# Input components (§14)
+# Input & file components (§14, §25)
 # ---------------------------------------------------------------------------
 
 
@@ -400,51 +289,17 @@ class TextInput(Component):
     readonly: bool = False
     disabled: bool = False
 
-    def __init__(
-        self,
-        label: str = "",
-        *,
-        kind: str = _UNSET,
-        field_name: str | None = _UNSET,
-        filter: str | None = _UNSET,  # noqa: A002
-        placeholder: str = _UNSET,
-        description: str = _UNSET,
-        show_label: bool = _UNSET,
-        debounce: int | None = _UNSET,
-        rows: int | None = _UNSET,
-        maxlength: int | None = _UNSET,
-        readonly: bool = _UNSET,
-        disabled: bool = _UNSET,
-        **options: Any,
-    ) -> None:
-        options.update(
-            {
-                key: value
-                for key, value in (
-                    ("kind", kind),
-                    ("field_name", field_name),
-                    ("filter", filter),
-                    ("placeholder", placeholder),
-                    ("description", description),
-                    ("show_label", show_label),
-                    ("debounce", debounce),
-                    ("rows", rows),
-                    ("maxlength", maxlength),
-                    ("readonly", readonly),
-                    ("disabled", disabled),
-                )
-                if value is not _UNSET
-            }
-        )
-        if filter is not _UNSET and filter is not None:
-            options.setdefault("field_name", f"f.{filter}")
+    def __init__(self, label: str = "", **options: Any) -> None:
+        filt = options.get("filter")
+        if filt is not None:
+            options.setdefault("field_name", f"f.{filt}")
             options.setdefault("emit", "obox:filter")
             effective_kind = options.get("kind", self.kind)
             if (
-                debounce is _UNSET
+                "debounce" not in options
                 and effective_kind in ("text", "search", "number", "textarea")
                 and not isinstance(
-                    self, (Select, DatePicker, DateRangePicker, Switch, Checkbox, FileInput)
+                    self, (Select, DatePickerInput, DateRangePicker, Switch, Checkbox, FileInput)
                 )
             ):
                 options["debounce"] = 300
@@ -486,16 +341,13 @@ class Switch(TextInput):
     is_switch = True
 
 
-class DatePicker(TextInput):
+class DatePickerInput(TextInput):
     kind = "date"
     mode: Literal["single", "range"] = "single"
     presets: Sequence[str] = ()
 
 
-DatePickerInput = DatePicker
-
-
-class DateRangePicker(DatePicker):
+class DateRangePicker(DatePickerInput):
     mode: Literal["single", "range"] = "range"
     presets: Sequence[str] = ("this_month", "last_month")
 
@@ -506,26 +358,9 @@ class Select(TextInput):
     text: str | None = None
     options: Sequence[Any] | Mapping[str, str] | type[Enum] = ()
 
-    def __init__(
-        self,
-        label: str = "",
-        *,
-        value: str = _UNSET,
-        text: str | None = _UNSET,
-        options: Sequence[Any] | Mapping[str, str] | type[Enum] = _UNSET,
-        **kw: Any,
-    ) -> None:
+    def __init__(self, label: str = "", **kw: Any) -> None:
         if "option_label" in kw:
-            raise TypeError(
-                f"{type(self).__name__}() got unexpected keyword argument 'option_label'; "
-                "use 'text'"
-            )
-        if value is not _UNSET:
-            kw["value"] = value
-        if text is not _UNSET:
-            kw["text"] = text
-        if options is not _UNSET:
-            kw["options"] = options
+            raise TypeError(f"{type(self).__name__}() got 'option_label'; use 'text'")
         super().__init__(label, **kw)
 
     def option_columns(self) -> list[str]:
@@ -537,9 +372,6 @@ class Radio(Select):
     show_label = True
     option_descriptions: Mapping[str, str] = {}
     default: Any = None
-
-
-RadioGroup = Radio
 
 
 class SegmentedControl(Select):
@@ -564,9 +396,7 @@ class TreeSelect(MultiSelect):
     searchable = True
 
     def group_columns(self) -> list[str]:
-        if isinstance(self.group_by, str):
-            return [self.group_by]
-        return list(self.group_by)
+        return [self.group_by] if isinstance(self.group_by, str) else list(self.group_by)
 
     def option_columns(self) -> list[str]:
         return list(dict.fromkeys([*self.group_columns(), *super().option_columns()]))
@@ -575,11 +405,6 @@ class TreeSelect(MultiSelect):
 class Autocomplete(Select):
     min_chars = 2
     limit = 20
-
-
-# ---------------------------------------------------------------------------
-# File components (§14, §25)
-# ---------------------------------------------------------------------------
 
 
 class FileInput(TextInput):
@@ -619,37 +444,8 @@ class Button(Component):
     client_actions: list[ClientAction]
     type: Literal["button", "submit", "reset"] = "button"
 
-    def __init__(
-        self,
-        label: str = "",
-        *,
-        variant: Variant = _UNSET,
-        type: Literal["button", "submit", "reset"] = _UNSET,  # noqa: A002
-        when: Predicate | None = _UNSET,
-        message: str = _UNSET,
-        fill: Mapping[str, Any] | tuple[str, str] | None = _UNSET,
-        clear: str | Sequence[str] | None = _UNSET,
-        client: str | None = _UNSET,
-        onclick: Any = _UNSET,
-        **options: Any,
-    ) -> None:
+    def __init__(self, label: str = "", **options: Any) -> None:
         self.client_actions = []
-        options.update(
-            {
-                key: value
-                for key, value in (
-                    ("variant", variant),
-                    ("type", type),
-                    ("when", when),
-                    ("message", message),
-                    ("fill", fill),
-                    ("clear", clear),
-                    ("client", client),
-                    ("onclick", onclick),
-                )
-                if value is not _UNSET
-            }
-        )
         super().__init__(label, **options)
 
     def on_click(self, *actions: ClientAction | Callable[..., Any]) -> Self:
@@ -671,11 +467,6 @@ class Save(Button):
     type: Literal["button", "submit", "reset"] = "submit"
     destination: str = ""
 
-    def __init__(self, label: str = "", *, destination: str = _UNSET, **options: Any) -> None:
-        if destination is not _UNSET:
-            options["destination"] = destination
-        super().__init__(label, **options)
-
 
 class Link(Button):
     variant: Variant = "default"
@@ -691,10 +482,8 @@ class Link(Button):
         initial: dict[str, str] | None = None,
         **kw: Any,
     ) -> None:
-        if not target and not action:
-            raise ValueError("Link requires target or action")
-        if target and action:
-            raise ValueError("Link accepts either target or action, not both")
+        if bool(target) == bool(action):
+            raise ValueError("Link requires either target or action")
         super().__init__(**kw)
         self.target = target
         self.action = action
@@ -708,18 +497,6 @@ class NavLink(Component):
     active: bool = False
     badge: str = ""
 
-    def __init__(
-        self,
-        label: str,
-        *,
-        href: str = "",
-        target: str = "",
-        active: bool = False,
-        badge: str = "",
-        **options: Any,
-    ) -> None:
-        super().__init__(label, href=href, target=target, active=active, badge=badge, **options)
-
 
 class Menu(Component):
     """Dual-purpose Menu supporting AppConfig navigation trees (§3) and dropdown menus (§14)."""
@@ -727,38 +504,32 @@ class Menu(Component):
     items: list[Any]
 
     def __init__(
-        self,
-        title: str = "",
-        *,
-        icon: str | None = None,
-        items: Sequence[Any] = (),
-        **options: Any,
+        self, title: str = "", *, icon: str | None = None, items: Sequence[Any] = (), **options: Any
     ) -> None:
         super().__init__(title, icon=icon, **options)
         self.title = title
         self.items = list(items)
 
     @property
-    def routes(self) -> list[str]:
-        out: list[str] = []
+    def routes(self) -> list[Any]:
+        out: list[Any] = []
         for item in self.items:
-            if isinstance(item, str):
-                out.append(item)
-            elif isinstance(item, Menu):
+            if isinstance(item, Menu):
                 out.extend(item.routes)
+            else:
+                out.append(item)
         return out
 
     def __getitem__(self, children: Any) -> Self:
         if self.items:
             raise TypeError("Menu already has items")
-        if isinstance(children, (str, Menu, NavLink, Link)):
-            raw_items: list[Any] = [children]
-        elif isinstance(children, (list, tuple)):
-            raw_items = list(cast("Sequence[Any]", children))
-        else:
-            raw_items = [children]
+        raw = (
+            list(cast("Sequence[Any]", children))
+            if isinstance(children, (list, tuple))
+            else [children]
+        )
         clone = copy(self)
-        clone.items = raw_items
+        clone.items = raw
         return clone
 
 
@@ -769,40 +540,19 @@ class Pagination(Component):
 
 
 # ---------------------------------------------------------------------------
-# Complex data & overlay components (§14, §23)
+# Complex data components (§14, §23)
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Pivot:
-    field: str
-    cell: str
-    order: str | None = None
-
-
-@dataclass(frozen=True)
-class Col:
-    predicate: Predicate
-    label: str
-    labels: tuple[str, str]
-
-
 class Table(Component):
-    fields: Sequence[str | Pivot | Col] = ()
+    fields: Sequence[str] = ()
     sortable: Sequence[str] = ()
     row_actions: Sequence[Any] = ()
-    page_size = 25
+    paginate_by = 25
 
 
 def paths(component: Table) -> Iterator[str]:
-    for key in component.fields:
-        if isinstance(key, Pivot):
-            yield key.field
-            yield key.cell
-            if key.order:
-                yield key.order
-        elif isinstance(key, str):
-            yield key
+    yield from component.fields
 
 
 class BarChart(Stat):
@@ -810,9 +560,6 @@ class BarChart(Stat):
     y: Aggregate | Mapping[str, Aggregate] | None = None
     order: str | None = None
     summary = False
-
-
-Bar = BarChart
 
 
 class DonutChart(Stat):
@@ -874,14 +621,13 @@ def _flatten_children(children: LayoutChild) -> tuple[LayoutLeaf, ...]:
 
 class _LayoutMeta(type):
     def __getitem__(cls, children: LayoutChild) -> LayoutNode:
-        node: LayoutNode = cls()
-        return node[children]
+        return cast("LayoutNode", cls())[children]
 
 
+@dataclass(kw_only=True, eq=False)
 class LayoutNode(metaclass=_LayoutMeta):
-    def __init__(self, *, class_: str = "") -> None:
-        self.children: tuple[LayoutLeaf, ...] = ()
-        self.class_ = class_
+    class_: str = ""
+    children: tuple[LayoutLeaf, ...] = field(default=(), init=False)
 
     def __getitem__(self, children: LayoutChild) -> Self:
         if self.children:
@@ -908,106 +654,57 @@ class LayoutNode(metaclass=_LayoutMeta):
         return any(child.has_partial() for child in self.children if isinstance(child, LayoutNode))
 
 
+@dataclass(kw_only=True, eq=False)
 class Stack(LayoutNode):
-    def __init__(
-        self,
-        *,
-        gap: Gap = "md",
-        align: Align | None = None,
-        justify: Justify | None = None,
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.gap: Gap = gap
-        self.align: Align | None = align
-        self.justify: Justify | None = justify
+    gap: Gap = "md"
+    align: Align | None = None
+    justify: Justify | None = None
 
 
+@dataclass(kw_only=True, eq=False)
 class Flex(LayoutNode):
-    def __init__(
-        self,
-        *,
-        gap: Gap = "sm",
-        direction: Literal["row", "column"] = "row",
-        align: Align | None = None,
-        justify: Justify | None = None,
-        wrap: bool = True,
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.gap: Gap = gap
-        self.direction = direction
-        self.align: Align | None = align
-        self.justify: Justify | None = justify
-        self.wrap = wrap
+    gap: Gap = "sm"
+    direction: Literal["row", "column"] = "row"
+    align: Align | None = None
+    justify: Justify | None = None
+    wrap: bool = True
 
 
+@dataclass(kw_only=True, eq=False)
 class Group(LayoutNode):
-    def __init__(
-        self,
-        *,
-        gap: Gap = "sm",
-        align: Align | None = "center",
-        justify: Justify | None = None,
-        wrap: bool = True,
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.gap: Gap = gap
-        self.align: Align | None = align
-        self.justify: Justify | None = justify
-        self.wrap = wrap
+    gap: Gap = "sm"
+    align: Align | None = "center"
+    justify: Justify | None = None
+    wrap: bool = True
 
 
+@dataclass(kw_only=True, eq=False)
 class Grid(LayoutNode):
-    def __init__(
-        self,
-        *,
-        cols: int | None = None,
-        gap: Gap = "md",
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        if cols is not None and cols < 1:
+    cols: int | None = None
+    gap: Gap = "md"
+
+    def __post_init__(self) -> None:
+        if self.cols is not None and self.cols < 1:
             raise ValueError("Grid cols must be at least 1")
-        self.cols = cols
-        self.gap: Gap = gap
 
 
+@dataclass(kw_only=True, eq=False)
 class Splitter(LayoutNode):
-    def __init__(
-        self,
-        *,
-        orientation: Literal["horizontal", "vertical"] = "horizontal",
-        sizes: Sequence[int] = (),
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.orientation = orientation
-        self.sizes = list(sizes)
+    orientation: Literal["horizontal", "vertical"] = "horizontal"
+    sizes: Sequence[int] = ()
 
 
+@dataclass(kw_only=True, eq=False)
 class Divider(LayoutNode):
-    def __init__(self, *, label: str = "", class_: str = "") -> None:
-        super().__init__(class_=class_)
-        self.label = label
+    label: str = ""
 
 
+@dataclass(kw_only=True, eq=False)
 class Card(LayoutNode):
-    def __init__(
-        self,
-        *,
-        title: str = "",
-        subtitle: str = "",
-        footer: LayoutLeaf | None = None,
-        size: Literal["sm", "md", "lg"] | None = None,
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.title = title
-        self.subtitle = subtitle
-        self.footer = footer
-        self.size = size
+    title: str = ""
+    subtitle: str = ""
+    footer: LayoutLeaf | None = None
+    size: Literal["sm", "md", "lg"] | None = None
 
     def iter_components(self) -> Iterator[Component]:
         yield from super().iter_components()
@@ -1022,91 +719,52 @@ class Card(LayoutNode):
         )
 
 
+@dataclass(kw_only=True, eq=False)
 class Modal(LayoutNode):
-    def __init__(
-        self,
-        *,
-        id: str = "",  # noqa: A002
-        title: str = "",
-        size: Size = "md",
-        closedby: Literal["closerequest", "any", "none"] = "closerequest",
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.id = id or f"modal-{_slug_name(title)}"
-        self.title = title
-        self.size = size
-        self.closedby = closedby
+    id: str = ""
+    title: str = ""
+    size: Size = "md"
+    closedby: Literal["closerequest", "any", "none"] = "closerequest"
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            self.id = f"modal-{_slug_name(self.title)}"
 
 
+@dataclass(kw_only=True, eq=False)
 class Drawer(LayoutNode):
-    def __init__(
-        self,
-        *,
-        id: str = "",  # noqa: A002
-        title: str = "",
-        position: Literal["left", "right", "top", "bottom"] = "right",
-        size: Size = "md",
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.id = id or f"drawer-{_slug_name(title)}"
-        self.title = title
-        self.position = position
-        self.size = size
+    id: str = ""
+    title: str = ""
+    position: Literal["left", "right", "top", "bottom"] = "right"
+    size: Size = "md"
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            self.id = f"drawer-{_slug_name(self.title)}"
 
 
-class Toast(Component):
-    message: str = ""
-    duration: int = 4000
-
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        color: Color = "success",
-        duration: int = 4000,
-        **options: Any,
-    ) -> None:
-        super().__init__(message, message=message, color=color, duration=duration, **options)
-
-
+@dataclass(eq=False)
 class TabPanel(LayoutNode):
-    def __init__(
-        self,
-        title: str,
-        *,
-        value: str = "",
-        icon: str = "",
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.title = title
-        self.value = value or title.lower().replace(" ", "-")
-        self.icon = icon
+    title: str
+    value: str = field(default="", kw_only=True)
+    icon: str = field(default="", kw_only=True)
+
+    def __post_init__(self) -> None:
+        if not self.value:
+            self.value = self.title.lower().replace(" ", "-")
 
 
+@dataclass(kw_only=True, eq=False)
 class Tabs(LayoutNode):
-    def __init__(
-        self,
-        *,
-        default: str = "",
-        variant: Literal["tabs", "pills"] = "tabs",
-        class_: str = "",
-    ) -> None:
-        super().__init__(class_=class_)
-        self.panels: tuple[TabPanel, ...] = ()
-        self.default = default
-        self.variant = variant
+    default: str = ""
+    variant: Literal["tabs", "pills"] = "tabs"
+    panels: tuple[TabPanel, ...] = field(default=(), init=False)
 
     def __getitem__(self, children: LayoutChild) -> Self:
         clone = super().__getitem__(children)
-        panels: list[TabPanel] = []
-        for child in clone.children:
-            if not isinstance(child, TabPanel):
-                raise TypeError("Tabs children must be TabPanel instances")
-            panels.append(child)
-        clone.panels = tuple(panels)
+        if not all(isinstance(child, TabPanel) for child in clone.children):
+            raise TypeError("Tabs children must be TabPanel instances")
+        clone.panels = cast("tuple[TabPanel, ...]", clone.children)
         return clone
 
 

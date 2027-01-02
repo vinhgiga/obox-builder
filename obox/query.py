@@ -5,9 +5,9 @@ import enum
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from operator import attrgetter
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self, cast
 
 from sqlalchemy import String, and_, false, func, inspect, or_, select, true
 from sqlalchemy.ext.compiler import compiles
@@ -16,6 +16,7 @@ from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.expression import FunctionElement
 
 from .db import unaccent_text
+from .fieldtypes import field_type_for, pk_columns, pk_condition
 from .i18n import gettext_noop, normalize_nfc
 
 if TYPE_CHECKING:
@@ -28,6 +29,7 @@ __all__ = [
     "Bucket",
     "Count",
     "Ctx",
+    "DataSource",
     "Day",
     "FilterError",
     "Max",
@@ -43,7 +45,6 @@ __all__ = [
     "Year",
     "coerce",
     "compare",
-    "compile_guard",
     "decode_cursor",
     "encode",
     "encode_cursor",
@@ -99,6 +100,14 @@ def encode(value: Any) -> str:
         raise ValueError("Non-public token")
 
     return json.dumps(value, default=default, separators=(",", ":"))
+
+
+def _serialize_scalar(value: Any) -> Any:
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return value
 
 
 def encode_cursor(values: Sequence[Any]) -> str:
@@ -246,25 +255,9 @@ def coerce(c: Any, v: Any, ctx: Context | None = None) -> Any:
     if isinstance(v, str):
         v = normalize_nfc(v)
     typ = c.type.python_type
-    if typ is datetime:
-        if isinstance(v, datetime):
-            stamp = v
-        elif ctx is not None:
-            return ctx.locale.parse_datetime(str(v))
-        else:
-            stamp = datetime.fromisoformat(str(v))
-        if stamp.tzinfo is None and ctx:
-            stamp = stamp.replace(tzinfo=ctx.locale.timezone)
-        return stamp.astimezone(UTC) if stamp.tzinfo else stamp
-    if isinstance(v, typ):
+    if isinstance(v, typ) and typ is not datetime:
         return v
-    if typ is date:
-        if ctx is not None:
-            return ctx.locale.parse_date(str(v))
-        return typ.fromisoformat(str(v))
-    if typ is bool:
-        return str(v).lower() in ("true", "on", "1", "yes")
-    return typ(v)
+    return field_type_for(typ).load(v, ctx.locale if ctx is not None else None)
 
 
 def compare(
@@ -413,15 +406,25 @@ def where(
             if not isinstance(v, dict):
                 raise FilterError(gettext_noop("Expected an object for '{field}'."), field=name)
             v = cast("dict[str, Any]", v)
+            target_scope = ctx.scope(target) if ctx else None
             if r.property.uselist:
                 for op, test in v.items():
                     expr = sub(test, target, pre)
                     if op == "some":
-                        terms.append(r.any(expr))
+                        terms.append(
+                            r.any(and_(expr, target_scope) if target_scope is not None else expr)
+                        )
                     elif op == "none":
-                        terms.append(~r.any(expr))
+                        terms.append(
+                            ~r.any(and_(expr, target_scope) if target_scope is not None else expr)
+                        )
                     elif op == "every":
-                        terms.append(~r.any(expr.is_not(true())))
+                        bad = (
+                            and_(target_scope, expr.is_not(true()))
+                            if target_scope is not None
+                            else expr.is_not(true())
+                        )
+                        terms.append(~r.any(bad))
                     else:
                         raise FilterError(
                             gettext_noop("Invalid operator '{operator}' for '{field}'."),
@@ -433,19 +436,23 @@ def where(
                     for rel_op, rel_val in v.items():
                         if rel_op == "is":
                             if rel_val is None:
-                                terms.append(~r.has())
+                                terms.append(
+                                    ~r.has(target_scope) if target_scope is not None else ~r.has()
+                                )
                             else:
                                 test = sub(rel_val, target, pre)
-                                if ctx and r.property.info.get("guarded"):
-                                    test = and_(test, ctx.scope(target))
+                                if target_scope is not None:
+                                    test = and_(test, target_scope)
                                 terms.append(r.has(test))
                         elif rel_op == "isNot":
                             if rel_val is None:
-                                terms.append(r.has())
+                                terms.append(
+                                    r.has(target_scope) if target_scope is not None else r.has()
+                                )
                             else:
                                 test = sub(rel_val, target, pre)
-                                if ctx and r.property.info.get("guarded"):
-                                    test = and_(test, ctx.scope(target))
+                                if target_scope is not None:
+                                    test = and_(test, target_scope)
                                 terms.append(~r.has(test))
                         else:
                             raise FilterError(
@@ -455,8 +462,8 @@ def where(
                             )
                 else:
                     test = sub(v, target, pre)
-                    if ctx and r.property.info.get("guarded"):
-                        test = and_(test, ctx.scope(target))
+                    if target_scope is not None:
+                        test = and_(test, target_scope)
                     terms.append(r.has(test))
         else:
             if allowed is not None and name not in allowed:
@@ -543,244 +550,6 @@ class Predicate:
 
     def __invert__(self) -> Predicate:
         return Predicate({"NOT": self.where})
-
-
-def _serialize_scalar(value: Any) -> Any:
-    if isinstance(value, enum.Enum):
-        return value.value
-    if isinstance(value, datetime):
-        return value.isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    return value
-
-
-def _normalize_actual(value: Any) -> Any:
-    if value == "":
-        return None
-    return _serialize_scalar(value)
-
-
-def _resolve_ops(column: Any, value: Any, ctx: Context) -> dict[str, Any]:
-    raw: dict[str, Any] = (
-        cast("dict[str, Any]", value)
-        if isinstance(value, dict) and "$" not in value
-        else {"equals": value}
-    )
-    resolved: dict[str, Any] = {}
-    for k, v in raw.items():
-        if k in ("mode", "empty", "filled", "accentInsensitive"):
-            resolved[k] = v
-        elif k == "not":
-            resolved[k] = _resolve_ops(column, v, ctx)
-        elif k in ("in", "notIn"):
-            resolved[k] = [_serialize_scalar(coerce(column, x, ctx)) for x in cast("list[Any]", v)]
-        elif k in ("contains", "startsWith", "endsWith"):
-            resolved[k] = normalize_nfc(str(v))
-        else:
-            resolved[k] = _serialize_scalar(coerce(column, v, ctx))
-    return resolved
-
-
-def _eval_ops(actual: Any, ops: dict[str, Any]) -> bool:
-    val = _normalize_actual(actual)
-    insensitive = ops.get("mode") == "insensitive"
-    for k, target in ops.items():
-        if k in ("mode", "accentInsensitive"):
-            continue
-        if k == "empty":
-            if val is not None and val != "":
-                return False
-        elif k == "filled":
-            if val is None or val == "":
-                return False
-        elif k == "not":
-            if _eval_ops(val, cast("dict[str, Any]", target)):
-                return False
-        elif k == "equals":
-            if (val is None) != (target is None):
-                return False
-            if val is not None and str(val) != str(target):
-                return False
-        elif k in ("in", "notIn"):
-            items = [None if x is None else str(x) for x in cast("list[Any]", target)]
-            matched = (None if val is None else str(val)) in items
-            if (k == "in" and not matched) or (k == "notIn" and matched):
-                return False
-        elif k in ("contains", "startsWith", "endsWith"):
-            if val is None:
-                return False
-            left = str(val).lower() if insensitive else str(val)
-            right = str(target).lower() if insensitive else str(target)
-            if (
-                (k == "contains" and right not in left)
-                or (k == "startsWith" and not left.startswith(right))
-                or (k == "endsWith" and not left.endswith(right))
-            ):
-                return False
-        elif k in ("lt", "lte", "gt", "gte"):
-            if val is None or target is None:
-                return False
-            try:
-                lhs: Any = float(val) if isinstance(target, (int, float)) else str(val)
-                rhs: Any = float(target) if isinstance(target, (int, float)) else str(target)
-            except ValueError:
-                return False
-            if (
-                (k == "lt" and not (lhs < rhs))
-                or (k == "lte" and not (lhs <= rhs))
-                or (k == "gt" and not (lhs > rhs))
-                or (k == "gte" and not (lhs >= rhs))
-            ):
-                return False
-    return True
-
-
-async def compile_guard(
-    ctx: Context,
-    model: type[Model],
-    obj: Any,
-    predicate: Predicate,
-    editable_fields: set[str],
-    inline_fields: Mapping[str, set[str]],
-) -> tuple[Any, bool]:
-    """Compile a Predicate into a JSON-serializable client form rule and its initial result."""
-
-    async def compile_node(
-        m: type[Model],
-        current_obj: Any,
-        node: dict[str, Any],
-        editable: set[str],
-        inlines: Mapping[str, set[str]],
-        *,
-        is_root: bool,
-    ) -> tuple[Any, bool]:
-        if not node:
-            return True, True
-        clauses: list[Any] = []
-        ok = True
-        mapper = inspect(m)
-        for key, v in node.items():
-            if key in ("AND", "OR"):
-                sub_rules: list[Any] = []
-                sub_oks: list[bool] = []
-                for part in cast("list[dict[str, Any]]", v):
-                    r, r_ok = await compile_node(
-                        m, current_obj, part, editable, inlines, is_root=is_root
-                    )
-                    sub_oks.append(r_ok)
-                    if key == "AND":
-                        if r is False:
-                            return False, False
-                        if r is not True:
-                            sub_rules.append(r)
-                    else:
-                        if r is True:
-                            sub_rules = [True]
-                            break
-                        if r is not False:
-                            sub_rules.append(r)
-                branch_ok = all(sub_oks) if key == "AND" else any(sub_oks)
-                ok = ok and branch_ok
-                if key == "OR" and sub_rules == [True]:
-                    continue
-                if not sub_rules:
-                    if key == "OR":
-                        return False, False
-                    continue
-                clauses.append(sub_rules[0] if len(sub_rules) == 1 else {key: sub_rules})
-            elif key == "NOT":
-                r, r_ok = await compile_node(
-                    m,
-                    current_obj,
-                    cast("dict[str, Any]", v),
-                    editable,
-                    inlines,
-                    is_root=is_root,
-                )
-                ok = ok and (not r_ok)
-                if isinstance(r, bool):
-                    if r:
-                        return False, False
-                    continue
-                clauses.append({"NOT": r})
-            elif "." in key:
-                head, tail = key.split(".", 1)
-                r, r_ok = await compile_node(
-                    m, current_obj, {head: {tail: v}}, editable, inlines, is_root=is_root
-                )
-                ok = ok and r_ok
-                if r is False:
-                    return False, False
-                if r is not True:
-                    clauses.append(r)
-            elif key in mapper.relationships:
-                rel = mapper.relationships[key]
-                if rel.uselist and key in inlines:
-                    child_m = rel.mapper.class_
-                    child_editable = inlines[key]
-                    children = (
-                        list(getattr(current_obj, key) or ()) if current_obj is not None else []
-                    )
-                    rel_rule: dict[str, Any] = {}
-                    for op, sub in cast("dict[str, dict[str, Any]]", v).items():
-                        template_rule, _ = await compile_node(
-                            child_m, None, sub, child_editable, {}, is_root=False
-                        )
-                        child_oks = [
-                            (
-                                await compile_node(
-                                    child_m, child, sub, child_editable, {}, is_root=False
-                                )
-                            )[1]
-                            for child in children
-                        ]
-                        if op == "some":
-                            op_ok = any(child_oks)
-                        elif op == "none":
-                            op_ok = not any(child_oks)
-                        elif op == "every":
-                            op_ok = all(child_oks)
-                        else:
-                            op_ok = False
-                        ok = ok and op_ok
-                        rel_rule[op] = template_rule
-                    clauses.append({key: rel_rule})
-                else:
-                    if is_root and current_obj is not None and getattr(current_obj, "id", None):
-                        rel_ok = await Predicate({key: v}).check(ctx, m, current_obj.id)
-                    else:
-                        rel_ok = False
-                    ok = ok and rel_ok
-                    if not rel_ok:
-                        return False, False
-            else:
-                column = field(m, key)
-                ops = _resolve_ops(column, v, ctx)
-                actual = getattr(current_obj, key, None) if current_obj is not None else None
-                if (
-                    is_root
-                    and current_obj is not None
-                    and not getattr(current_obj, "id", None)
-                    and actual is None
-                    and key in editable
-                ):
-                    actual = ctx.params.get("initial." + key)
-                field_ok = _eval_ops(actual, ops)
-                ok = ok and field_ok
-                if key in editable:
-                    clauses.append({key: ops})
-                elif not field_ok:
-                    return False, False
-        if not clauses:
-            return True, ok
-        if len(clauses) == 1:
-            return clauses[0], ok
-        return {"AND": clauses}, ok
-
-    return await compile_node(
-        model, obj, predicate.where, editable_fields, inline_fields, is_root=True
-    )
 
 
 @dataclass
@@ -936,8 +705,66 @@ class Query:
             stmt = stmt.order_by(order_clause(c, desc=order.startswith("-")))
         for r in joins:
             stmt = stmt.outerjoin(
-                r.and_(ctx.scope(r.property.mapper.class_))
-                if ctx and r.property.info.get("guarded")
-                else r
+                r.and_(ctx.scope(r.property.mapper.class_)) if ctx else r
             )
         return stmt
+
+
+@dataclass(frozen=True)
+class DataSource:
+    """Single scoped read gateway for views, components, actions, and tasks (§5.2)."""
+
+    ctx: Context
+    model: type[Model]
+    stmt: Any
+    allowed: frozenset[str] = frozenset()
+
+    def filter(
+        self, clause: Mapping[str, Any] | Predicate | None, *, trusted: bool = False
+    ) -> Self:
+        if not clause:
+            return self
+        cond = where(self.model, clause, self.ctx, None if trusted else set(self.allowed))
+        return type(self)(self.ctx, self.model, self.stmt.where(cond), self.allowed)
+
+    def search(self, term: str, fields: Sequence[str], *, accent_insensitive: bool = False) -> Self:
+        if not term or not fields:
+            return self
+        compiled = Query(
+            self.model, search=Search(fields, term, accent_insensitive=accent_insensitive)
+        ).compile(self.ctx, base=self.stmt)
+        return type(self)(self.ctx, self.model, compiled, self.allowed)
+
+    def order(self, *keys: str) -> Self:
+        tie = [c.key for c in pk_columns(self.model)]
+        order_keys = [*keys, *(k for k in tie if k not in keys and f"-{k}" not in keys)]
+        compiled = Query(self.model, order_by=order_keys).compile(self.ctx, base=self.stmt)
+        return type(self)(self.ctx, self.model, compiled, self.allowed)
+
+    async def get_or_404(self, pk: Any) -> Any:
+        from starlette.exceptions import HTTPException
+
+        try:
+            cond = pk_condition(self.model, pk)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(404) from exc
+        obj = await self.ctx.db.scalar(self.stmt.where(cond))
+        if obj is None:
+            raise HTTPException(404)
+        return obj
+
+    async def aggregate(self, *, by: Sequence[str] = (), **measures: Aggregate) -> list[Any]:
+        stmt = Query(self.model, group_by=list(by), aggregates=measures).compile(
+            self.ctx, base=self.stmt
+        )
+        return list(await self.ctx.db.execute(stmt))
+
+    def selection(self, ids: Sequence[Any] = (), *, all_matching: bool = False) -> Any:
+        from .views import Selection
+
+        if all_matching:
+            stmt = self.stmt
+        else:
+            conds = [pk_condition(self.model, pk) for pk in ids]
+            stmt = self.stmt.where(or_(*conds) if conds else false())
+        return Selection(self.ctx, self.model, stmt)

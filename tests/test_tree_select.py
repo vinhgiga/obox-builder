@@ -14,10 +14,11 @@ from obox import (
     DetailView,
     Form,
     GridView,
-    Page,
+    ModelService,
     Settings,
     UpdateView,
     ValidationError,
+    View,
     grid,
     route,
 )
@@ -126,13 +127,16 @@ async def test_tree_select_crud_fanout_create_and_lifecycle(monkeypatch, tmp_pat
     class ScheduleDetail(ScheduleFormBase, DetailView):
         pass
 
+    class TsScheduleService(ModelService[TsSchedule], model=TsSchedule):
+        async def before_create(self, obj: TsSchedule, data: dict) -> None:
+            await _before_create(self._get_ctx(), obj)
+
+        async def after_create(self, obj: TsSchedule) -> None:
+            await _after_create(self._get_ctx(), obj)
+
     @route()
     class ScheduleCreate(ScheduleFormBase, CreateView):
-        async def before_create(self, ctx: Context, obj: TsSchedule) -> None:
-            await _before_create(ctx, obj)
-
-        async def after_create(self, ctx: Context, obj: TsSchedule) -> None:
-            await _after_create(ctx, obj)
+        pass
 
     @route()
     class ScheduleUpdate(ScheduleFormBase, UpdateView):
@@ -298,11 +302,11 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
             return Stack(gap="sm")[self.targets]
 
     @grid.action("Run", name="run_bulk", form=BulkTreeForm, submit_label="Apply")
-    async def apply_bulk(ctx: Context, queryset, form) -> None:
+    async def apply_bulk(selection, form) -> None:
         captured.append(list(form.targets))
 
     @route(path="/tspage/search", name="tspage.search")
-    class SearchPage(Page):
+    class SearchView(View):
         label = "Search"
         kits = TreeSelect("Kits", data=TsKit, group_by="category", text="code")
         custom = TreeSelect("Custom", nodes=dynamic_nodes)
@@ -325,7 +329,7 @@ async def test_tree_select_standalone_page_custom_nodes_and_bulk(monkeypatch, tm
         monkeypatch,
         "tspage",
         {
-            "SearchPage": SearchPage,
+            "SearchView": SearchView,
             "KitGrid": KitGrid,
             "FlatMultiCreate": FlatMultiCreate,
         },

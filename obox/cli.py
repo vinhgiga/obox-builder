@@ -139,7 +139,7 @@ def createapp(name: str) -> None:
         encoding="utf-8",
     )
     (root / "views.py").write_text(
-        "from obox import GridPage, route\n",
+        "from obox import GridView, route\n",
         encoding="utf-8",
     )
     with settings_file.open("a", encoding="utf-8") as f:

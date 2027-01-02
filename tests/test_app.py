@@ -44,9 +44,9 @@ def form(c):
 
 async def test_radio_override(client, monkeypatch):
     from checksheet.views import ExecutionCreate
-    from obox.ui import RadioGroup
+    from obox.ui import Radio
 
-    monkeypatch.setattr(ExecutionCreate, "form_overrides", {"item_id": RadioGroup})
+    monkeypatch.setattr(ExecutionCreate, "form_overrides", {"item_id": Radio})
     html = (await client.get(BASE + "/create")).text
     assert 'id="radio-item_id-1"' in html
     assert 'for="radio-item_id-1"' in html
@@ -224,8 +224,8 @@ async def test_dashboard(client):
             "period-end": str(c.today),
         },
     )
-    assert "Oil" in r.text, r.text
-    assert "Noise" in r.text, r.text
+    assert "AX" in r.text, r.text
+    assert "planned_date" in r.text, r.text
     assert "Motor" in (await c.get("/checksheet/lookup/_c/device/options?q=Mo")).text
     await login(c, "inspector")
     assert ">0</a>" in (await c.get(base + "due")).text

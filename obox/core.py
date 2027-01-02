@@ -39,13 +39,12 @@ from .uploads import is_attachment, remove_orphans
 from .views import (
     RESERVED_APP_NAMES,
     AppConfig,
-    CrudPage,
+    CrudView,
     GridAction,
     GridAnnotation,
     GridDisplay,
-    GridPage,
     GridRowAction,
-    Page,
+    GridView,
     RouteSpec,
     View,
     ViewNode,
@@ -166,13 +165,7 @@ def codes(perm: Any) -> Iterator[str]:
 
 
 def menu_groups(config: type[AppConfig]) -> list[Any]:
-    if "tabs" in vars(config) and config.tabs:
-        return list(config.tabs)
-    if config.menu:
-        return list(config.menu)
-    if config.tabs:
-        return list(config.tabs)
-    return []
+    return list(config.menu) if config.menu else []
 
 
 class Registry:
@@ -390,7 +383,7 @@ class Registry:
                         continue
                     if not issubclass(obj, View) or "route_options" not in vars(obj):
                         continue
-                    if issubclass(obj, CrudPage) and obj.route_options.get("_crud"):
+                    if issubclass(obj, CrudView) and obj.route_options.get("_crud"):
                         for sub_cls, spec in expand_crud(obj, getattr(obj, "app", app_name)):
                             self._register_view_class(sub_cls, [spec], app_name, seen)
                         continue
@@ -441,7 +434,7 @@ class Registry:
         self.nodes[obj] = nodes = ui.graph(obj, *toolbars)
         self._validate_nodes(nodes, obj)
 
-        if issubclass(obj, GridPage):
+        if issubclass(obj, GridView):
             annotations: dict[str, GridAnnotation] = {}
             displays: dict[str, GridDisplay] = {}
             method_actions: list[Callable[..., Any]] = []
@@ -474,10 +467,9 @@ class Registry:
         declared = field_names(obj) if hasattr(obj, "model") else None
         virtual_cols = set(self.annotations_map.get(obj, ())) | set(self.displays_map.get(obj, ()))
         if hasattr(obj, "model"):
-            filter_list = list(dict.fromkeys([*obj.filters, *obj.filterable]))
             for key in [
                 *(declared or ()),
-                *filter_list,
+                *obj.filterable,
                 *obj.search,
                 *obj.ordering,
                 *obj.grouping,
@@ -496,16 +488,13 @@ class Registry:
                     if not is_attachment(child, key):
                         path(child, key)
             extra_anns = {k: ann.fn(obj()) for k, ann in self.annotations_map.get(obj, {}).items()}
-            if obj.where is not None:
-                where(obj.model, obj.where, extra_columns=extra_anns)
             if obj.filtering is not None:
                 where(obj.model, obj.filtering, extra_columns=extra_anns)
             self._validate_form_overrides(obj, declared)
 
         for spec in specs:
             if (
-                issubclass(obj, Page)
-                and obj.action == "view"
+                obj.action == "view"
                 and nodes
                 and "perm" not in obj.route_options
             ):
@@ -577,7 +566,7 @@ class Registry:
 
     def _finalize_row_actions(
         self,
-        view: type[GridPage],
+        view: type[GridView],
         raw: dict[str, GridRowAction],
         app_name: str,
     ) -> dict[str, GridRowAction]:
@@ -606,7 +595,7 @@ class Registry:
 
     def _validate_actions(
         self,
-        view: type[GridPage],
+        view: type[GridView],
         raw_actions: Sequence[Any],
         app_name: str,
     ) -> dict[str, GridAction]:
@@ -643,6 +632,7 @@ class Registry:
                     variant=act.variant,
                     icon=act.icon,
                     template_name=act.template_name,
+                    background_over=act.background_over,
                 )
             self.permissions.update(codes(act.perm))
             if act.template_name:
@@ -675,9 +665,7 @@ class Registry:
         self, nodes: dict[str, ui.Component], owner: type[View] | None = None
     ) -> None:
         model = getattr(owner, "model", None) if owner is not None else None
-        allowed_filters: set[str] = (
-            set(owner.filters) | set(owner.filterable) if owner is not None else set()
-        )
+        allowed_filters: set[str] = set(owner.filterable) if owner is not None else set()
         for c in nodes.values():
             self.permissions.update(codes(c.permission()))
             if (
@@ -910,7 +898,6 @@ class Context:
         self.grants: set[str] = set()
         self.events: list[tuple[str, dict[str, Any]]] = []
         self._on_commit_callbacks: list[Callable[[], Any]] = []
-        self.guard_alerts: list[str] = []
         self.created: list[Path] = []
         self.removed: list[Path] = []
         self.created_storage_keys: list[str] = []
@@ -1066,39 +1053,54 @@ class Context:
             raise HTTPException(403)
         return self.user
 
+    def _scope_condition(self, m: type[Model], rule: Any) -> Any:
+        from sqlalchemy import Select, true, tuple_
+        from sqlalchemy import inspect as sa_inspect
+
+        if rule is None:
+            return true()
+        if isinstance(rule, Mapping):
+            return where(m, rule, self)
+        if isinstance(rule, Select):
+            pk = sa_inspect(m).primary_key
+            key = pk[0] if len(pk) == 1 else tuple_(*pk)
+            return key.in_(rule.with_only_columns(*pk).correlate(None))
+        return rule
+
     def scope(self, m: type[Model], *, include_deleted: bool = False) -> Any:
-        from sqlalchemy import true
+        from sqlalchemy import and_, true
+
+        from .services import get_service
 
         if self.elevated:
             return true()
-        cond = where(m, m.scope(self), self)
+        clauses: list[Any] = []
+        service_rule = get_service(m, ctx=self).scope(self.user)
+        if service_rule is not None:
+            clauses.append(self._scope_condition(m, service_rule))
         if issubclass(m, SoftDeleteMixin) and not include_deleted:
-            cond = cond & m.deleted_at.is_(None)
-        return cond
+            clauses.append(m.deleted_at.is_(None))
+        return and_(*clauses) if clauses else true()
+
+    def apply_scope(self, stmt: Any, m: type[Model], *, include_deleted: bool = False) -> Any:
+        from .services import scoped_models
+
+        if not self.elevated:
+            stmt = stmt.where(self.scope(m, include_deleted=include_deleted))
+            for target in self.reg.guarded | scoped_models():
+                if target is not m:
+                    stmt = stmt.options(
+                        with_loader_criteria(target, self.scope(target), loader_only=True)
+                    )
+        return stmt
 
     def q(self, m: type[Model], *, include_deleted: bool = False) -> Any:
-        from .services import get_service
+        return self.apply_scope(select(m), m, include_deleted=include_deleted)
 
-        stmt: Any = None
-        if not self.elevated:
-            service = get_service(m, ctx=self)
-            scoped = service.scope(self.user)
-            if scoped is not None:
-                stmt = (
-                    select(m).where(where(m, scoped, self))
-                    if isinstance(scoped, Mapping)
-                    else scoped
-                )
-        if stmt is None:
-            stmt = select(m).where(self.scope(m, include_deleted=include_deleted))
-        elif issubclass(m, SoftDeleteMixin) and not include_deleted:
-            stmt = stmt.where(m.deleted_at.is_(None))
-        for target in self.reg.guarded:
-            if target is not m:
-                stmt = stmt.options(
-                    with_loader_criteria(target, self.scope(target), loader_only=True)
-                )
-        return stmt
+    def source(self, m: type[Model], *, allowed: Sequence[str] = ()) -> Any:
+        from .query import DataSource
+
+        return DataSource(self, m, self.q(m), frozenset(allowed))
 
     def add(self, obj: Any) -> Any:
         self.db.add(obj)

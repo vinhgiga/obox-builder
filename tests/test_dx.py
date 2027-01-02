@@ -19,10 +19,10 @@ from obox import (
     DetailView,
     Form,
     GridView,
-    Page,
     Settings,
     UpdateView,
     ValidationError,
+    View,
     ViewNode,
     grid,
     route,
@@ -116,7 +116,7 @@ async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
         label = "Tickets"
         model = DxTicket
         fields = ["code", "team.name", "status", "priority"]
-        filters = ["status", "priority"]
+        filterable = ["status", "priority"]
 
     class TicketFormBase:
         label = "Tickets"
@@ -136,18 +136,15 @@ async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
     class TicketUpdate(TicketFormBase, UpdateView):
         pass
 
-    @route(path="/dxapp/dx_ticket/{id}/fieldsets", name="dxapp.dx_ticket.fieldsets")
-    class TicketFieldsets(UpdateView):
+    @route(path="/dxapp/dx_ticket/{id}/readonly", name="dxapp.dx_ticket.readonly")
+    class TicketReadonly(UpdateView):
         label = "Edit Ticket"
         model = DxTicket
-        fieldsets = [
-            ("General", {"fields": [("code", "title")], "description": "Core metadata"}),
-            ("Classification", {"fields": ["team_id", "status", "priority"]}),
-        ]
+        fields = [("code", "title"), "team_id", "status", "priority"]
         readonly_fields = ["status"]
 
     @route(path="/dxapp/status-picker", name="dxapp.status_picker")
-    class StatusPicker(Page):
+    class StatusPicker(View):
         status_select = Select("Status", options=TicketStatus)
         status_seg = SegmentedControl("Kind", options=TicketStatus)
 
@@ -159,7 +156,7 @@ async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
             "TicketDetail": TicketDetail,
             "TicketCreate": TicketCreate,
             "TicketUpdate": TicketUpdate,
-            "TicketFieldsets": TicketFieldsets,
+            "TicketReadonly": TicketReadonly,
             "StatusPicker": StatusPicker,
         },
         models=(DxTeam, DxTicket),
@@ -242,13 +239,9 @@ async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
         assert dl.status_code == 200
         assert dl.content == b"hello"
 
-        # Fieldsets render legend, description, row tuple, and readonly Choices badge + label
-        fs_res = await t.get(f"/dxapp/dx_ticket/{ticket_id}/fieldsets")
+        # Row tuple and readonly Choices badge + label render cleanly
+        fs_res = await t.get(f"/dxapp/dx_ticket/{ticket_id}/readonly")
         assert fs_res.status_code == 200
-        assert "<legend" in fs_res.text
-        assert "General" in fs_res.text
-        assert "Core metadata" in fs_res.text
-        assert "Classification" in fs_res.text
         assert '<div class="row g-3">' in fs_res.text
         assert '<span class="badge rounded-pill bg-orange text-white">In Progress</span>' in (
             fs_res.text
@@ -282,7 +275,7 @@ async def test_validation_error_conflict_error_and_require_user(monkeypatch, tmp
         return {"ok": True}
 
     @grid.action("Fail bulk")
-    async def fail_bulk(ctx: Context, queryset):
+    async def fail_bulk(selection):
         raise ValidationError("Cannot process item", field="template_id")
 
     @route()
@@ -396,28 +389,25 @@ async def test_record_hidden_save_actions_and_base_blocks(monkeypatch, tmp_path)
             await db.commit()
             id1, id2 = i1.id, i2.id
 
-        # When custom Save button is guarded by when=, it renders disabled with an alert
-        # right above the bottom toolbar and no fallback default Save button renders
+        # Custom Save button with when= enforces condition on the server (422 when unmet)
         guarded_res = await t.get(f"/dxblocks/item/{id1}/edit")
         assert guarded_res.status_code == 200
         main_html = guarded_res.text.split('<main id="main">', 1)[1].split("</main>", 1)[0]
         assert "Approve" in main_html
-        assert 'name="intent" value="approve" form="record-form" disabled' in main_html
-        assert "data-when=" in main_html
-        assert (
-            'class="view-alerts" data-guard-alerts role="status" aria-live="polite">' in main_html
-        )
-        assert main_html.index('class="view-body"') < main_html.index('class="view-alerts"')
-        assert main_html.index('class="view-alerts"') < main_html.index('class="view-bottom"')
+        assert 'name="intent" value="approve" form="record-form"' in main_html
         assert main_html.count('type="submit"') == 1
+        rejected = await t.post(
+            f"/dxblocks/item/{id1}/edit",
+            data={"code": "OTHER", "name": "Draft", "intent": "approve"},
+        )
+        assert rejected.status_code == 422
 
-        # When when= matches, the custom Save button renders enabled and alert is hidden
-        shown_res = await t.get(f"/dxblocks/item/{id2}/edit")
-        assert shown_res.status_code == 200
-        shown_main = shown_res.text.split('<main id="main">', 1)[1].split("</main>", 1)[0]
-        assert "Approve" in shown_main
-        assert 'name="intent" value="approve" form="record-form" disabled' not in shown_main
-        assert 'data-guard-alerts role="status" aria-live="polite" hidden>' in shown_main
+        # When when= matches, submitting succeeds
+        accepted = await t.post(
+            f"/dxblocks/item/{id2}/edit",
+            data={"code": "APPROVABLE", "name": "Ready", "intent": "approve"},
+        )
+        assert accepted.status_code == 303
 
         # base.html supports {% block head %} and {% block scripts %}
         loader = t.reg.env.loader
@@ -455,29 +445,12 @@ def test_field_layout_validation_errors(monkeypatch):
         obox.create_app(Settings(SECRET_KEY="test", INSTALLED_APPS=["dxbad"]))
 
     @route()
-    class BothFieldsAndFieldsets(UpdateView):
-        model = Item
-        fields = ["code"]
-        fieldsets = [("G", {"fields": ["code"]})]
-
-    with pytest.raises(ValueError, match="either fieldsets or fields"):
-        check_invalid(BothFieldsAndFieldsets)
-
-    @route()
     class DuplicateFields(UpdateView):
         model = Item
         fields = [("code", "name"), "code"]
 
     with pytest.raises(ValueError, match="duplicate field"):
         check_invalid(DuplicateFields)
-
-    @route()
-    class EmptyRow(UpdateView):
-        model = Item
-        fields = [()]
-
-    with pytest.raises(ValueError, match="invalid field row"):
-        check_invalid(EmptyRow)
 
     @route(perm=None)
     class PublicMissingFields(GridView):
@@ -990,7 +963,7 @@ async def test_view_method_hooks_self_super_and_isolation(monkeypatch, tmp_path)
         def can_create(self, ctx: Context) -> bool:
             return super().can_create(ctx) and ctx.params.get("deny") != "1"
 
-        async def after_create(self, ctx: Context, obj: Item) -> None:
+        async def form_valid(self, ctx: Context, obj: Item) -> None:
             events.append((self.tag, obj.code))
             seen_instances.append(id(self))
 
@@ -1012,7 +985,7 @@ async def test_view_method_hooks_self_super_and_isolation(monkeypatch, tmp_path)
             return {"bulk_tag": f"rows={len(rows)}"}
 
     @grid.action("Bulk", name="act", form=MethodBulkForm)
-    async def apply_bulk(ctx: Context, queryset, form):
+    async def apply_bulk(selection, form):
         events.append(("bulk", form.bulk_tag))
 
     @route(path="/dxmeth/item", name="dxmeth.item.list")

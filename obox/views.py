@@ -4,8 +4,8 @@ import inspect
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from sqlalchemy import Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped
@@ -23,33 +23,25 @@ __all__ = [
     "HTTP_METHODS",
     "RESERVED_APP_NAMES",
     "SAFE_METHODS",
-    "AnalyticsPage",
+    "AnalyticsView",
     "AppConfig",
     "CalendarEvent",
-    "CalendarPage",
     "CalendarView",
-    "CreatePage",
     "CreateView",
-    "CrudPage",
-    "DeletePage",
+    "CrudView",
     "DeleteView",
-    "DetailPage",
     "DetailView",
     "Form",
     "GridAction",
     "GridAnnotation",
     "GridDisplay",
-    "GridPage",
     "GridPreference",
     "GridRowAction",
     "GridView",
-    "ImportPage",
+    "ImportView",
     "Menu",
-    "Page",
     "RouteSpec",
     "Selection",
-    "Tab",
-    "UpdatePage",
     "UpdateView",
     "View",
     "ViewNode",
@@ -94,6 +86,7 @@ class GridAction:
     variant: Variant = "filled"
     icon: str | None = None
     template_name: str | None = None
+    background_over: int | None = None
 
 
 @dataclass(frozen=True)
@@ -206,24 +199,15 @@ class _GridNamespace:
         variant: Variant = "filled",
         icon: str | None = None,
         template_name: str | None = None,
+        background_over: int | None = None,
     ) -> Callable[[Any], Any]:
         def register[F: Callable[..., Any]](fn: F) -> F:
-            if not inspect.isfunction(fn):
-                raise TypeError(f"@grid.action() requires a function, got {fn!r}")
             action_name = name or fn.__name__
             if not re.fullmatch(r"[a-z][a-z0-9_]*", action_name):
                 raise ValueError(f"Invalid action name: {action_name!r}")
             action_label = label or action_name.replace("_", " ").capitalize()
-            raw_form = cast("object", form)
-            if raw_form is not None and (
-                not isinstance(raw_form, type) or not issubclass(raw_form, (ViewNode, BaseForm))
-            ):
-                raise TypeError(f"{action_name}: form must be a Form subclass")
             if selection_field is not None and form is None:
                 raise ValueError(f"{action_name}: selection_field requires form")
-            raw_tpl = cast("object", template_name)
-            if raw_tpl is not None and not isinstance(raw_tpl, str):
-                raise TypeError(f"{action_name}: template_name must be a string")
             vars(fn)["grid_action"] = GridAction(
                 name=action_name,
                 label=action_label,
@@ -237,8 +221,9 @@ class _GridNamespace:
                 variant=variant,
                 icon=icon,
                 template_name=template_name,
+                background_over=background_over,
             )
-            return cast("F", fn)
+            return fn
 
         return register
 
@@ -256,8 +241,6 @@ class _GridNamespace:
         icon: str | None = None,
     ) -> Callable[[Any], Any]:
         def register[F: Callable[..., Any]](fn: F) -> F:
-            if not inspect.isfunction(fn):
-                raise TypeError(f"@grid.row_action() requires a function, got {fn!r}")
             action_name = name or fn.__name__
             if not re.fullmatch(r"[a-z][a-z0-9_]*", action_name):
                 raise ValueError(f"Invalid row action name: {action_name!r}")
@@ -274,7 +257,7 @@ class _GridNamespace:
                 variant=variant,
                 icon=icon,
             )
-            return cast("F", fn)
+            return fn
 
         return register
 
@@ -298,12 +281,11 @@ def uses_layout(cls: type[ViewNode]) -> bool:
 
 
 type FieldItem = str | tuple[str, ...]
-type Fieldset = tuple[str | None, dict[str, Any]]
 type FieldSection = tuple[str | None, str, list[tuple[str, ...]]]
 
 
 class View(ViewNode):
-    """Common page base class with standard §15 attributes and async lifecycle methods."""
+    """Common view base class with standard §15 attributes and async lifecycle methods."""
 
     route_options: ClassVar[dict[str, Any]]
     model: ClassVar[type[Model]]
@@ -317,8 +299,6 @@ class View(ViewNode):
     toolbar: ClassVar[type[ViewNode] | None] = None
     bottom_toolbar: ClassVar[type[ViewNode] | None] = None
     fields: ClassVar[Sequence[FieldItem] | None] = None
-    fieldsets: ClassVar[Sequence[Fieldset]] = []
-    filters: ClassVar[Sequence[str]] = []
     filterable: ClassVar[Sequence[str]] = []
     filtering: ClassVar[Any] = None
     ordering: ClassVar[Sequence[str]] = []
@@ -330,7 +310,6 @@ class View(ViewNode):
     row_actions: ClassVar[Sequence[Link]] = []
     summary: ClassVar[dict[str, Any]] = {}
     group_summary: ClassVar[dict[str, Any]] = {}
-    where: ClassVar[Any] = None
     form_overrides: ClassVar[dict[str, Any]] = {}
     date_field: ClassVar[str]
     end_field: ClassVar[str | None] = None
@@ -362,15 +341,7 @@ def _normalize_rows(items: Sequence[Any], owner: str) -> list[tuple[str, ...]]:
     rows: list[tuple[str, ...]] = []
     seen: set[str] = set()
     for item in items:
-        if isinstance(item, tuple):
-            raw_row = cast("tuple[Any, ...]", item)
-            if not raw_row or not all(isinstance(k, str) for k in raw_row):
-                raise ValueError(f"{owner}: invalid field row {item!r}")
-            row = cast("tuple[str, ...]", raw_row)
-        elif isinstance(item, str):
-            row = (item,)
-        else:
-            raise TypeError(f"{owner}: invalid field entry {item!r}")
+        row = cast("tuple[str, ...]", item) if isinstance(item, tuple) else (str(item),)
         for key in row:
             if key in seen:
                 raise ValueError(f"{owner}: duplicate field {key!r}")
@@ -380,41 +351,9 @@ def _normalize_rows(items: Sequence[Any], owner: str) -> list[tuple[str, ...]]:
 
 
 def field_sections(view: type[View]) -> list[FieldSection] | None:
-    if view.fieldsets:
-        if view.fields is not None:
-            raise ValueError(f"{view.__name__}: set either fieldsets or fields, not both")
-        sections: list[FieldSection] = []
-        seen: set[str] = set()
-        raw_fieldsets: Sequence[Any] = view.fieldsets
-        for entry in raw_fieldsets:
-            if not isinstance(entry, tuple) or len(cast("tuple[object, ...]", entry)) != 2:
-                raise ValueError(f"{view.__name__}: invalid fieldset {entry!r}")
-            title, options_obj = cast("tuple[object, object]", entry)
-            if not isinstance(options_obj, dict) or "fields" not in options_obj:
-                raise ValueError(f"{view.__name__}: invalid fieldset {entry!r}")
-            options = cast("dict[str, Any]", options_obj)
-            if title is not None and not isinstance(title, str):
-                raise TypeError(
-                    f"{view.__name__}: fieldset title must be str or None, "
-                    f"got {type(title).__name__}"
-                )
-            raw_fields: Any = options["fields"]
-            if isinstance(raw_fields, str) or not isinstance(raw_fields, Sequence):
-                raise TypeError(f"{view.__name__}: fieldset 'fields' must be a sequence")
-            rows = _normalize_rows(cast("Sequence[Any]", raw_fields), view.__name__)
-            for row in rows:
-                for key in row:
-                    if key in seen:
-                        raise ValueError(f"{view.__name__}: duplicate field {key!r}")
-                    seen.add(key)
-            sections.append((title, str(options.get("description", "")), rows))
-        return sections
     if view.fields is None:
         return None
-    raw_view_fields: Any = view.fields
-    if isinstance(raw_view_fields, str) or not isinstance(raw_view_fields, Sequence):
-        raise TypeError(f"{view.__name__}.fields must be a sequence of field names")
-    return [(None, "", _normalize_rows(cast("Sequence[Any]", raw_view_fields), view.__name__))]
+    return [(None, "", _normalize_rows(view.fields, view.__name__))]
 
 
 def field_names(view: type[View]) -> list[str] | None:
@@ -424,11 +363,7 @@ def field_names(view: type[View]) -> list[str] | None:
     return [key for _, _, rows in sections for row in rows for key in row]
 
 
-class Page(View):
-    action = "view"
-
-
-class GridPage(Page):
+class GridView(View):
     """Data grid with filtering, sorting, grouping, keyset pagination, and actions (§17)."""
 
     action = "grid"
@@ -442,9 +377,6 @@ class GridPage(Page):
     export_formats: ClassVar[list[str]] = ["xlsx", "csv"]
 
 
-GridView = GridPage
-
-
 @dataclass(frozen=True)
 class CalendarEvent:
     title: str
@@ -454,8 +386,8 @@ class CalendarEvent:
     tag_color: str | None = None
 
 
-class CalendarPage(Page):
-    """Calendar page: month, week, and 3-day views, multi-day events, drag/resize (§21)."""
+class CalendarView(View):
+    """Calendar view: month, week, and 3-day views, multi-day events, drag/resize (§21)."""
 
     action = "calendar"
     modal: ClassVar[bool] = True
@@ -466,9 +398,6 @@ class CalendarPage(Page):
 
     def event(self, obj: Any) -> CalendarEvent | None:
         return None
-
-
-CalendarView = CalendarPage
 
 
 class _RecordBottomToolbar(ViewNode):
@@ -483,8 +412,8 @@ class _DeleteBottomToolbar(ViewNode):
     confirm = Button("Confirm delete", type="submit", color="danger", icon="ti-trash")
 
 
-class DetailPage(Page):
-    """Read-only record detail page with secondary panels and print view (§18)."""
+class DetailView(View):
+    """Read-only record detail view with secondary panels and print view (§18)."""
 
     action = "detail"
     panels: ClassVar[list[tuple[str, str, Callable[..., Any]]]] = []
@@ -494,11 +423,8 @@ class DetailPage(Page):
         return True
 
 
-DetailView = DetailPage
-
-
-class CreatePage(Page):
-    """Record creation page (§19)."""
+class CreateView(View):
+    """Record creation view (§19)."""
 
     action = "create"
     bottom_toolbar = _RecordBottomToolbar
@@ -511,11 +437,8 @@ class CreatePage(Page):
         return self.success_url
 
 
-CreateView = CreatePage
-
-
-class UpdatePage(Page):
-    """Record update page with optimistic locking and unsaved changes guard (§19)."""
+class UpdateView(View):
+    """Record update view with optimistic locking and unsaved changes guard (§19)."""
 
     action = "update"
     bottom_toolbar = _RecordBottomToolbar
@@ -528,11 +451,8 @@ class UpdatePage(Page):
         return self.success_url
 
 
-UpdateView = UpdatePage
-
-
-class DeletePage(Page):
-    """Record deletion confirmation page with related record collector and soft delete (§20)."""
+class DeleteView(View):
+    """Record deletion confirmation view with related record collector and soft delete (§20)."""
 
     action = "delete"
     bottom_toolbar = _DeleteBottomToolbar
@@ -545,18 +465,15 @@ class DeletePage(Page):
         return True
 
 
-DeleteView = DeletePage
-
-
-class AnalyticsPage(Page):
-    """Analytics dashboard page with Stat, BarChart, DonutChart, and PivotTable widgets (§23)."""
+class AnalyticsView(View):
+    """Analytics dashboard view with Stat, BarChart, DonutChart, and PivotTable widgets (§23)."""
 
     action = "analytics"
     cache_ttl: ClassVar[int | None] = None
 
 
-class ImportPage(Page):
-    """Excel `.xlsx` import page with template download, preview, and single-tx commit (§17)."""
+class ImportView(View):
+    """Excel `.xlsx` import view with template download, preview, and single-tx commit (§17)."""
 
     action = "import"
     key: ClassVar[str | Sequence[str] | None] = None
@@ -564,8 +481,8 @@ class ImportPage(Page):
     async_threshold: ClassVar[int] = 500
 
 
-class CrudPage(Page):
-    """Quick CRUD generator providing grid, detail, create, update, and delete pages (§22)."""
+class CrudView(View):
+    """Quick CRUD generator providing grid, detail, create, update, and delete views (§22)."""
 
     exclude_views: ClassVar[list[str]] = []
     crud_options: ClassVar[dict[str, Any]] = {}
@@ -575,10 +492,10 @@ def crud(
     *,
     path: str | None = None,
     resource: str | None = None,
-) -> Callable[[type[CrudPage]], type[CrudPage]]:
-    """Register a CrudPage generating grid, detail, create, update, and delete routes (§22)."""
+) -> Callable[[type[CrudView]], type[CrudView]]:
+    """Register a CrudView generating grid, detail, create, update, and delete routes (§22)."""
 
-    def register(cls: type[CrudPage]) -> type[CrudPage]:
+    def register(cls: type[CrudView]) -> type[CrudView]:
         if not hasattr(cls, "model"):
             raise ValueError(f"{cls.__name__}: @crud() requires model=...")
         opts: dict[str, Any] = {}
@@ -600,37 +517,11 @@ class AppConfig:
     label: ClassVar[str | None] = None
     icon: ClassVar[str | None] = None
     menu: ClassVar[Sequence[Menu]] = []
-    tabs: ClassVar[Sequence[Any]] = []
     routes: ClassVar[Sequence[Any]] = []
     permissions: ClassVar[Sequence[str]] = []
 
     async def startup(self, app: Any) -> None:
         return None
-
-
-@dataclass
-class Tab:
-    """Backwards-compatible alias for Menu groups."""
-
-    title: str
-    routes: list[str] = field(default_factory=list[str])
-    icon: str | None = None
-
-    @property
-    def items(self) -> list[str]:
-        return self.routes
-
-    def __getitem__(self, routes: str | Sequence[str]) -> Self:
-        if self.routes:
-            raise TypeError("Tab already has routes")
-        items = (
-            [routes]
-            if isinstance(routes, str)
-            else list(routes)
-            if isinstance(routes, (list, tuple))
-            else [cast("str", routes)]
-        )
-        return type(self)(self.title, items, self.icon)
 
 
 # §3 Canonical path suffixes, page names, and permission actions
@@ -750,8 +641,8 @@ def route(**opts: Any) -> Callable[[Any], Any]:
     return register
 
 
-def expand_crud(cls: type[CrudPage], app: str) -> list[tuple[type[View], RouteSpec]]:
-    """Expand a @crud() CrudPage into concrete Grid/Detail/Create/Update/Delete pages (§22)."""
+def expand_crud(cls: type[CrudView], app: str) -> list[tuple[type[View], RouteSpec]]:
+    """Expand a @crud() CrudView into concrete Grid/Detail/Create/Update/Delete views (§22)."""
     opts = cls.crud_options
     excluded = set(cls.exclude_views)
     valid_views = {"grid", "detail", "create", "update", "delete"}
@@ -766,8 +657,6 @@ def expand_crud(cls: type[CrudPage], app: str) -> list[tuple[type[View], RouteSp
         "queryset",
         "form_class",
         "fields",
-        "fieldsets",
-        "filters",
         "filterable",
         "filtering",
         "ordering",
@@ -779,7 +668,6 @@ def expand_crud(cls: type[CrudPage], app: str) -> list[tuple[type[View], RouteSp
         "row_actions",
         "summary",
         "group_summary",
-        "where",
         "form_overrides",
         "label",
         "labels",
@@ -788,12 +676,12 @@ def expand_crud(cls: type[CrudPage], app: str) -> list[tuple[type[View], RouteSp
         if attr in vars(cls):
             shared_attrs[attr] = vars(cls)[attr]
 
-    mapping: list[tuple[str, type[Page]]] = [
-        ("grid", GridPage),
-        ("detail", DetailPage),
-        ("create", CreatePage),
-        ("update", UpdatePage),
-        ("delete", DeletePage),
+    mapping: list[tuple[str, type[View]]] = [
+        ("grid", GridView),
+        ("detail", DetailView),
+        ("create", CreateView),
+        ("update", UpdateView),
+        ("delete", DeleteView),
     ]
     out: list[tuple[type[View], RouteSpec]] = []
     for action_key, base_cls in mapping:
@@ -848,7 +736,7 @@ def resolve(target: type[View] | Callable[..., Any], app: str) -> Any:
     from .db import snake
 
     view = cast("type[View]", target)
-    if issubclass(view, CrudPage) and view.route_options.get("_crud"):
+    if issubclass(view, CrudView) and view.route_options.get("_crud"):
         for _, spec in expand_crud(view, getattr(view, "app", app)):
             yield spec
         return

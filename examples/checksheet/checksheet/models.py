@@ -43,12 +43,6 @@ class Execution(Stamped, Model):
     approved_at: Mapped[datetime | None] = col(label="Ngày duyệt", readonly=True)
     items: Mapped[list["ExecutionItem"]] = owned(order_by="ExecutionItem.id")
 
-    @classmethod
-    def scope(cls, ctx):
-        if not ctx.has_perm("checksheet.execution.all"):
-            return {"created_by_id": ctx.user.id}
-        return None
-
 
 class ExecutionItem(Model):
     execution_id: Mapped[int] = fk(Execution, ondelete="CASCADE")

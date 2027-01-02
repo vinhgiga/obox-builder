@@ -1,6 +1,6 @@
 from checksheet.models import Execution, Item
 from checksheet.views import Dashboard, ExecutionCalendar, ExecutionGrid, ExecutionUpdate
-from obox import Page, ViewNode
+from obox import View, ViewNode
 from obox import ui as c
 from test_app import EDIT, create, login
 
@@ -12,7 +12,7 @@ def test_reusable_slots():
         first = c.Button("One", icon=search)
         second = c.Button("Two", icon=search)
 
-    assert issubclass(Page, ViewNode)
+    assert issubclass(View, ViewNode)
     nodes = c.graph(Controls)
     assert nodes["first--icon"].name == "first--icon"
     assert nodes["second--icon"].name == "second--icon"
@@ -105,7 +105,7 @@ async def test_shared_queryset(make_client, monkeypatch):
         Dashboard, "get_queryset", lambda self, ctx, qs: ctx.q(Execution), raising=False
     )
     monkeypatch.setattr(ExecutionUpdate, "get_queryset", restrict, raising=False)
-    monkeypatch.setattr(ExecutionGrid, "page_size", 1, raising=False)
+    monkeypatch.setattr(ExecutionGrid, "paginate_by", 1, raising=False)
     async with make_client() as client:
         await login(client, "admin")
         await create(client)
@@ -131,8 +131,8 @@ async def test_shared_queryset(make_client, monkeypatch):
 async def test_labeled_controls(make_client, monkeypatch):
     class Controls(ViewNode):
         term = c.TextInput("Search", show_label=True, description="By code")
-        scope = c.RadioGroup("Scope", options={"a": "All", "b": "Some"}, default="b")
-        device = c.RadioGroup("Device", data=Item, text="name")
+        scope = c.Radio("Scope", options={"a": "All", "b": "Some"}, default="b")
+        device = c.Radio("Device", data=Item, text="name")
 
     monkeypatch.setattr(ExecutionGrid, "toolbar", Controls)
     async with make_client() as client:
@@ -179,7 +179,7 @@ async def test_segmented_control(make_client, monkeypatch):
 async def test_select_label_decoupled_from_text(make_client, monkeypatch):
     import pytest
 
-    for cls in (c.Select, c.MultiSelect, c.TreeSelect, c.Autocomplete, c.RadioGroup):
+    for cls in (c.Select, c.MultiSelect, c.TreeSelect, c.Autocomplete, c.Radio):
         with pytest.raises(TypeError, match="use 'text'"):
             cls("UI Label", data=Item, option_label="name")
 
@@ -188,7 +188,7 @@ async def test_select_label_decoupled_from_text(make_client, monkeypatch):
         by_cat = c.Select("Category Label", data=Item, value="category", show_label=True)
         multi = c.MultiSelect("Thiết bị", data=Item, value="code", text="name")
         tree = c.TreeSelect("Tree Label", data=Item, group_by="category")
-        radio = c.RadioGroup("Radio Label", data=Item)
+        radio = c.Radio("Radio Label", data=Item)
         auto = c.Autocomplete("Auto Label", data=Item)
 
     monkeypatch.setattr(ExecutionGrid, "toolbar", Controls)
@@ -231,11 +231,14 @@ async def test_smart_fill_uses_form_draft_and_approve_guard(client):
 
     await create(client)
     html = (await client.get(EDIT)).text
-    assert 'name="intent" value="approve" form="record-form" disabled' in html
-    assert "Cần ngày kiểm tra và trạng thái cho mọi hạng mục" in html
-    assert html.index('class="view-body"') < html.index('class="view-alerts"')
-    assert html.index('class="view-alerts"') < html.index('class="view-bottom"')
+    assert 'name="intent" value="approve" form="record-form"' in html
     assert 'data-fill=\'{"items.*.status": "OK"}\'' in html
+    # Server enforces approve when= condition when form is incomplete
+    unmet = await client.post(
+        EDIT,
+        data={"items-0-id": "1", "items-1-id": "2", "intent": "approve"},
+    )
+    assert unmet.status_code == 422
 
     # smart_fill preserves unsaved draft inputs and fills empty ones
     res = await client.post(

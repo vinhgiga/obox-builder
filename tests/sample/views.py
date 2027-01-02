@@ -40,7 +40,7 @@ class EntryBase:
 @route()
 class EntryGrid(EntryBase, GridView):
     modal = True
-    filters = ["at"]
+    filterable = ["at"]
 
 
 @route()

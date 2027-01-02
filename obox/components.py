@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import enum
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -8,29 +9,18 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 from markupsafe import Markup, escape
-from sqlalchemy import String, inspect, or_, update
+from sqlalchemy import String, or_, update
 from starlette.exceptions import HTTPException
 from starlette.responses import HTMLResponse, Response
 
 from . import theme, ui
 from .core import call
 from .db import Choices, Model
+from .fieldtypes import encode_pk
 from .i18n import gettext_noop
-from .query import (
-    Bucket,
-    Count,
-    Predicate,
-    Query,
-    coerce,
-    compile_guard,
-    field,
-    loaders,
-    path,
-    where,
-)
+from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
 from .screens import fields, link, related_route, value
-from .uploads import is_attachment
-from .views import CreatePage, DeletePage, Page, View, field_names, uses_layout
+from .views import CreateView, DeleteView, uses_layout
 
 if TYPE_CHECKING:
     from .core import Context
@@ -54,6 +44,7 @@ __all__ = [
 ]
 
 _UNSET: Any = object()
+_PALETTE = ("#4385f5", "#176757", "#d97706", "#7c3aed", "#e11d48", "#0891b2", "#65a30d")
 
 
 def dependencies(c: Component) -> list[str]:
@@ -74,8 +65,8 @@ def read(ctx: Context, c: Component) -> Any:
     name = getattr(c, "field_name", None) or c.name
     if isinstance(c, (ui.MultiSelect, ui.FileInput)):
         return (ctx.form if post else ctx.params).getlist(name)
-    if isinstance(c, ui.DatePicker) and c.mode == "range":
-        start, end = [get(name + "-" + key) for key in ("start", "end")]
+    if isinstance(c, ui.DatePickerInput) and c.mode == "range":
+        start, end = get(name + "-start"), get(name + "-end")
         if not start or not end:
             return None
         if date.fromisoformat(start) > date.fromisoformat(end):
@@ -107,11 +98,11 @@ def bucket(key: Any, x: Any) -> dict[str, Any]:
 
 
 def date_labels(ctx: Context, model: Any, key: Bucket, condition: Any) -> list[str]:
-    _, column = path(model, key.field)
-    if column.type.python_type is not date:
+    if path(model, key.field)[1].type.python_type is not date:
         return []
     starts: list[date] = []
     ends: list[date] = []
+    column = path(model, key.field)[1]
 
     def collect(filters: Any) -> None:
         if isinstance(filters, Predicate):
@@ -120,13 +111,10 @@ def date_labels(ctx: Context, model: Any, key: Bucket, condition: Any) -> list[s
             return
         for part_item in filters.get("AND", []):
             collect(part_item)
-        bounds = filters.get(key.field)
-        if isinstance(bounds, Mapping):
+        if isinstance(bounds := filters.get(key.field), Mapping):
             for op, target in (("gte", starts), ("gt", starts), ("lt", ends), ("lte", ends)):
-                if op in bounds:
-                    day = coerce(column, bounds[op], ctx)
-                    if isinstance(day, date):
-                        target.append(day + timedelta(days=1) if op in ("gt", "lte") else day)
+                if op in bounds and isinstance(day := coerce(column, bounds[op], ctx), date):
+                    target.append(day + timedelta(days=1) if op in ("gt", "lte") else day)
 
     collect(condition)
     if not starts or not ends or max(starts) >= min(ends):
@@ -153,9 +141,17 @@ def _attr_value(obj: Any, dotted: str) -> Any:
 
 
 def _choice_text(raw: Any) -> str:
-    if raw is None:
-        return ""
-    return str(getattr(raw, "label", raw))
+    return "" if raw is None else str(getattr(raw, "label", raw))
+
+
+def _static_options(raw_options: Any) -> list[tuple[Any, Any]]:
+    if isinstance(raw_options, type) and issubclass(raw_options, enum.Enum):
+        if issubclass(raw_options, Choices):
+            return list(raw_options.options())
+        return [(str(m.value), str(m.value)) for m in raw_options]
+    if isinstance(raw_options, Mapping):
+        return list(cast("Mapping[Any, Any]", raw_options).items())
+    return [(x, x) for x in cast("Sequence[Any]", raw_options)]
 
 
 def build_tree(items: Sequence[tuple[tuple[str, ...], str, str]]) -> list[dict[str, Any]]:
@@ -169,8 +165,7 @@ def build_tree(items: Sequence[tuple[tuple[str, ...], str, str]]) -> list[dict[s
                 continue
             path_parts.append(part_item)
             prefix = tuple(path_parts)
-            children = branches.get(prefix)
-            if children is None:
+            if (children := branches.get(prefix)) is None:
                 children = []
                 branches[prefix] = children
                 container.append({"label": part_item, "children": children})
@@ -202,7 +197,6 @@ def _needs_id(path_str: str) -> bool:
 
 
 def _effective_condition(ctx: Context, c: Component, raw_condition: Any) -> Any:
-    """Combine component `where`, `query.where`, and reactive `filter_by(...)` bindings (§14)."""
     parts: list[Any] = []
     if c.query and c.query.where:
         parts.append(c.query.where)
@@ -211,20 +205,17 @@ def _effective_condition(ctx: Context, c: Component, raw_condition: Any) -> Any:
     if c.filter_bindings:
         bound: dict[str, Any] = {}
         for col_name, src in c.filter_bindings.items():
-            src_name = src.name if isinstance(src, ui.Component) else str(src)
-            val = getattr(ctx.values, src_name, None)
+            val: Any = getattr(
+                ctx.values, src.name if isinstance(src, ui.Component) else str(src), None
+            )
             if val not in (None, "", []):
                 bound[col_name] = {"in": val} if isinstance(val, list) else val
         if bound:
             parts.append(bound)
-    if not parts:
-        return None
-    if len(parts) == 1:
-        return parts[0]
-    return {"AND": parts}
+    return None if not parts else (parts[0] if len(parts) == 1 else {"AND": parts})
 
 
-async def data(
+async def _load_data(
     ctx: Context,
     c: Component,
     options: bool,
@@ -236,13 +227,13 @@ async def data(
         dest = link_spec(ctx, c)
         if dest is None:
             return {}
-        kw: dict[str, Any] = {}
-        if _needs_id(dest.path):
-            kw["id"] = ctx.obj.id
+        kw = {"id": encode_pk(ctx.obj)} if _needs_id(dest.path) else {}
         return {"href": ctx.url(dest.name, **kw)}
     if isinstance(c, ui.NavLink):
-        href = c.href or (ctx.url(c.target) if c.target and c.target in ctx.reg.routes else "#")
-        return {"href": href}
+        return {
+            "href": c.href
+            or (ctx.url(c.target) if c.target and c.target in ctx.reg.routes else "#")
+        }
 
     m = c.data or fallback_model
     raw_cond = await call(c.where, ctx, ctx.queryset) if callable(c.where) else c.where
@@ -251,23 +242,12 @@ async def data(
 
     if isinstance(c, ui.TreeSelect):
         if c.nodes:
-            resolved: Sequence[Mapping[str, Any]] = (
-                await call(c.nodes, ctx, ctx.queryset) if callable(c.nodes) else c.nodes
-            ) or ()
-            return {"nodes": list(resolved)}
+            resolved = await call(c.nodes, ctx, ctx.queryset) if callable(c.nodes) else c.nodes
+            return {"nodes": list(resolved or ())}
         if not m:
-            if isinstance(c.options, type):
-                if issubclass(c.options, Choices):
-                    opts = c.options.options()
-                else:
-                    opts = [(str(member.value), str(member.value)) for member in c.options]
-            else:
-                opts = (
-                    list(c.options.items())
-                    if isinstance(c.options, Mapping)
-                    else [(x, x) for x in c.options]
-                )
-            return {"nodes": [{"value": str(k), "label": str(v)} for k, v in opts]}
+            return {
+                "nodes": [{"value": str(k), "label": str(v)} for k, v in _static_options(c.options)]
+            }
         groups = c.group_columns()
         if c.text is None and c.value == "id":
             stmt = (
@@ -305,7 +285,6 @@ async def data(
             .compile(ctx, base=effective_base)
             .distinct()
         )
-        tree_rows = (await ctx.db.execute(stmt)).mappings()
         return {
             "nodes": build_tree(
                 [
@@ -314,35 +293,32 @@ async def data(
                         str(row[c.value]),
                         _choice_text(row[label_col]),
                     )
-                    for row in tree_rows
+                    for row in (await ctx.db.execute(stmt)).mappings()
                 ]
             )
         }
+
     if isinstance(c, ui.Select):
         if not m:
-            if isinstance(c.options, type):
-                if issubclass(c.options, Choices):
-                    payload: dict[str, Any] = {"options": c.options.options()}
-                    if isinstance(c, ui.SegmentedControl):
-                        payload["option_colors"] = {**c.options.colors(), **c.option_colors}
-                    return payload
-                return {"options": [(str(member.value), str(member.value)) for member in c.options]}
-            return {
-                "options": list(c.options.items())
-                if isinstance(c.options, Mapping)
-                else [(x, x) for x in c.options]
-            }
+            payload: dict[str, Any] = {"options": _static_options(c.options)}
+            if (
+                isinstance(c, ui.SegmentedControl)
+                and isinstance(c.options, type)
+                and issubclass(c.options, Choices)
+            ):
+                payload["option_colors"] = {**c.options.colors(), **c.option_colors}
+            return payload
+        if isinstance(c, ui.Autocomplete):
+            term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip()
+            if not options or len(term) < c.min_chars:
+                return {"options": []}
+        else:
+            term = ""
         if c.text is None and c.value == "id":
             stmt = Query(
-                m,
-                where=condition,
-                order_by=["id"],
-                search=c.query.search if c.query else None,
+                m, where=condition, order_by=["id"], search=c.query.search if c.query else None
             ).compile(ctx, base=effective_base)
             if isinstance(c, ui.Autocomplete):
-                term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip()
-                if not options or len(term) < c.min_chars:
-                    return {"options": []}
                 if term:
                     search_col = next(
                         (k for k in ("name", "display_name", "title", "code") if k in fields(m)),
@@ -369,21 +345,35 @@ async def data(
             .distinct()
         )
         if isinstance(c, ui.Autocomplete):
-            term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip()
-            if not options or len(term) < c.min_chars:
-                return {"options": []}
-            if term:
-                text_cols = [col for col in cols if isinstance(path(m, col)[1].type, String)]
-                if text_cols:
-                    stmt = stmt.where(
-                        or_(
-                            *(path(m, col)[1].icontains(term, autoescape=True) for col in text_cols)
-                        )
-                    )
+            if term and (
+                text_cols := [col for col in cols if isinstance(path(m, col)[1].type, String)]
+            ):
+                stmt = stmt.where(
+                    or_(*(path(m, col)[1].icontains(term, autoescape=True) for col in text_cols))
+                )
             stmt = stmt.limit(c.limit)
         return {"options": [(r[0], _choice_text(r[-1])) for r in await ctx.db.execute(stmt)]}
 
     if m is None:
+        if isinstance(c, ui.Table) and (raw_rows := getattr(c, "rows", None)) is not None:
+            row_list: list[Any] = list(raw_rows)
+            hdrs: list[str] = list(c.fields) or (
+                [str(k) for k in cast("Mapping[Any, Any]", row_list[0])]
+                if row_list and isinstance(row_list[0], Mapping)
+                else []
+            )
+            cells: list[tuple[None, list[Any]]] = [
+                (
+                    None,
+                    [cast("Mapping[Any, Any]", r).get(h, "") for h in hdrs]
+                    if isinstance(r, Mapping)
+                    else list(r),
+                )
+                for r in row_list
+            ]
+            return {"headers": hdrs, "rows": cells, "page": 1, "more": False, "sort": ""}
+        if isinstance(c, ui.Stat) and (raw_val := getattr(c, "value", None)) is not None:
+            return {"number": raw_val, "url": None}
         handler = getattr(c, "render", None)
         return {"custom": await call(handler, ctx, ctx.queryset)} if handler else {}
 
@@ -397,7 +387,6 @@ async def data(
             order_by=[c.order] if c.order else [getattr(c.x, "field", c.x)],
         ).compile(ctx, base=effective_base)
         rows = list(await ctx.db.execute(stmt))
-        palette = ("#4385f5", "#176757", "#d97706", "#7c3aed", "#e11d48", "#0891b2", "#65a30d")
         urls = [
             link(
                 ctx, m, "grid", where={"AND": [condition or {}, agg.where or {}, bucket(c.x, r[0])]}
@@ -415,7 +404,7 @@ async def data(
                 "datasets": [
                     {
                         "data": [float(r[1]) if r[1] is not None else 0 for r in rows],
-                        "backgroundColor": [palette[i % len(palette)] for i in range(len(rows))],
+                        "backgroundColor": [_PALETTE[i % len(_PALETTE)] for i in range(len(rows))],
                     }
                 ],
                 "urls": [urls],
@@ -428,40 +417,47 @@ async def data(
         measure_name = ctx.params.get(f"{c.name}_measure") or next(iter(c.measures), "count")
         agg = c.measures.get(measure_name, Count())
         group_cols = [d for d in (row_dim, col_dim) if d]
-        stmt = Query(
-            m,
-            group_by=group_cols,
-            aggregates={"val": agg},
-            where=condition,
-        ).compile(ctx, base=effective_base)
-        raw_rows = list(await ctx.db.execute(stmt))
+        stmt = Query(m, group_by=group_cols, aggregates={"val": agg}, where=condition).compile(
+            ctx, base=effective_base
+        )
         row_keys: list[Any] = []
         col_keys: list[Any] = []
         matrix: dict[tuple[Any, Any], Any] = {}
-        for r in raw_rows:
+        for r in await ctx.db.execute(stmt):
             rk = r[0] if len(group_cols) >= 1 else "Total"
             ck = r[1] if len(group_cols) >= 2 else measure_name
-            val = r[-1]
             if rk not in row_keys:
                 row_keys.append(rk)
             if ck not in col_keys:
                 col_keys.append(ck)
-            matrix[(rk, ck)] = val
-        pivot_rows: list[dict[str, Any]] = []
-        for rk in row_keys:
-            pivot_cells: list[dict[str, Any]] = []
-            for ck in col_keys:
-                cell_val = matrix.get((rk, ck), 0)
-                cell_filters: list[Any] = [condition or {}, agg.where or {}]
-                if row_dim:
-                    cell_filters.append({row_dim: rk})
-                if col_dim:
-                    cell_filters.append({col_dim: ck})
-                drill_url = (
-                    link(ctx, m, "grid", where={"AND": cell_filters}) if c.drilldown else None
-                )
-                pivot_cells.append({"value": cell_val, "url": drill_url})
-            pivot_rows.append({"key": rk, "cells": pivot_cells})
+            matrix[(rk, ck)] = r[-1]
+        pivot_rows = [
+            {
+                "key": rk,
+                "cells": [
+                    {
+                        "value": matrix.get((rk, ck), 0),
+                        "url": link(
+                            ctx,
+                            m,
+                            "grid",
+                            where={
+                                "AND": [
+                                    condition or {},
+                                    agg.where or {},
+                                    *([{row_dim: rk}] if row_dim else []),
+                                    *([{col_dim: ck}] if col_dim else []),
+                                ]
+                            },
+                        )
+                        if c.drilldown
+                        else None,
+                    }
+                    for ck in col_keys
+                ],
+            }
+            for rk in row_keys
+        ]
         return {
             "pivot": {
                 "row_dim": row_dim,
@@ -499,44 +495,38 @@ async def data(
         def point_url(x: Any, val: Any, predicate: Any) -> str | None:
             if not c.drilldown or (labels and not val):
                 return None
-            filters = [condition or {}, predicate or {}, bucket(c.x, x)]
-            return link(ctx, m, "grid", where={"AND": filters})
+            return link(
+                ctx, m, "grid", where={"AND": [condition or {}, predicate or {}, bucket(c.x, x)]}
+            )
 
         if isinstance(c.y, Mapping):
-            colors = ("#4385f5", "#176757", "#d97706", "#7c3aed")
             totals = (
-                [
-                    sum((float(row[index + 1] or 0) for row in rows), 0.0)
-                    for index in range(len(aggregates))
-                ]
+                [sum((float(row[i + 1] or 0) for row in rows), 0.0) for i in range(len(aggregates))]
                 if c.summary
                 else []
             )
-            urls = [
-                [point_url(row[0], row[index], aggregate.where) for row in rows]
-                for index, aggregate in enumerate(aggregates.values(), 1)
-            ]
             return {
                 "points": {
                     "labels": [str(row[0]) for row in rows],
                     "datasets": [
                         {
                             "label": lbl,
-                            "data": [row[index + 1] for row in rows],
-                            "backgroundColor": colors[index % len(colors)],
+                            "data": [row[i + 1] for row in rows],
+                            "backgroundColor": _PALETTE[i % len(_PALETTE)],
                             "borderRadius": 4,
                             "maxBarThickness": 72,
-                            **({"total": totals[index]} if c.summary else {}),
+                            **({"total": totals[i]} if c.summary else {}),
                         }
-                        for index, lbl in enumerate(aggregates)
+                        for i, lbl in enumerate(aggregates)
                     ],
-                    "urls": urls,
+                    "urls": [
+                        [point_url(row[0], row[i], agg.where) for row in rows]
+                        for i, agg in enumerate(aggregates.values(), 1)
+                    ],
                 },
             }
-        points: list[list[Any]] = []
         single_agg = next(iter(aggregates.values()))
-        for x, y in rows:
-            points.append([str(x), y, point_url(x, y, single_agg.where)])
+        points = [[str(x), y, point_url(x, y, single_agg.where)] for x, y in rows]
         summary = (
             [{"label": "Count", "value": sum((float(row[1] or 0) for row in rows), 0.0)}]
             if c.summary
@@ -554,37 +544,31 @@ async def data(
         key = (m, repr(condition), id(c.query))
         if key not in ctx.memo:
             ctx.memo[key] = await ctx.db.scalar(statement)
-        n = ctx.memo[key]
         return {
-            "number": n,
+            "number": ctx.memo[key],
             "url": link(ctx, m, "grid", where=condition or {}) if c.drilldown else None,
         }
 
     if isinstance(c, ui.Table):
         page = max(1, int(ctx.params.get(c.name + "_page", 1)))
-        offset = (page - 1) * c.page_size
+        page_size = c.paginate_by
+        offset = (page - 1) * page_size
         if c.query and (c.query.fields or c.query.aggs):
             stmt = (
                 c.query.compile(ctx)
                 .where(where(m, condition, ctx))
-                .limit(c.page_size + 1)
+                .limit(page_size + 1)
                 .offset(offset)
             )
             data_rows = await ctx.db.execute(stmt)
-            names_selected = list(data_rows.keys())
             records_selected = list(data_rows)
             return {
-                "headers": names_selected,
-                "rows": [(None, list(row)) for row in records_selected[: c.page_size]],
+                "headers": list(data_rows.keys()),
+                "rows": [(None, list(row)) for row in records_selected[:page_size]],
                 "page": page,
-                "more": len(records_selected) > c.page_size,
+                "more": len(records_selected) > page_size,
             }
         table_fields = list(c.fields) if c.fields else [k for k in fields(m) if k != "id"]
-        paths_list = [k for k in table_fields if isinstance(k, str)]
-        for k in table_fields:
-            if isinstance(k, ui.Pivot):
-                paths_list.extend([k.field, k.cell, *([k.order] if k.order else [])])
-        flags = [key for key in table_fields if isinstance(key, ui.Col)]
         sort = ctx.params.get(c.name + "_sort", "")
         if sort:
             sort_col = sort.removeprefix("-")
@@ -607,63 +591,53 @@ async def data(
             ).order_by(m.id)
         stmt = (
             stmt.where(where(m, condition, ctx))
-            .options(*loaders(m, paths_list))
-            .offset((page - 1) * c.page_size)
-            .limit(c.page_size + 1)
+            .options(*loaders(m, table_fields))
+            .offset(offset)
+            .limit(page_size + 1)
         )
-        for col in flags:
-            stmt = stmt.add_columns(col.predicate.sql(m, ctx))
-        records = list(await ctx.db.execute(stmt))
-        more = len(records) > c.page_size
-        records = records[: c.page_size]
-        headers: list[str] = []
-        cells: list[list[Any]] = [[] for _ in records]
-        for key in table_fields:
-            if isinstance(key, ui.Pivot):
-                rel, attr = key.field.split(".", 1)
-                order = (key.order or key.field).split(".", 1)[1]
-                cell = key.cell.split(".", 1)[1]
-                order_by_name: dict[str, Any] = {}
-                lookup: list[dict[str, Any]] = []
-                for obj, *_ in records:
-                    row: dict[str, Any] = {}
-                    for child in getattr(obj, rel):
-                        title = value(child, attr)
-                        order_by_name[title] = value(child, order)
-                        row[title] = value(child, cell)
-                    lookup.append(row)
-                names = sorted(order_by_name, key=order_by_name.__getitem__)
-                headers.extend(names)
-                for values_row, items in zip(cells, lookup, strict=True):
-                    values_row.extend(items.get(n, "") for n in names)
-            elif isinstance(key, ui.Col):
-                headers.append(key.label)
-                index = flags.index(key) + 1
-                for values_row, record in zip(cells, records, strict=True):
-                    values_row.append(key.labels[0 if record[index] else 1])
-            else:
-                headers.append(key)
-                for values_row, record in zip(cells, records, strict=True):
-                    values_row.append(value(record[0], key))
-        result = [
-            (link(ctx, m, "detail", row[0].id), values_row)
-            for row, values_row in zip(records, cells, strict=True)
-        ]
-        sort_urls = {
-            col: ctx.component_url(c.name, page=1, sort=f"-{col}" if sort == col else col)
-            for col in c.sortable
-        }
+        records = list(await ctx.db.scalars(stmt))
+        more = len(records) > page_size
         return {
-            "rows": result,
-            "headers": headers,
+            "rows": [
+                (link(ctx, m, "detail", encode_pk(row)), [value(row, k) for k in table_fields])
+                for row in records[:page_size]
+            ],
+            "headers": table_fields,
             "page": page,
             "more": more,
             "sort": sort,
-            "sort_urls": sort_urls,
+            "sort_urls": {
+                col: ctx.component_url(c.name, page=1, sort=f"-{col}" if sort == col else col)
+                for col in c.sortable
+            },
         }
     if handler := getattr(c, "render", None):
         return {"custom": await call(handler, ctx, ctx.queryset)}
     return {}
+
+
+async def data(
+    ctx: Context,
+    c: Component,
+    options: bool,
+    *,
+    base: Any = None,
+    fallback_model: type[Model] | None = None,
+) -> dict[str, Any]:
+    ttl = getattr(c, "cache_ttl", None) or getattr(ctx.spec.view, "cache_ttl", None)
+    if ttl and isinstance(c, ui.Stat) and not options:
+        uid = getattr(ctx.user, "id", None)
+        cache_key = (
+            f"obox:widget:{ctx.spec.name}:{c.name}:{uid}:{ctx.locale.language}:"
+            f"{sorted(ctx.params.multi_items())}"
+        )
+        cached_val = await ctx.reg.cache.get(cache_key)
+        if isinstance(cached_val, dict):
+            return cast("dict[str, Any]", cached_val)
+        result = await _load_data(ctx, c, options, base=base, fallback_model=fallback_model)
+        await ctx.reg.cache.set(cache_key, result, ttl=int(ttl))
+        return result
+    return await _load_data(ctx, c, options, base=base, fallback_model=fallback_model)
 
 
 async def render_partials(
@@ -676,65 +650,29 @@ async def render_partials(
     for item in updates:
         if isinstance(item, ui.PartialUpdate):
             target_name = item.target.name if isinstance(item.target, ui.Component) else item.target
-            if item.html:
-                inner = item.html
-            elif target_name in nodes:
-                inner = await part(ctx, nodes[target_name], nodes)
-            else:
+            inner = item.html or (
+                await part(ctx, nodes[target_name], nodes) if target_name in nodes else ""
+            )
+            if not inner and target_name not in nodes:
                 continue
             target_sel = target_name if target_name.startswith("#") else f"#c-{target_name}"
-            chunks.append(
-                f'<hx-partial hx-target="{escape(target_sel)}" hx-swap="{escape(item.swap)}">'
-                f"{inner}</hx-partial>"
-            )
+            swap = item.swap
         else:
             inner = await part(ctx, item, nodes)
-            chunks.append(
-                f'<hx-partial hx-target="#c-{escape(item.name)}" hx-swap="outerHTML">'
-                f"{inner}</hx-partial>"
-            )
+            target_sel = f"#c-{item.name}"
+            swap = "outerHTML"
+        chunks.append(
+            f'<hx-partial hx-target="{escape(target_sel)}" hx-swap="{escape(swap)}">'
+            f"{inner}</hx-partial>"
+        )
     return HTMLResponse("".join(chunks))
-
-
-def _editable_form_fields(view: type[View]) -> tuple[set[str], dict[str, set[str]]]:
-    model = view.model
-    columns = inspect(model).columns
-    declared = field_names(view)
-    names = declared if declared is not None else fields(model)
-    readonly = set(view.readonly_fields)
-    editable = {
-        k
-        for k in names
-        if k != "id"
-        and k not in readonly
-        and not is_attachment(model, k)
-        and (col := columns.get(k)) is not None
-        and not col.primary_key
-        and not col.info.get("readonly")
-    }
-    inlines: dict[str, set[str]] = {}
-    for inline in view.inlines:
-        rel = getattr(model, inline.relation).property
-        child = rel.mapper.class_
-        child_cols = inspect(child).columns
-        child_ro = set(inline.readonly_fields)
-        inlines[inline.relation] = {
-            k
-            for k in inline.fields
-            if k not in child_ro
-            and not is_attachment(child, k)
-            and (col := child_cols.get(k)) is not None
-            and not col.primary_key
-            and not col.info.get("readonly")
-        }
-    return editable, inlines
 
 
 def _clear_params(ctx: Context, c: ui.Button) -> list[str]:
     if not c.clear:
         return []
     keys = [c.clear] if isinstance(c.clear, str) else list(c.clear)
-    view_filters = set(ctx.spec.view.filters) | set(ctx.spec.view.filterable)
+    view_filters = set(ctx.spec.view.filterable)
     return [f"f.{k}" if k in view_filters and not k.startswith("f.") else k for k in keys]
 
 
@@ -768,8 +706,9 @@ async def component(
     ]
     waiting = bool(missing or (buttons and not partial)) and not isinstance(c, ui.Button)
     if missing and (buttons or post) and partial:
-        html = ctx.render("errors.html", missing=missing)
-        return HTMLResponse(html, 422, headers={"HX-Reswap": "none"})
+        return HTMLResponse(
+            ctx.render("errors.html", missing=missing), 422, headers={"HX-Reswap": "none"}
+        )
     ctx.values = values
     if post and partial and isinstance(c, ui.Button):
         record_obj = (
@@ -779,14 +718,15 @@ async def component(
         )
         if record_obj is not None:
             m = type(record_obj)
-            pk = record_obj.id
-            guard = update(m).where(m.id == pk, ctx.scope(m)).values(id=pk)
+            guard = update(m).where(m.id == record_obj.id, ctx.scope(m)).values(id=record_obj.id)
             if c.when:
                 guard = guard.where(c.when.sql(m, ctx))
-            result = await ctx.db.scalar(
-                guard.returning(m.id).execution_options(synchronize_session=False)
-            )
-            if result is None:
+            if (
+                await ctx.db.scalar(
+                    guard.returning(m.id).execution_options(synchronize_session=False)
+                )
+                is None
+            ):
                 raise HTTPException(409)
         response = await call(c.onclick, ctx, ctx.queryset)
         if isinstance(response, list) and all(
@@ -830,42 +770,23 @@ async def component(
         if waiting or lazy
         else await data(ctx, c, options, base=base_stmt, fallback_model=base_model)
     )
-    if (
-        isinstance(c, ui.Save)
-        and c.when is not None
-        and ctx.obj is not None
-        and hasattr(ctx.spec.view, "model")
-    ):
-        editable, inlines = _editable_form_fields(ctx.spec.view)
-        when_rule, initial_ok = await compile_guard(
-            ctx, ctx.spec.view.model, ctx.obj, c.when, editable, inlines
-        )
-        when_message = ctx.locale.gettext(c.message or gettext_noop("Condition not met"))
-        params["when_rule"] = when_rule
-        params["when_disabled"] = not initial_ok
-        params["when_message"] = when_message
-        if not initial_ok and when_message not in ctx.guard_alerts:
-            ctx.guard_alerts.append(when_message)
-    elif isinstance(c, ui.Button):
+    if isinstance(c, ui.Button) and not isinstance(c, ui.Save):
         if c.clear:
             params["clear_params"] = _clear_params(ctx, c)
         if c.client_actions:
             params["client_actions"] = [act.to_dict() for act in c.client_actions]
-    slots: dict[str, str] = {}
-    if not (waiting or lazy or options):
-        for key in c.slots:
-            slots[key] = await part(ctx, nodes[f"{c.name}--{key}"], nodes)
+    slots = (
+        {key: await part(ctx, nodes[f"{c.name}--{key}"], nodes) for key in c.slots}
+        if not (waiting or lazy or options)
+        else {}
+    )
     field_key = getattr(c, "field_name", None) or c.name
     initial_val: Any = _UNSET
     if initial is not None:
-        if field_key in initial:
-            initial_val = initial[field_key]
-        elif c.name in initial:
-            initial_val = initial[c.name]
+        initial_val = initial.get(field_key, initial.get(c.name, _UNSET))
     default_show_label = (
         True if in_form or isinstance(c, ui.MultiSelect) else getattr(c, "show_label", False)
     )
-    show_label = bool(vars(c).get("show_label", default_show_label))
     kind_name = next(cls.__name__ for cls in type(c).__mro__ if cls.__module__ == ui.__name__)
     return Markup(  # noqa: S704 - autoescaped Jinja component
         ctx.render(
@@ -881,7 +802,7 @@ async def component(
             triggers=", ".join(triggers),
             include=",".join("#c-" + k for k in inputs),
             options_only=options,
-            show_label=show_label,
+            show_label=bool(vars(c).get("show_label", default_show_label)),
             has_initial=initial_val is not _UNSET,
             initial_value=None if initial_val is _UNSET else initial_val,
             **params,
@@ -894,60 +815,64 @@ async def visible(
 ) -> bool:
     if not permitted(ctx, c, nodes):
         return False
-    if isinstance(c, ui.Button):
-        if isinstance(c, ui.Link):
-            dest = link_spec(ctx, c)
+    if not isinstance(c, ui.Button):
+        return True
+    if isinstance(c, ui.Link):
+        dest = link_spec(ctx, c)
+        if dest is None or not ctx.has_perm(dest.perm):
+            return False
+        if c.action == "delete" and (
+            ctx.spec.action != "update"
+            or ctx.obj is None
+            or (
+                issubclass(dest.view, DeleteView)
+                and not await call(ctx.view_instance(dest.view).can_delete, ctx, ctx.obj)
+            )
+        ):
+            return False
+        if (
+            c.action == "create"
+            and issubclass(dest.view, CreateView)
+            and not await call(ctx.view_instance(dest.view).can_create, ctx)
+        ):
+            return False
+        if _needs_id(dest.path) and (ctx.obj is None or not getattr(ctx.obj, "id", None)):
+            return False
+    elif isinstance(c, ui.Save):
+        if ctx.readonly or ctx.spec.action not in ("create", "update"):
+            return False
+        if c.destination in ("create", "update"):
+            if ctx.spec.perm is None or not hasattr(ctx.spec.view, "model"):
+                return False
+            dest = related_route(ctx, ctx.spec.view.model, c.destination)
             if dest is None or not ctx.has_perm(dest.perm):
                 return False
-            if c.action == "delete":
-                if ctx.spec.action != "update" or ctx.obj is None:
-                    return False
-                if issubclass(dest.view, DeletePage) and not await call(
-                    ctx.view_instance(dest.view).can_delete, ctx, ctx.obj
-                ):
-                    return False
-            elif (
-                c.action == "create"
-                and issubclass(dest.view, CreatePage)
+            if (
+                c.destination == "create"
+                and issubclass(dest.view, CreateView)
                 and not await call(ctx.view_instance(dest.view).can_create, ctx)
             ):
                 return False
-            if _needs_id(dest.path) and (ctx.obj is None or not getattr(ctx.obj, "id", None)):
+        elif c.destination == "next":
+            if ctx.spec.action != "update" or not hasattr(ctx.spec.view, "model"):
                 return False
-        elif isinstance(c, ui.Save):
-            if ctx.readonly or ctx.spec.action not in ("create", "update"):
+            dest = related_route(ctx, ctx.spec.view.model, "grid")
+            if dest is None or not ctx.has_perm(dest.perm):
                 return False
-            if c.destination in ("create", "update"):
-                if ctx.spec.perm is None or not hasattr(ctx.spec.view, "model"):
-                    return False
-                dest = related_route(ctx, ctx.spec.view.model, c.destination)
-                if dest is None or not ctx.has_perm(dest.perm):
-                    return False
-                if (
-                    c.destination == "create"
-                    and issubclass(dest.view, CreatePage)
-                    and not await call(ctx.view_instance(dest.view).can_create, ctx)
-                ):
-                    return False
-            elif c.destination == "next":
-                if ctx.spec.action != "update" or not hasattr(ctx.spec.view, "model"):
-                    return False
-                dest = related_route(ctx, ctx.spec.view.model, "grid")
-                if dest is None or not ctx.has_perm(dest.perm):
-                    return False
-        elif c.fill and ctx.readonly:
-            return False
-        elif c.type == "submit":
-            if ctx.spec.action == "delete" and not ctx.can_delete:
-                return False
-            if ctx.spec.action == "update" and ctx.readonly:
-                return False
-        if check_when and c.when and not isinstance(c, ui.Save):
-            return (
-                ctx.obj is not None
-                and ctx.obj.id is not None
-                and await c.when.check(ctx, ctx.spec.view.model, ctx.obj.id)
-            )
+    elif (c.fill and ctx.readonly) or (
+        c.type == "submit"
+        and (
+            (ctx.spec.action == "delete" and not ctx.can_delete)
+            or (ctx.spec.action == "update" and ctx.readonly)
+        )
+    ):
+        return False
+    if check_when and c.when and not isinstance(c, ui.Save):
+        return (
+            ctx.obj is not None
+            and ctx.obj.id is not None
+            and await c.when.check(ctx, ctx.spec.view.model, ctx.obj.id)
+        )
     return True
 
 
@@ -961,9 +886,11 @@ async def part(
     bases: Mapping[str, tuple[type[Model], Any]] | None = None,
 ) -> str:
     if not await visible(ctx, c, nodes):
-        if c.denied == "placeholder":
-            return ctx.locale.gettext(gettext_noop("You do not have permission"))
-        return ""
+        return (
+            ctx.locale.gettext(gettext_noop("You do not have permission"))
+            if c.denied == "placeholder"
+            else ""
+        )
     result = await component(ctx, c, nodes, False, in_form=in_form, initial=initial, bases=bases)
     if isinstance(result, Response):
         raise TypeError("Unexpected response during initial render")
@@ -983,6 +910,12 @@ def _render_node(
     *,
     field_renderer: Any = None,
 ) -> Markup:
+    def render_children(children: Sequence[Any]) -> Markup:
+        return Markup("").join(
+            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
+            for ch in children
+        )
+
     if isinstance(node, ui.Component):
         return Markup(parts.get(node.name, ""))  # noqa: S704 - already autoescaped component HTML
     if isinstance(node, ui.Partial):
@@ -995,54 +928,29 @@ def _render_node(
                 node.class_, ctx.locale.gettext(node.label)
             )
         return Markup('<hr class="{}">').format(node.class_)
-    if isinstance(node, ui.Stack):
+    if isinstance(node, (ui.Stack, ui.Flex, ui.Group)):
+        kind_cls = f"obox-{type(node).__name__.lower()}"
+        direction_cls = (
+            "flex-column"
+            if isinstance(node, ui.Stack)
+            or (isinstance(node, ui.Flex) and node.direction == "column")
+            else ("flex-row" if isinstance(node, ui.Flex) else "")
+        )
+        wrap_cls = (
+            "" if isinstance(node, ui.Stack) else ("flex-wrap" if node.wrap else "flex-nowrap")
+        )
         cls = theme.join_classes(
             "obox-layout",
-            "obox-stack",
+            kind_cls,
             "d-flex",
-            "flex-column",
+            direction_cls,
+            wrap_cls,
             theme.gap_class(node.gap),
             theme.align_class(node.align),
             theme.justify_class(node.justify),
             node.class_,
         )
-        inner = Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in node.children
-        )
-        return Markup('<div class="{}">{}</div>').format(cls, inner) if inner else Markup("")
-    if isinstance(node, ui.Flex):
-        cls = theme.join_classes(
-            "obox-layout",
-            "obox-flex",
-            "d-flex",
-            "flex-column" if node.direction == "column" else "flex-row",
-            "flex-wrap" if node.wrap else "flex-nowrap",
-            theme.gap_class(node.gap),
-            theme.align_class(node.align),
-            theme.justify_class(node.justify),
-            node.class_,
-        )
-        inner = Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in node.children
-        )
-        return Markup('<div class="{}">{}</div>').format(cls, inner) if inner else Markup("")
-    if isinstance(node, ui.Group):
-        cls = theme.join_classes(
-            "obox-layout",
-            "obox-group",
-            "d-flex",
-            "flex-wrap" if node.wrap else "flex-nowrap",
-            theme.gap_class(node.gap),
-            theme.align_class(node.align),
-            theme.justify_class(node.justify),
-            node.class_,
-        )
-        inner = Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in node.children
-        )
+        inner = render_children(node.children)
         return Markup('<div class="{}">{}</div>').format(cls, inner) if inner else Markup("")
     if isinstance(node, ui.Splitter):
         cls = theme.join_classes(
@@ -1053,16 +961,17 @@ def _render_node(
             "gap-3",
             node.class_,
         )
-        panes: list[Markup] = []
-        for idx, ch in enumerate(node.children):
-            rendered = _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            if rendered:
-                flex_val = str(node.sizes[idx]) if idx < len(node.sizes) else "1"
-                panes.append(
-                    Markup('<div class="obox-pane" style="flex:{}">{}</div>').format(
-                        flex_val, rendered
-                    )
+        panes = [
+            Markup('<div class="obox-pane" style="flex:{}">{}</div>').format(
+                str(node.sizes[idx]) if idx < len(node.sizes) else "1", rendered
+            )
+            for idx, ch in enumerate(node.children)
+            if (
+                rendered := _render_node(
+                    ch, ctx, parts, extra, counter, field_renderer=field_renderer
                 )
+            )
+        ]
         return (
             Markup('<div class="{}">{}</div>').format(cls, Markup("").join(panes))
             if panes
@@ -1079,51 +988,46 @@ def _render_node(
             node.class_,
         )
         col_cls = "col" if node.cols is not None else "col-md"
-        cols: list[Markup] = []
-        for ch in node.children:
-            rendered = _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            if rendered:
-                cols.append(Markup('<div class="{}">{}</div>').format(col_cls, rendered))
+        cols = [
+            Markup('<div class="{}">{}</div>').format(col_cls, rendered)
+            for ch in node.children
+            if (
+                rendered := _render_node(
+                    ch, ctx, parts, extra, counter, field_renderer=field_renderer
+                )
+            )
+        ]
         return (
             Markup('<div class="{}">{}</div>').format(cls, Markup("").join(cols))
             if cols
             else Markup("")
         )
-    if isinstance(node, ui.Modal):
+    if isinstance(node, (ui.Modal, ui.Drawer)):
         title_id = f"{node.id}-title"
-        body = Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in node.children
-        )
-        return Markup(
-            '<dialog id="{}" class="obox-modal modal-{}" closedby="{}" aria-labelledby="{}">'
-            '<div class="card border-0 m-0">'
-            '<div class="card-header d-flex justify-content-between">'
-            '<h1 id="{}" class="h3 m-0">{}</h1>'
-            '<button type="button" class="btn-close" command="close" '
-            'commandfor="{}" aria-label="{}"></button>'
-            '</div><div class="card-body">{}</div></div></dialog>'
-        ).format(
-            node.id,
-            node.size,
-            node.closedby,
-            title_id,
-            title_id,
-            ctx.locale.gettext(node.title),
-            node.id,
-            ctx.locale.gettext("Close"),
-            body,
-        )
-    if isinstance(node, ui.Drawer):
-        title_id = f"{node.id}-title"
-        body = Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in node.children
-        )
+        body = render_children(node.children)
+        if isinstance(node, ui.Modal):
+            return Markup(
+                '<dialog id="{}" class="obox-modal modal-{}" closedby="{}" aria-labelledby="{}">'
+                '<div class="card border-0 m-0">'
+                '<div class="card-header d-flex justify-content-between">'
+                '<h1 id="{}" class="h3 m-0">{}</h1>'
+                '<button type="button" class="btn-close" command="close" '
+                'commandfor="{}" aria-label="{}"></button>'
+                '</div><div class="card-body">{}</div></div></dialog>'
+            ).format(
+                node.id,
+                node.size,
+                node.closedby,
+                title_id,
+                title_id,
+                ctx.locale.gettext(node.title),
+                node.id,
+                ctx.locale.gettext("Close"),
+                body,
+            )
         return Markup(
             '<dialog id="{}" class="obox-drawer obox-drawer-{}" popover="auto" '
-            'aria-labelledby="{}">'
-            '<div class="card border-0 h-100">'
+            'aria-labelledby="{}"><div class="card border-0 h-100">'
             '<div class="card-header d-flex justify-content-between">'
             '<h2 id="{}" class="h4 m-0">{}</h2>'
             '<button type="button" class="btn-close" popovertarget="{}" '
@@ -1148,39 +1052,33 @@ def _render_node(
         )
         sections: list[Markup] = []
         if node.title or node.subtitle:
-            header_parts: list[Markup] = []
-            if node.title:
-                header_parts.append(
+            hdr = Markup("").join(
+                [
                     Markup('<h3 class="card-title">{}</h3>').format(ctx.locale.gettext(node.title))
-                )
-            if node.subtitle:
-                header_parts.append(
+                    if node.title
+                    else Markup(""),
                     Markup('<div class="card-subtitle">{}</div>').format(
                         ctx.locale.gettext(node.subtitle)
                     )
-                )
-            sections.append(
-                Markup('<div class="card-header"><div>{}</div></div>').format(
-                    Markup("").join(header_parts)
-                )
+                    if node.subtitle
+                    else Markup(""),
+                ]
             )
-        body = Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in node.children
+            sections.append(Markup('<div class="card-header"><div>{}</div></div>').format(hdr))
+        sections.append(
+            Markup('<div class="card-body">{}</div>').format(render_children(node.children))
         )
-        sections.append(Markup('<div class="card-body">{}</div>').format(body))
-        if node.footer is not None:
-            footer_html = _render_node(
+        if node.footer is not None and (
+            footer_html := _render_node(
                 node.footer, ctx, parts, extra, counter, field_renderer=field_renderer
             )
-            if footer_html:
-                sections.append(Markup('<div class="card-footer">{}</div>').format(footer_html))
+        ):
+            sections.append(Markup('<div class="card-footer">{}</div>').format(footer_html))
         return Markup('<div class="{}">{}</div>').format(cls, Markup("").join(sections))
     if isinstance(node, ui.Tabs):
         counter[0] += 1
         prefix = f"tabs-{counter[0]}"
         cls = theme.join_classes("obox-layout", "obox-tabs", node.class_)
-        nav_cls = f"nav nav-{node.variant}"
         active_val = node.default or (node.panels[0].value if node.panels else "")
         nav_items: list[Markup] = []
         panes_html: list[Markup] = []
@@ -1207,36 +1105,27 @@ def _render_node(
                     ctx.locale.gettext(panel.title),
                 )
             )
-            pane_body = Markup("").join(
-                _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-                for ch in panel.children
-            )
-            pane_cls = theme.join_classes(
-                "tab-pane",
-                "active show" if active else "",
-                panel.class_,
-            )
             panes_html.append(
                 Markup('<div class="{}" id="{}" role="tabpanel">{}</div>').format(
-                    pane_cls, pane_id, pane_body
+                    theme.join_classes("tab-pane", "active show" if active else "", panel.class_),
+                    pane_id,
+                    render_children(panel.children),
                 )
             )
         return Markup(
-            '<div class="{}"><ul class="{}" role="tablist">{}</ul>'
+            '<div class="{}"><ul class="nav nav-{}" role="tablist">{}</ul>'
             '<div class="tab-content pt-3">{}</div></div>'
-        ).format(cls, nav_cls, Markup("").join(nav_items), Markup("").join(panes_html))
+        ).format(cls, node.variant, Markup("").join(nav_items), Markup("").join(panes_html))
     if isinstance(node, ui.LayoutNode):
-        inner = Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in node.children
-        )
         return Markup('<div class="{}">{}</div>').format(
-            theme.join_classes("obox-layout", node.class_), inner
+            theme.join_classes("obox-layout", node.class_), render_children(node.children)
         )
-    if not isinstance(node, Markup) and field_renderer is not None:
-        rendered = field_renderer(node)
-        if rendered is not None:
-            return Markup(rendered)  # noqa: S704 - autoescaped form field
+    if (
+        not isinstance(node, Markup)
+        and field_renderer is not None
+        and (rendered := field_renderer(node)) is not None
+    ):
+        return Markup(rendered)  # noqa: S704 - autoescaped form field
     return escape(node)
 
 
@@ -1264,19 +1153,15 @@ async def render_layout(
     needed: list[str] = []
     for comp in leaves:
         name = getattr(comp, "name", None)
-        if not name:
+        if not name or (
+            active.get(name) is not comp
+            and not (comp.ephemeral or (name in active and comp.origin is active[name]))
+        ):
             raise ValueError(
                 f"{owner.__name__}: leaf components inside layout() "
                 "must be declared as class attributes"
             )
-        if active.get(name) is not comp:
-            if comp.ephemeral or (name in active and comp.origin is active[name]):
-                active[name] = comp
-            else:
-                raise ValueError(
-                    f"{owner.__name__}: leaf components inside layout() "
-                    "must be declared as class attributes"
-                )
+        active[name] = comp
         if name not in needed:
             needed.append(name)
     has_partial = isinstance(tree, ui.LayoutNode) and tree.has_partial()
@@ -1285,16 +1170,13 @@ async def render_layout(
         k: await part(ctx, active[k], active, in_form=in_form, initial=initial, bases=bases)
         for k in to_render
     }
-    html = _render_node(tree, ctx, parts, extra_context or {}, [0])
-    return html, parts
+    return _render_node(tree, ctx, parts, extra_context or {}, [0]), parts
 
 
 async def node_context(ctx: Context) -> dict[str, Any]:
     view = ctx.spec.view
     nodes = ctx.reg.nodes[view]
-    extra: dict[str, Any] = {}
-    view_inst = ctx.view_instance(view)
-    extra.update(await call(view_inst.get_context_data, ctx) or {})
+    extra: dict[str, Any] = dict(await call(ctx.view_instance(view).get_context_data, ctx) or {})
     for node in (view, view.toolbar, view.bottom_toolbar):
         if node and (hook := getattr(ctx.view_instance(node), "context", None)):
             extra.update(await call(hook, ctx, ctx.queryset) or {})
@@ -1302,35 +1184,31 @@ async def node_context(ctx: Context) -> dict[str, Any]:
     bottom_keys: set[str] = set(ui.graph(view.bottom_toolbar)) if view.bottom_toolbar else set()
     parts: dict[str, str] = {}
     laid_out: set[str] = set()
-    if issubclass(view, Page) and view.action in ("view", "analytics") and uses_layout(view):
-        layout_html, layout_parts = await render_layout(ctx, view, nodes, extra_context=extra)
-        extra["layout_html"] = layout_html
-        parts.update(layout_parts)
-        laid_out |= set(nodes) - toolbar_keys - bottom_keys
-    if view.toolbar and uses_layout(view.toolbar):
-        toolbar_html, toolbar_parts = await render_layout(
-            ctx, view.toolbar, nodes, extra_context=extra
-        )
-        extra["toolbar_html"] = toolbar_html
-        parts.update(toolbar_parts)
-        laid_out |= toolbar_keys
-    if view.bottom_toolbar and uses_layout(view.bottom_toolbar):
-        bottom_html, bottom_parts = await render_layout(
-            ctx, view.bottom_toolbar, nodes, extra_context=extra
-        )
-        extra["bottom_toolbar_html"] = bottom_html
-        parts.update(bottom_parts)
-        laid_out |= bottom_keys
+    layout_targets: list[tuple[type[ViewNode] | None, str, set[str]]] = [
+        (
+            view if view.action in ("view", "analytics") else None,
+            "layout_html",
+            set(nodes) - toolbar_keys - bottom_keys,
+        ),
+        (view.toolbar, "toolbar_html", toolbar_keys),
+        (view.bottom_toolbar, "bottom_toolbar_html", bottom_keys),
+    ]
+    for target, key, owned_keys in layout_targets:
+        if target and uses_layout(target):
+            html, target_parts = await render_layout(ctx, target, nodes, extra_context=extra)
+            extra[key] = html
+            parts.update(target_parts)
+            laid_out |= owned_keys
     for k, c in nodes.items():
         if c.parent is None and k not in laid_out and k not in parts:
             parts[k] = await part(ctx, c, nodes)
     controls = parts.copy()
     if ctx.spec.action in ("detail", "update"):
-        for name, step, title, glyph in [
+        for name, step, title, glyph in (
             ("prev_record", -1, gettext_noop("Previous record"), "ti-chevron-left"),
             ("next_record", 1, gettext_noop("Next record"), "ti-chevron-right"),
             ("close", 0, gettext_noop("Close"), "ti-x"),
-        ]:
+        ):
             if name not in controls:
                 controls[name] = Markup(  # noqa: S704 - autoescaped Jinja component
                     ctx.render("record_button.html", step=step, title=title, glyph=glyph)
@@ -1341,7 +1219,6 @@ async def node_context(ctx: Context) -> dict[str, Any]:
         "parts": [html for k, html in parts.items() if html and k not in owned],
         "toolbar_parts": [html for k, html in parts.items() if html and k in toolbar_keys],
         "bottom_parts": [html for k, html in parts.items() if html and k in bottom_keys],
-        "guard_alerts": list(dict.fromkeys(ctx.guard_alerts)),
         "queryset": ctx.queryset,
         **extra,
     }
@@ -1349,8 +1226,7 @@ async def node_context(ctx: Context) -> dict[str, Any]:
 
 async def partial(ctx: Context) -> Response:
     nodes = ctx.reg.nodes[ctx.spec.view]
-    name = ctx.request.path_params["component"]
-    c = nodes.get(name)
+    c = nodes.get(ctx.request.path_params["component"])
     options = ctx.request.url.path.endswith("/options")
     if not c or (options and not isinstance(c, ui.Autocomplete)):
         raise HTTPException(404)

@@ -1,12 +1,12 @@
 from obox import (
-    CalendarPage,
-    CreatePage,
-    DeletePage,
-    DetailPage,
+    CalendarView,
+    CreateView,
+    DeleteView,
+    DetailView,
     Form,
-    GridPage,
-    Page,
-    UpdatePage,
+    GridView,
+    UpdateView,
+    View,
     ViewNode,
     grid,
     route,
@@ -15,28 +15,26 @@ from obox import ui as c
 from obox.query import Count, Month
 from obox.ui import (
     Autocomplete,
-    Bar,
+    BarChart,
     Button,
     Card,
-    Col,
     DatePickerInput,
     Grid,
     Group,
     Inline,
     Link,
     MultiSelect,
-    Number,
-    Pivot,
     Save,
     SegmentedControl,
     Select,
     Stack,
+    Stat,
     Table,
     Textarea,
 )
 
 from .models import Execution, Item, Schedule, Survey, Template
-from .services import ExecutionService, ScheduleService, TemplateService
+from .services import ExecutionService, ScheduleService, TemplateService  # noqa: F401
 
 
 class ScheduleForm(Form):
@@ -52,10 +50,10 @@ class ScheduleForm(Form):
     selection_field="items",
     submit_label="Lưu lịch",
 )
-async def add_schedules(ctx, queryset, form):
+async def add_schedules(selection, form):
     await ScheduleService.add_schedules(
-        ctx,
-        queryset,
+        selection.ctx,
+        selection.queryset,
         template_id=form.template_id,
         interval_pattern=form.interval_pattern,
     )
@@ -66,30 +64,30 @@ class ItemBase:
 
 
 @route()
-class ItemGrid(ItemBase, GridPage):
+class ItemGrid(ItemBase, GridView):
     modal = True
-    filters = ["category"]
+    filterable = ["category"]
     search = ["code", "name"]
     actions = [add_schedules]
 
 
 @route()
-class ItemDetail(ItemBase, DetailPage):
+class ItemDetail(ItemBase, DetailView):
     pass
 
 
 @route()
-class ItemCreate(ItemBase, CreatePage):
+class ItemCreate(ItemBase, CreateView):
     pass
 
 
 @route()
-class ItemUpdate(ItemBase, UpdatePage):
+class ItemUpdate(ItemBase, UpdateView):
     pass
 
 
 @route()
-class ItemDelete(ItemBase, DeletePage):
+class ItemDelete(ItemBase, DeleteView):
     pass
 
 
@@ -102,28 +100,27 @@ class TemplateForm(TemplateBase):
 
 
 @route()
-class TemplateGrid(TemplateBase, GridPage):
+class TemplateGrid(TemplateBase, GridView):
     modal = True
 
 
 @route()
-class TemplateDetail(TemplateForm, DetailPage):
+class TemplateDetail(TemplateForm, DetailView):
     pass
 
 
 @route()
-class TemplateCreate(TemplateForm, CreatePage):
+class TemplateCreate(TemplateForm, CreateView):
     pass
 
 
 @route()
-class TemplateUpdate(TemplateForm, UpdatePage):
-    async def before_update(self, ctx, obj):
-        await TemplateService.prepare_orders(ctx, obj)
+class TemplateUpdate(TemplateForm, UpdateView):
+    pass
 
 
 @route()
-class TemplateDelete(TemplateBase, DeletePage):
+class TemplateDelete(TemplateBase, DeleteView):
     pass
 
 
@@ -132,40 +129,33 @@ class ScheduleBase:
 
 
 @route()
-class ScheduleGrid(ScheduleBase, GridPage):
+class ScheduleGrid(ScheduleBase, GridView):
     modal = True
 
 
 @route()
-class ScheduleDetail(ScheduleBase, DetailPage):
+class ScheduleDetail(ScheduleBase, DetailView):
     pass
 
 
 @route()
-class ScheduleCreate(ScheduleBase, CreatePage):
+class ScheduleCreate(ScheduleBase, CreateView):
     form_overrides = {"interval_pattern": Textarea()}
 
-    async def after_create(self, ctx, obj):
-        await ScheduleService.generate(ctx, obj)
+
+@route()
+class ScheduleDelete(ScheduleBase, DeleteView):
+    pass
 
 
 @route()
-class ScheduleDelete(ScheduleBase, DeletePage):
-    async def before_delete(self, ctx, obj):
-        await ScheduleService.purge_future(ctx, obj)
-
-
-@route()
-class ExecutionCreate(CreatePage):
+class ExecutionCreate(CreateView):
     model = Execution
     fields = ["item_id", "template_id", "planned_date"]
 
-    async def after_create(self, ctx, obj):
-        await ExecutionService.create_items(ctx, obj)
-
 
 @route()
-class ExecutionDelete(DeletePage):
+class ExecutionDelete(DeleteView):
     model = Execution
     fields = ["planned_date"]
 
@@ -190,7 +180,7 @@ class Sheet:
 
 
 @route()
-class ExecutionRead(Sheet, DetailPage):
+class ExecutionRead(Sheet, DetailView):
     pass
 
 
@@ -219,7 +209,7 @@ class ExecutionBottomToolbar(ViewNode):
 
 
 @route()
-class ExecutionUpdate(Sheet, UpdatePage):
+class ExecutionUpdate(Sheet, UpdateView):
     bottom_toolbar = ExecutionBottomToolbar
 
     def can_update(self, ctx, obj):
@@ -252,7 +242,7 @@ class ExecutionToolbar(ViewNode):
 
 
 @route()
-class ExecutionGrid(GridPage):
+class ExecutionGrid(GridView):
     toolbar = ExecutionToolbar
     label = "Danh sách"
     model = Execution
@@ -264,7 +254,7 @@ class ExecutionGrid(GridPage):
         "template.name",
         "approved_by.display_name",
     ]
-    filters = ["planned_date", "check_date", "approved_at", "item.category"]
+    filterable = ["planned_date", "check_date", "approved_at", "item.category"]
     search = ["item.code", "item.name"]
     ordering = ["-planned_date"]
     row_actions = [
@@ -280,11 +270,11 @@ class ExecutionGrid(GridPage):
 @route(path="/checksheet/execution/overdue", name="checksheet.execution.overdue")
 class OverdueGrid(ExecutionGrid):
     label = "Quá hạn"
-    where = ExecutionService.OVERDUE
+    filtering = ExecutionService.OVERDUE
 
 
 @route()
-class ExecutionCalendar(CalendarPage):
+class ExecutionCalendar(CalendarView):
     label = "Lịch"
     model = Execution
     modal = False
@@ -301,29 +291,29 @@ class ExecutionCalendar(CalendarPage):
 
 
 @route()
-class Dashboard(Page):
+class Dashboard(View):
     label = "Tổng quan"
-    overdue = Number(
+    overdue = Stat(
         title="Quá hạn thực hiện", data=Execution, where=ExecutionService.OVERDUE, drilldown=True
     )
-    due = Number(
+    due = Stat(
         title="Đến hạn thực hiện", data=Execution, where=ExecutionService.DUE_TODAY, drilldown=True
     )
-    pending = Number(
+    pending = Stat(
         title="Chờ phê duyệt",
         data=Execution,
         where=ExecutionService.PENDING,
         drilldown=True,
         refresh_on=["checksheet.execution.*"],
     )
-    monthly = Bar(
+    monthly = BarChart(
         title="Phiếu kiểm tra theo tháng",
         data=Execution,
         x=Month("planned_date"),
         y=Count(),
         drilldown=True,
     )
-    categories = Bar(
+    categories = BarChart(
         title="Thiết bị theo nhóm",
         data=Item,
         x="category",
@@ -351,7 +341,7 @@ def search(ctx, queryset):
 
 
 @route()
-class QueryPage(Page):
+class QueryView(View):
     label = "Tra cứu"
     period = DatePickerInput(required=True, mode="range", presets=["last_month", "this_month"])
     category = Select(data=Item, value="category", required=True)
@@ -368,10 +358,7 @@ class QueryPage(Page):
         data=Execution,
         fields=[
             "item.code",
-            Pivot(
-                "items.template_item.name", cell="items.status", order="items.template_item.order"
-            ),
-            Col(ExecutionService.ALL_OK, label="Overall", labels=("OK", "NG")),
+            "planned_date",
             "approved_by.display_name",
         ],
         keys=[period, category, devices, submit],
@@ -387,7 +374,7 @@ class QueryPage(Page):
 
 
 @route()
-class LookupPage(Page):
+class LookupView(View):
     label = "Tìm thiết bị"
     device = Autocomplete(
         data=Item,
@@ -398,12 +385,12 @@ class LookupPage(Page):
 
 
 @route()
-class SurveyGrid(GridPage):
+class SurveyGrid(GridView):
     fields = ["feedback"]
     model = Survey
 
 
 @route(public=True)
-class SurveyCreate(CreatePage):
+class SurveyCreate(CreateView):
     fields = ["feedback"]
     model = Survey

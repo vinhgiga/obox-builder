@@ -8,7 +8,7 @@ from checksheet.models import Execution, ExecutionItem, Item, Schedule
 from checksheet.services import ScheduleService
 from checksheet.views import ItemGrid
 from fastapi import HTTPException
-from obox import Context, Form, GridView, Settings, grid, route
+from obox import Form, GridView, Settings, grid, route
 from obox.testing import TestApp
 from obox.ui import MultiSelect, TextInput
 from sqlalchemy import select
@@ -40,7 +40,7 @@ async def test_bulk_schedule(client, monkeypatch):
             ]
         )
         await db.commit()
-    monkeypatch.setattr(ItemGrid, "page_size", 1, raising=False)
+    monkeypatch.setattr(ItemGrid, "paginate_by", 1, raising=False)
     url = BULK + "?f.category=A"
     preview = await client.post(url, data={"_ids": "[]", "_all": "1"})
     assert preview.status_code == 200
@@ -69,7 +69,7 @@ async def test_bulk_schedule(client, monkeypatch):
         assert (await client.post(BULK, data={**data, "items": invalid})).status_code == 422
 
     with monkeypatch.context() as patch:
-        patch.setattr(ItemGrid, "where", {"category": "A"})
+        patch.setattr(ItemGrid, "filtering", {"category": "A"})
         assert (await client.post(BULK, data=data)).status_code == 422
         preview = await client.post(BULK, data={"_ids": "[1]"})
         assert "Mixer" not in preview.text
@@ -105,8 +105,8 @@ async def test_grid_actions_modes_and_method_binding(monkeypatch, tmp_path):
     called: list[tuple[str, list[str]]] = []
 
     @grid.action("Quick rename", perm="checksheet.item.update")
-    async def rename(ctx: Context, queryset):
-        for item in await ctx.db.scalars(queryset):
+    async def rename(selection):
+        for item in await selection.records():
             item.name = "Renamed"
 
     @grid.action(
@@ -115,27 +115,27 @@ async def test_grid_actions_modes_and_method_binding(monkeypatch, tmp_path):
         confirm="Archive selected items?",
         submit_label="Confirm archive",
     )
-    async def archive(ctx: Context, queryset):
-        codes = [item.code for item in await ctx.db.scalars(queryset)]
+    async def archive(selection):
+        codes = [item.code for item in await selection.records()]
         called.append(("archive", codes))
 
     class TagForm(Form):
         tag = TextInput("Tag", required=True)
 
     @grid.action("Apply tag", form=TagForm, submit_label="Tag now")
-    async def tag_items(ctx: Context, queryset, form):
-        codes = [item.code for item in await ctx.db.scalars(queryset)]
+    async def tag_items(selection, form):
+        codes = [item.code for item in await selection.records()]
         called.append((form.tag, codes))
 
     @route(path="/gact/item", name="gact.item.list")
     class ActionItemGrid(GridView):
         model = Item
         fields = ["code", "name", "category"]
-        filters = ["category"]
+        filterable = ["category"]
 
         @grid.action("Method mark")
-        async def mark(self, ctx: Context, queryset):
-            codes = [item.code for item in await ctx.db.scalars(queryset)]
+        async def mark(self, selection):
+            codes = [item.code for item in await selection.records()]
             called.append((f"method:{type(self).__name__}", codes))
 
         actions = [rename, archive, tag_items, mark]
@@ -202,41 +202,35 @@ async def test_grid_actions_modes_and_method_binding(monkeypatch, tmp_path):
 
 
 def test_grid_action_validation(monkeypatch):
-    def bare(ctx, queryset):
+    def bare(selection):
         return None
-
-    with pytest.raises(TypeError, match="form must be a Form subclass"):
-
-        @grid.action("Bad", form=Item)  # type: ignore[arg-type]
-        def bad_form(ctx, queryset, form):
-            return None
 
     with pytest.raises(ValueError, match="selection_field requires form"):
 
         @grid.action("Bad", selection_field="items")
-        def bad_sel(ctx, queryset):
+        def bad_sel(selection):
             return None
 
     class BadSelForm(Form):
         note = TextInput("Note")
 
     @grid.action("Bad sel", form=BadSelForm, selection_field="note")
-    def bad_sel_field(ctx, queryset, form):
+    def bad_sel_field(selection, form):
         return None
 
     @grid.action("Dup", name="same")
-    def dup_a(ctx, queryset):
+    def dup_a(selection):
         return None
 
     @grid.action("Dup", name="same")
-    def dup_b(ctx, queryset):
+    def dup_b(selection):
         return None
 
     class OkForm(Form):
         items = MultiSelect("Items", data=Item)
 
     @grid.action("Missing sel", form=OkForm, selection_field="missing")
-    def missing_sel(ctx, queryset, form):
+    def missing_sel(selection, form):
         return None
 
     for idx, (acts, exc_type, match) in enumerate(

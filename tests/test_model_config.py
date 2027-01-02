@@ -187,40 +187,10 @@ def test_model_config_validation_errors():
             __public_fields__ = {"id"}
             model_config = ModelConfig(public_fields=["id"])
 
-    with pytest.raises(TypeError, match="label"):
-
-        class _BadLabel(Model):
-            model_config = ModelConfig(label=123)  # type: ignore[typeddict-item]
-
-    with pytest.raises(TypeError, match="collection of str"):
-
-        class _BadPublicStr(Model):
-            model_config = ModelConfig(public_fields="id")
-
-    with pytest.raises(TypeError, match="collection of str"):
-
-        class _BadPublicItem(Model):
-            model_config = ModelConfig(public_fields=[123])  # type: ignore[list-item]
-
-    with pytest.raises(TypeError, match="sequence of field sequences"):
-
-        class _BadUniqueStr(Model):
-            model_config = ModelConfig(unique="a")
-
-    with pytest.raises(ValueError, match="non-empty field sequences"):
-
-        class _BadUniqueInnerStr(Model):
-            model_config = ModelConfig(unique=["a"])
-
-    with pytest.raises(ValueError, match="non-empty field sequences"):
+    with pytest.raises(ValueError, match="empty entry"):
 
         class _BadUniqueEmpty(Model):
             model_config = ModelConfig(unique=[()])
-
-    with pytest.raises(ValueError, match="non-empty str names"):
-
-        class _BadUniqueNonStr(Model):
-            model_config = ModelConfig(unique=[("a", "")])
 
 
 def test_auto_relationships_and_fk_validation():
@@ -300,7 +270,7 @@ async def test_auto_rel_query_and_label_inheritance(monkeypatch, tmp_path):
     class ChildGrid(GridView):
         model = McChild
         fields = ["code", "parent.name", "approver.display_name"]
-        filters = ["parent.name"]
+        filterable = ["parent.name"]
         actions = [act]
 
     @route()

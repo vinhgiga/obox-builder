@@ -6,17 +6,12 @@ import re
 import secrets
 import time
 from collections import defaultdict, deque
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import ModuleType
-from typing import Annotated, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import APIRouter as FastAPIRouter
-from fastapi import Depends, FastAPI
-from fastapi.encoders import jsonable_encoder
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
 from sqlalchemy import Index, Table, UniqueConstraint, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
@@ -31,6 +26,9 @@ from starlette.responses import (
 )
 from starlette.routing import Mount, Route
 
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
 from .assets import route_url, static_url
 from .auth import (
     LOGIN,
@@ -38,7 +36,6 @@ from .auth import (
     AuthRoute,
     User,
     audit_log,
-    authenticate_bearer,
     authenticate_user,
     complete_password_reset,
     create_api_token,
@@ -55,10 +52,10 @@ from .core import (
     Registry,
     ValidationError,
     call,
-    codes,
     current,
     menu_groups,
 )
+from .fieldtypes import encode_pk, pk_condition
 from .files import Attachment
 from .i18n import gettext_noop
 from .middleware import attach_query_tracker
@@ -70,25 +67,22 @@ from .tasks import TaskRecord, WorkerRecord, retry_task, revoke_task
 from .views import SAFE_METHODS, GridPreference, RouteSpec, field_names
 
 __all__ = [
-    "APIRouter",
-    "CurrentContext",
     "OboxApp",
-    "OboxRoute",
     "create_app",
-    "get_context",
     "redirect",
-    "require",
+    "run_request",
+    "verify_csrf",
+    "wants_json",
 ]
 
 FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
-_UNSET: Any = object()
 
 
 def redirect(ctx: Context, url: str) -> HTMLResponse | Response:
     return ctx.redirect(url)
 
 
-def _wants_json(request: Request) -> bool:
+def wants_json(request: Request) -> bool:
     if getattr(request.state, "obox_api", False):
         return True
     if getattr(request.state, "is_bearer", False):
@@ -151,7 +145,7 @@ def duplicate_fields(reg: Registry, exc: IntegrityError) -> list[str]:
 
 
 def _account_error(ctx: Context, name: str, message: str, **context: Any) -> Response:
-    if _wants_json(ctx.request) or ctx.hx:
+    if wants_json(ctx.request) or ctx.hx:
         raise HTTPException(422, message)
     return HTMLResponse(
         ctx.render(name + ".html", error=ctx.locale.gettext(message), **context),
@@ -222,7 +216,7 @@ async def account(ctx: Context, name: str) -> Response:
             msg = ctx.locale.gettext(
                 "If an account matches that address, a password reset link has been sent."
             )
-            if _wants_json(ctx.request):
+            if wants_json(ctx.request):
                 return JSONResponse({"detail": msg})
             return HTMLResponse(ctx.render("forgot_password.html", sent=True, message=msg))
         return HTMLResponse(ctx.render("forgot_password.html", sent=False, message=None))
@@ -294,7 +288,7 @@ async def account(ctx: Context, name: str) -> Response:
                 expires_at=expires_at,
                 permissions=raw_perms or None,
             )
-            if _wants_json(ctx.request):
+            if wants_json(ctx.request):
                 return JSONResponse(
                     {
                         "id": token_obj.id,
@@ -314,7 +308,7 @@ async def account(ctx: Context, name: str) -> Response:
                 .order_by(APIToken.created_at.desc())
             )
         )
-        if _wants_json(ctx.request):
+        if wants_json(ctx.request):
             return JSONResponse(
                 [
                     {
@@ -343,7 +337,7 @@ async def account(ctx: Context, name: str) -> Response:
         ok = await revoke_api_token(ctx, token_id, user=user)
         if not ok:
             raise HTTPException(404)
-        if _wants_json(ctx.request):
+        if wants_json(ctx.request):
             return JSONResponse({"revoked": True})
         return redirect(ctx, ctx.url("tokens"))
 
@@ -462,7 +456,7 @@ def navigation(ctx: Context) -> None:
     ctx.memo["navigation_built"] = True
 
 
-async def _verify_csrf(ctx: Context) -> None:
+async def verify_csrf(ctx: Context) -> None:
     req = ctx.request
     # Bearer API token requests skip CSRF (§24, §30)
     if getattr(req.state, "is_bearer", False) and ctx.api_token is not None:
@@ -485,7 +479,7 @@ async def _verify_csrf(ctx: Context) -> None:
         raise HTTPException(403, gettext_noop("Invalid request token"))
 
 
-async def _run_request(
+async def run_request(
     request: Request,
     action: Callable[[Context], Awaitable[Response]],
     *,
@@ -593,22 +587,25 @@ async def _comments_endpoint(ctx: Context) -> Response:
     model = ctx.database.models.get(table)
     if model is None or not model.__comments__:
         raise HTTPException(404)
-    # Require view permission on the parent record's model (§27)
     detail_spec = ctx.reg.find(model, "detail") or ctx.reg.find(model, "grid")
     if detail_spec is not None and not ctx.has_perm(detail_spec.perm):
         raise HTTPException(403)
-    obj = await ctx.db.scalar(ctx.q(model).where(model.id == int(record_id)))
+    try:
+        cond = pk_condition(model, record_id)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(404) from exc
+    obj = await ctx.db.scalar(ctx.q(model).where(cond))
     if obj is None:
         raise HTTPException(404)
+    pk_str = encode_pk(obj)
     if ctx.request.method == "POST":
-        body = ctx.text("body")
         record_link = (
-            ctx.url(detail_spec.name, id=obj.id)
+            ctx.url(detail_spec.name, id=pk_str)
             if detail_spec and detail_spec.action == "detail"
             else ""
         )
-        comment = await add_comment(ctx, model, obj.id, body, link=record_link)
-        if _wants_json(ctx.request):
+        comment = await add_comment(ctx, model, pk_str, ctx.text("body"), link=record_link)
+        if wants_json(ctx.request):
             return JSONResponse(
                 {"id": comment.id, "body": comment.body, "author_id": comment.author_id},
                 status_code=201,
@@ -616,7 +613,7 @@ async def _comments_endpoint(ctx: Context) -> Response:
         return redirect(ctx, record_link or ctx.request.headers.get("referer") or "/")
     from .comments import list_comments
 
-    comments = await list_comments(ctx.db, model, obj.id)
+    comments = await list_comments(ctx.db, model, pk_str)
     return JSONResponse(
         [
             {
@@ -631,19 +628,17 @@ async def _comments_endpoint(ctx: Context) -> Response:
 
 
 async def _comment_edit_endpoint(ctx: Context) -> Response:
-    cid = int(ctx.request.path_params["id"])
-    comment = await edit_comment(ctx, cid, ctx.text("body"))
-    if _wants_json(ctx.request):
-        return JSONResponse({"id": comment.id, "body": comment.body})
-    return HTMLResponse("", 204)
+    comment = await edit_comment(ctx, int(ctx.request.path_params["id"]), ctx.text("body"))
+    return (
+        JSONResponse({"id": comment.id, "body": comment.body})
+        if wants_json(ctx.request)
+        else HTMLResponse("", 204)
+    )
 
 
 async def _comment_delete_endpoint(ctx: Context) -> Response:
-    cid = int(ctx.request.path_params["id"])
-    await delete_comment(ctx, cid)
-    if _wants_json(ctx.request):
-        return JSONResponse({"deleted": True})
-    return HTMLResponse("", 204)
+    await delete_comment(ctx, int(ctx.request.path_params["id"]))
+    return JSONResponse({"deleted": True}) if wants_json(ctx.request) else HTMLResponse("", 204)
 
 
 async def _grid_prefs_endpoint(ctx: Context, *, reset: bool = False) -> Response:
@@ -651,8 +646,7 @@ async def _grid_prefs_endpoint(ctx: Context, *, reset: bool = False) -> Response
     grid_name = ctx.request.path_params["name"]
     existing = await ctx.db.scalar(
         select(GridPreference).where(
-            GridPreference.user_id == user.id,
-            GridPreference.grid_name == grid_name,
+            GridPreference.user_id == user.id, GridPreference.grid_name == grid_name
         )
     )
     if reset:
@@ -667,9 +661,8 @@ async def _grid_prefs_endpoint(ctx: Context, *, reset: bool = False) -> Response
         raise HTTPException(400, gettext_noop("Invalid preferences payload")) from exc
     if not isinstance(raw_payload, dict):
         raise HTTPException(400, gettext_noop("Invalid preferences payload"))
-    payload = cast("dict[str, Any]", raw_payload)
-    allowed_keys = {"order", "widths", "hidden", "pinned", "row_height"}
-    cleaned: dict[str, Any] = {str(k): v for k, v in payload.items() if k in allowed_keys}
+    allowed = {"order", "widths", "hidden", "pinned", "row_height"}
+    cleaned = {str(k): v for k, v in cast("dict[str, Any]", raw_payload).items() if k in allowed}
     encoded = json.dumps(cleaned)
     if existing is None:
         ctx.db.add(GridPreference(user_id=user.id, grid_name=grid_name, prefs_json=encoded))
@@ -682,24 +675,14 @@ async def _grid_prefs_endpoint(ctx: Context, *, reset: bool = False) -> Response
 async def _tasks_ui_endpoint(ctx: Context, action: str = "list") -> Response:
     if not (ctx.user.is_superuser or ctx.has_perm("obox.task.view")):
         raise HTTPException(403)
-    if action == "retry":
-        tid = ctx.request.path_params["task_id"]
-        rec = await retry_task(ctx.db, tid)
+    if action in ("retry", "revoke"):
+        op = retry_task if action == "retry" else revoke_task
+        rec = await op(ctx.db, ctx.request.path_params["task_id"])
         if rec is None:
             raise HTTPException(404)
         return (
             JSONResponse({"task_id": rec.task_id, "state": rec.state})
-            if _wants_json(ctx.request)
-            else redirect(ctx, "/tasks")
-        )
-    if action == "revoke":
-        tid = ctx.request.path_params["task_id"]
-        rec = await revoke_task(ctx.db, tid)
-        if rec is None:
-            raise HTTPException(404)
-        return (
-            JSONResponse({"task_id": rec.task_id, "state": rec.state})
-            if _wants_json(ctx.request)
+            if wants_json(ctx.request)
             else redirect(ctx, "/tasks")
         )
     tasks_list = list(
@@ -708,7 +691,7 @@ async def _tasks_ui_endpoint(ctx: Context, action: str = "list") -> Response:
     workers_list = list(
         await ctx.db.scalars(select(WorkerRecord).order_by(WorkerRecord.last_heartbeat.desc()))
     )
-    if _wants_json(ctx.request):
+    if wants_json(ctx.request):
         return JSONResponse(
             {
                 "tasks": [
@@ -737,6 +720,45 @@ async def _tasks_ui_endpoint(ctx: Context, action: str = "list") -> Response:
     return HTMLResponse(ctx.render("tasks.html", tasks=tasks_list, workers=workers_list))
 
 
+async def _home_endpoint(ctx: Context) -> Response:
+    apps = [
+        (app, ctx.reg.apps[app].label or ctx.reg.apps[app].name or app.replace("_", " ").title())
+        for app in ctx.tabs
+    ]
+    return HTMLResponse(ctx.render("index.html", apps=apps))
+
+
+_ACCOUNT_NAMES = frozenset(
+    {
+        "login",
+        "logout",
+        "password",
+        "profile",
+        "forgot_password",
+        "reset_password",
+        "tokens",
+        "token_revoke",
+    }
+)
+_PUBLIC_NAMES = frozenset(
+    {"login", "forgot_password", "reset_password", "js_catalog", "set_language"}
+)
+_BUILTIN_HANDLERS: dict[str, Callable[[Context], Awaitable[Response]]] = {
+    "set_language": _set_language_endpoint,
+    "js_catalog": _js_catalog_endpoint,
+    "obox.files.read": download,
+    "obox.comments": _comments_endpoint,
+    "obox.comments.edit": _comment_edit_endpoint,
+    "obox.comments.delete": _comment_delete_endpoint,
+    "obox.grid.prefs": lambda ctx: _grid_prefs_endpoint(ctx, reset=False),
+    "obox.grid.prefs.reset": lambda ctx: _grid_prefs_endpoint(ctx, reset=True),
+    "obox.tasks": lambda ctx: _tasks_ui_endpoint(ctx, "list"),
+    "obox.tasks.retry": lambda ctx: _tasks_ui_endpoint(ctx, "retry"),
+    "obox.tasks.revoke": lambda ctx: _tasks_ui_endpoint(ctx, "revoke"),
+    "home": _home_endpoint,
+}
+
+
 async def dispatch(
     ctx: Context,
     name: str,
@@ -749,26 +771,23 @@ async def dispatch(
     unsafe = req.method not in SAFE_METHODS
     if unsafe or route:
         ctx.db.info["written"] = True
-    # Ensure auth is loaded even if AuthMiddleware was replaced/omitted in custom middleware
     if not getattr(ctx.user, "id", None) and not getattr(req.state, "is_bearer", False):
         await identify_session(ctx)
 
-    public_names = {"login", "forgot_password", "reset_password", "js_catalog", "set_language"}
-    perm = spec.perm if spec else None if (name in public_names or route) else LOGIN
+    perm = spec.perm if spec else None if (name in _PUBLIC_NAMES or route) else LOGIN
     if not ctx.has_perm(perm):
         if not getattr(ctx.user, "id", None):
-            if _wants_json(req):
+            if wants_json(req):
                 raise HTTPException(401, gettext_noop("Authentication required"))
             return redirect(ctx, ctx.url("login", next=req.url.path))
         raise HTTPException(403)
 
-    check_csrf = route.csrf if route else spec.csrf if spec else True
     if unsafe:
-        if check_csrf:
-            await _verify_csrf(ctx)
+        if route.csrf if route else spec.csrf if spec else True:
+            await verify_csrf(ctx)
         else:
-            content_type = req.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-            if not content_type or content_type in FORM_TYPES:
+            ct = req.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if not ct or ct in FORM_TYPES:
                 ctx.form = await req.form()
 
     if route:
@@ -787,178 +806,13 @@ async def dispatch(
                 raise HTTPException(422)
         return await screen(ctx)
 
-    if name in (
-        "login",
-        "logout",
-        "password",
-        "profile",
-        "forgot_password",
-        "reset_password",
-        "tokens",
-        "token_revoke",
-    ):
+    if name in _ACCOUNT_NAMES:
         return await account(ctx, name)
-    if name == "set_language":
-        return await _set_language_endpoint(ctx)
-    if name == "js_catalog":
-        return await _js_catalog_endpoint(ctx)
-    if name == "obox.files.read":
-        return await download(ctx)
-    if name == "obox.comments":
-        return await _comments_endpoint(ctx)
-    if name == "obox.comments.edit":
-        return await _comment_edit_endpoint(ctx)
-    if name == "obox.comments.delete":
-        return await _comment_delete_endpoint(ctx)
-    if name == "obox.grid.prefs":
-        return await _grid_prefs_endpoint(ctx, reset=False)
-    if name == "obox.grid.prefs.reset":
-        return await _grid_prefs_endpoint(ctx, reset=True)
-    if name == "obox.tasks":
-        return await _tasks_ui_endpoint(ctx, "list")
-    if name == "obox.tasks.retry":
-        return await _tasks_ui_endpoint(ctx, "retry")
-    if name == "obox.tasks.revoke":
-        return await _tasks_ui_endpoint(ctx, "revoke")
-    if name == "home":
-        apps = [
-            (
-                app,
-                ctx.reg.apps[app].label or ctx.reg.apps[app].name or app.replace("_", " ").title(),
-            )
-            for app in ctx.tabs
-        ]
-        return HTMLResponse(ctx.render("index.html", apps=apps))
-    for app, tabs in ctx.tabs.items():
-        if name == app:
-            return redirect(ctx, ctx.url(tabs[0][1][0].name))
+    if builtin := _BUILTIN_HANDLERS.get(name):
+        return await builtin(ctx)
+    if tabs := ctx.tabs.get(name):
+        return redirect(ctx, ctx.url(tabs[0][1][0].name))
     raise HTTPException(403)
-
-
-# ---------------------------------------------------------------------------
-# FastAPI integration helpers (§29)
-# ---------------------------------------------------------------------------
-
-
-async def get_context(request: Request) -> AsyncIterator[Context]:
-    """FastAPI dependency providing the active Obox Context (DB, auth, perms, services) (§29)."""
-    existing = cast("Context | None", getattr(request.state, "obox_ctx", None))
-    if existing is not None:
-        existing.bind_request(request)
-        if request.method not in SAFE_METHODS:
-            existing.db.info["written"] = True
-        yield existing
-        return
-    reg: Registry = request.app.state.registry
-    async with reg.database.session() as db:
-        ctx = Context(reg, db, request)
-        if request.method not in SAFE_METHODS:
-            db.info["written"] = True
-        auth_header = request.headers.get("authorization", "")
-        if auth_header.lower().startswith("bearer "):
-            if not await authenticate_bearer(ctx, auth_header[7:].strip()):
-                raise HTTPException(401, gettext_noop("Invalid or expired API token"))
-        else:
-            await identify_session(ctx)
-        token = current.set(ctx)
-        try:
-            yield ctx
-            if not ctx.memo.get("_rollback"):
-                await db.commit()
-                await ctx.run_on_commit()
-        except BaseException:
-            await db.rollback()
-            ctx.clear_on_commit()
-            raise
-        finally:
-            current.reset(token)
-
-
-CurrentContext = Annotated[Context, Depends(get_context)]
-
-
-def require(perm: object = LOGIN) -> Callable[[CurrentContext], None]:
-    list(codes(perm))
-
-    def check(ctx: CurrentContext) -> None:
-        if not ctx.has_perm(perm):
-            if not getattr(ctx.user, "id", None):
-                raise HTTPException(401, gettext_noop("Authentication required"))
-            raise HTTPException(403)
-
-    return check
-
-
-class OboxRoute(APIRoute):
-    """FastAPI APIRoute reusing Obox transactional Context, RBAC, Bearer/Session auth, and CSRF."""
-
-    perm: ClassVar[object] = LOGIN
-    csrf: ClassVar[bool] = True
-    api: ClassVar[bool] = True
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        original = super().get_route_handler()
-        perm = self.perm
-        csrf = self.csrf
-        api = self.api
-        route_name = self.name
-
-        async def handler(request: Request) -> Response:
-            async def run(ctx: Context) -> Response:
-                unsafe = request.method not in SAFE_METHODS
-                if unsafe:
-                    ctx.db.info["written"] = True
-                auth_header = request.headers.get("authorization", "")
-                if auth_header.lower().startswith("bearer "):
-                    if ctx.api_token is None and not await authenticate_bearer(
-                        ctx, auth_header[7:].strip()
-                    ):
-                        raise HTTPException(401, gettext_noop("Invalid or expired API token"))
-                elif not getattr(ctx.user, "id", None):
-                    await identify_session(ctx)
-                if not ctx.has_perm(perm):
-                    if not getattr(ctx.user, "id", None):
-                        if _wants_json(request):
-                            raise HTTPException(401, gettext_noop("Authentication required"))
-                        return redirect(ctx, ctx.url("login", next=request.url.path))
-                    raise HTTPException(403)
-                if unsafe and csrf:
-                    await _verify_csrf(ctx)
-                return await original(request)
-
-            return await _run_request(request, run, name=route_name, api=api)
-
-        return handler
-
-
-class APIRouter(FastAPIRouter):
-    """FastAPI APIRouter with Obox Context, RBAC, Bearer auth, CSRF, and JSON errors."""
-
-    def __init__(
-        self,
-        *,
-        perm: object = _UNSET,
-        csrf: bool | None = None,
-        api: bool | None = None,
-        route_class: type[APIRoute] = OboxRoute,
-        **kwargs: Any,
-    ) -> None:
-        if not issubclass(route_class, OboxRoute):
-            raise TypeError("route_class must be an OboxRoute subclass")
-        attrs: dict[str, Any] = {}
-        if perm is not _UNSET:
-            list(codes(perm))
-            attrs["perm"] = perm
-        if csrf is not None:
-            if not isinstance(cast("object", csrf), bool):
-                raise TypeError("csrf must be a bool")
-            attrs["csrf"] = csrf
-        if api is not None:
-            if not isinstance(cast("object", api), bool):
-                raise TypeError("api must be a bool")
-            attrs["api"] = api
-        configured = type(route_class.__name__, (route_class,), attrs) if attrs else route_class
-        super().__init__(route_class=configured, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -1062,7 +916,7 @@ def create_app(settings: Settings | ModuleType) -> OboxApp:
         auth_route: AuthRoute | None = None,
     ) -> None:
         async def endpoint(request: Request) -> Response:
-            return await _run_request(
+            return await run_request(
                 request,
                 lambda ctx: dispatch(ctx, name, spec, auth_route),
                 name=name,
@@ -1109,7 +963,7 @@ def create_app(settings: Settings | ModuleType) -> OboxApp:
         reg.routes.values(),
         key=lambda s: ("{" in s.path, s.path.count("{"), -s.path.count("/")),
     ):
-        route_path = spec.path.replace("{id}", "{id:int}")
+        route_path = spec.path
         add(route_path, spec.name, spec.methods, spec)
         if spec.handler is None and spec.action == "calendar":
             add(route_path + "/_move", spec.name + ".move", ["POST"], spec)
@@ -1123,7 +977,7 @@ def create_app(settings: Settings | ModuleType) -> OboxApp:
             add(route_path + "/_a/{action}", spec.name + ".action", ["POST"], spec)
         if spec.handler is None and reg.row_actions_map.get(spec.view):
             add(
-                route_path + "/{id:int}/_ra/{row_action}",
+                route_path + "/{id}/_ra/{row_action}",
                 spec.name + ".row_action",
                 ["POST"],
                 spec,
@@ -1161,7 +1015,7 @@ def create_app(settings: Settings | ModuleType) -> OboxApp:
         headers: dict[str, str] | None = None,
     ) -> Response:
         locale = getattr(request.state, "obox_locale", reg.localization.default)
-        if _wants_json(request):
+        if wants_json(request):
             payload: dict[str, Any] = {"detail": message}
             if field is not None:
                 payload["field"] = field
@@ -1267,17 +1121,8 @@ def create_app(settings: Settings | ModuleType) -> OboxApp:
         )
         return _render_error(request, 500, msg)
 
-    async def fastapi_validation_handler(request: Request, exc: Exception) -> Response:
-        req_exc = cast("RequestValidationError", exc)
-        return JSONResponse(
-            {"detail": jsonable_encoder(req_exc.errors())},
-            status_code=422,
-            headers={"Cache-Control": "no-store"},
-        )
-
     exception_handlers: dict[Any, Any] = {
         HTTPException: http_exc_handler,
-        RequestValidationError: fastapi_validation_handler,
         FilterError: filter_exc_handler,
         ValidationError: validation_exc_handler,
         ConflictError: conflict_exc_handler,
@@ -1286,6 +1131,21 @@ def create_app(settings: Settings | ModuleType) -> OboxApp:
         IntegrityError: integrity_exc_handler,
         Exception: server_exc_handler,
     }
+    try:
+        from fastapi.encoders import jsonable_encoder
+        from fastapi.exceptions import RequestValidationError
+
+        async def fastapi_validation_handler(request: Request, exc: Exception) -> Response:
+            req_exc = cast("RequestValidationError", exc)
+            return JSONResponse(
+                {"detail": jsonable_encoder(req_exc.errors())},
+                status_code=422,
+                headers={"Cache-Control": "no-store"},
+            )
+
+        exception_handlers[RequestValidationError] = fastapi_validation_handler
+    except ImportError:
+        pass
 
     app = OboxApp(reg, routes=routes, exception_handlers=exception_handlers)
     attach_query_tracker(reg)

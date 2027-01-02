@@ -80,14 +80,14 @@ project_name/
 
 | View class | Path | Name | Perm |
 |---|---|---|---|
-| `GridPage` | `/app1/item` | `app1.item.grid` | `app1.item.view` |
-| `DetailPage` | `/app1/item/{id}` | `app1.item.detail` | `app1.item.view` |
-| `CreatePage` | `/app1/item/create` | `app1.item.create` | `app1.item.create` |
-| `UpdatePage` | `/app1/item/{id}/update` | `app1.item.update` | `app1.item.update` |
-| `DeletePage` | `/app1/item/{id}/delete` | `app1.item.delete` | `app1.item.delete` |
-| `CalendarPage` | `/app1/item/calendar` | `app1.item.calendar` | `app1.item.view` |
-| `AnalyticsPage` | `/app1/item/analytics` | `app1.item.analytics` | `app1.item.view` |
-| `ImportPage` | `/app1/item/import` | `app1.item.import` | `app1.item.import` |
+| `GridView` | `/app1/item` | `app1.item.grid` | `app1.item.view` |
+| `DetailView` | `/app1/item/{id}` | `app1.item.detail` | `app1.item.view` |
+| `CreateView` | `/app1/item/create` | `app1.item.create` | `app1.item.create` |
+| `UpdateView` | `/app1/item/{id}/update` | `app1.item.update` | `app1.item.update` |
+| `DeleteView` | `/app1/item/{id}/delete` | `app1.item.delete` | `app1.item.delete` |
+| `CalendarView` | `/app1/item/calendar` | `app1.item.calendar` | `app1.item.view` |
+| `AnalyticsView` | `/app1/item/analytics` | `app1.item.analytics` | `app1.item.view` |
+| `ImportView` | `/app1/item/import` | `app1.item.import` | `app1.item.import` |
 
 - **UC3.7** Any of `path`, `name` and `perm` can be written explicitly and is then used exactly as written.
 - **UC3.8** A second page of the same class for one model writes `path`, `name` and `perm` explicitly.
@@ -97,15 +97,15 @@ project_name/
 
 ```python
 @route()
-class ItemGrid(GridPage, model=Item): ...
+class ItemGrid(GridView, model=Item): ...
 # /app1/item            app1.item.grid       app1.item.view
 
 @route(path="/app1/item/approval", name="app1.item.approval", perm="app1.item.approve")
-class ItemApprovalGrid(GridPage, model=Item): ...
+class ItemApprovalGrid(GridView, model=Item): ...
 # /app1/item/approval   app1.item.approval   app1.item.approve
 
 @route(path="/catalogue/products")
-class ProductGrid(GridPage, model=Product): ...
+class ProductGrid(GridView, model=Product): ...
 # /catalogue/products   app1.product.grid    app1.product.view
 ```
 
@@ -295,11 +295,11 @@ class ItemForm(ModelForm, model=Item):
 | Group | Components |
 |---|---|
 | Display | Text, Icon, Badge, Card, Alert, Tooltip, Stat, Skeleton |
-| Inputs | TextInput, NumberInput, Textarea, Select, MultiSelect, TreeSelect, Autocomplete, SegmentedControl, Radio, Checkbox, Switch, DatePicker, DateRangePicker, BarcodeInput |
+| Inputs | TextInput, NumberInput, Textarea, Select, MultiSelect, TreeSelect, Autocomplete, SegmentedControl, Radio, Checkbox, Switch, DatePickerInput, DateRangePicker, BarcodeInput |
 | Files | Dropzone, FileInput, FileButton |
 | Actions and navigation | Button, NavLink, Menu, Tabs, Pagination |
 | Layout | Stack, Flex, Splitter, Grid, Group, Divider |
-| Complex | Modal, Drawer, Toast, Page, BarChart, DonutChart, Table, PivotTable |
+| Complex | Modal, Drawer, Toast, BarChart, DonutChart, Table, PivotTable |
 
 ### Interaction scenarios
 
@@ -318,9 +318,9 @@ table = Table("items", queryset=select(Item)).filter_by(category_id=category)
 reset = Button("Reset").on_click(category.clear(), table.refresh())
 ```
 
-## 15. Common page behaviour
+## 15. Common view behaviour
 
-All pages are classes registered with `@route()`. `path`, `name` and `perm` are generated for standard model pages and written explicitly otherwise (see §3).
+All views are subclasses of `View` registered with `@route()`. `path`, `name` and `perm` are generated for standard model views and written explicitly otherwise (see §3).
 
 | Attribute | Meaning |
 |---|---|
@@ -378,8 +378,10 @@ filtering = {
 - **UC17.15** Save column order, width and pinning per user and grid, with a reset option.
 - **UC17.16** "Select all matching" passes the filter to the action, not only the loaded IDs.
 - **UC17.17** Large exports and bulk actions run as background tasks with progress.
-- **UC17.18** Provide a search box and empty, loading and error states.
+- **UC17.18** Provide a search box with search match highlighting in grid cells, and empty, loading and error states.
 - **UC17.19** Relationships used in `fields` and `grouping` are eager-loaded automatically; declare others in `load`.
+- **UC17.20** Virtualize table rows in the browser so large grids and infinite scroll stay responsive without DOM lag.
+- **UC17.21** Provide a visual nested group filter builder supporting AND/OR filter groups in addition to URL `where` queries.
 
 ### Infinite scroll with grouping
 
@@ -392,7 +394,7 @@ filtering = {
 
 ```python
 @route()
-class ItemGrid(GridPage, model=Item):
+class ItemGrid(GridView, model=Item):
     fields = ["name", "category", "price", "amount", "stock_badge"]
     filterable = ["name", "category.name", "status"]
     filtering = {"status": "active"}
@@ -421,7 +423,7 @@ class ItemGrid(GridPage, model=Item):
 
 ### Excel import
 
-`ImportPage` imports `.xlsx` files at `/{app}/{resource}/import` (name and perm `{app}.{resource}.import`, plus `create` or `update`).
+`ImportView` imports `.xlsx` files at `/{app}/{resource}/import` (name and perm `{app}.{resource}.import`, plus `create` or `update`).
 
 - Download a template, upload, preview errors per row, then confirm. Rows go through the form and service in one transaction; with `key`, matching records are updated.
 - Values follow the user's locale and time zone. Size is limited and large files run in the background.
@@ -446,6 +448,7 @@ class ItemGrid(GridPage, model=Item):
 - **UC19.6** Warn before leaving with unsaved changes.
 - **UC19.7** On update, report a conflict if someone else changed the record.
 - **UC19.8** Validation failures return status 422 and re-render the form with errors.
+- **UC19.9** Support creating multiple records at once when a scalar field is overridden with `MultiSelect` in `form_overrides`.
 
 ## 20. Delete page
 
@@ -460,17 +463,17 @@ class ItemGrid(GridPage, model=Item):
 
 Month (default), week and 3-day views with previous, next and today. Only `date_field` is required; `end_field` adds multi-day events, range selection and resizing. Click a day to create, drag to move (permission and validation apply), click an event to preview. Filters, ordering, color and shown fields are configurable. A side panel shows a timeline and undated records that can be dragged onto the calendar. Only the visible range is queried.
 
-## 22. Quick CRUD page
+## 22. Quick CRUD view
 
 - **UC22.1** One class provides grid, detail, create, update and delete views.
 - **UC22.2** Disable any view that is not needed.
 - **UC22.3** Paths, names and permissions are generated as in §3. `path` and `resource` can be overridden for all five views together.
 
-Individual views cannot be replaced. When configuration is not enough, write an ordinary page class.
+Individual views cannot be replaced. When configuration is not enough, write an ordinary view class.
 
 ```python
 @crud()
-class ItemView(CrudPage, model=Item):
+class ItemCrud(CrudView, model=Item):
     fields = ["name", "category", "price"]
     exclude_views = ["delete"]
 ```
@@ -523,7 +526,7 @@ Enabled per model (`ModelConfig(comments=True)`) for users who can view the reco
 
 ## 29. Escape hatches and integration
 
-Custom routes, middleware, views, templates, theme, CSS and JavaScript; direct SQLAlchemy and raw SQL; framework components in custom views. A mounted FastAPI app provides APIs and reuses the session, authentication, permissions and services; obox combines the lifespans.
+Custom routes, middleware, views, templates, theme, CSS and JavaScript; direct SQLAlchemy and raw SQL; framework components in custom views. A mounted FastAPI app (`obox.ext.fastapi.APIRouter`) provides APIs and reuses the session, authentication, permissions and services; obox combines the lifespans.
 
 ## 30. Security
 

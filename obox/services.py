@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from dataclasses import field as dc_field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 
-from .db import Model, SoftDeleteMixin, VersionMixin
+from .db import Model, SoftDeleteMixin, Stamped, VersionMixin
+from .fieldtypes import encode_pk, pk_condition
 
 if TYPE_CHECKING:
     from .core import Context
@@ -23,6 +24,7 @@ __all__ = [
     "RelatedImpact",
     "collect_related",
     "get_service",
+    "scoped_models",
 ]
 
 _SERVICE_REGISTRY: dict[type[Model], type[ModelService[Any]]] = {}
@@ -206,7 +208,11 @@ class ModelService[M: Model]:
         include_deleted: bool = False,
     ) -> M | None:
         active = self._get_ctx(ctx)
-        stmt = self.get_queryset(active, include_deleted=include_deleted).where(self.model.id == pk)
+        try:
+            cond = pk_condition(self.model, pk)
+        except (ValueError, TypeError):
+            return None
+        stmt = self.get_queryset(active, include_deleted=include_deleted).where(cond)
         return cast("M | None", await active.db.scalar(stmt))
 
     async def before_create(self, obj: M, data: Mapping[str, Any]) -> None:
@@ -243,6 +249,10 @@ class ModelService[M: Model]:
             if key in valid_cols and key != "id":
                 setattr(instance, key, value)
         await _call_hook(self.before_create, instance, data)
+        if isinstance(instance, Stamped) and getattr(instance, "created_by_id", None) is None:
+            uid = getattr(active.user, "id", None)
+            if uid is not None:
+                instance.created_by_id = uid
         active.db.add(instance)
         await active.db.flush()
         if model.__history__:
@@ -306,6 +316,9 @@ class ModelService[M: Model]:
         *,
         ctx: Context | None = None,
         soft: bool | None = None,
+        attachment_policy: str = "purge",
+        comment_policy: str = "keep",
+        history_policy: str = "keep",
     ) -> None:
         active = self._get_ctx(ctx)
         model = type(obj)
@@ -315,15 +328,35 @@ class ModelService[M: Model]:
             else (soft and isinstance(obj, SoftDeleteMixin))
         )
         old_snap = snapshot_model(obj) if model.__history__ else {}
+        pk_str = encode_pk(obj)
         await _call_hook(self.before_delete, obj)
         if use_soft and isinstance(obj, SoftDeleteMixin):
             obj.soft_delete()
             await active.db.flush()
             action = "soft_delete"
         else:
-            from .uploads import purge
+            if attachment_policy == "purge":
+                from .uploads import purge
 
-            await purge(active, obj)
+                await purge(active, obj)
+            if comment_policy == "purge":
+                from .comments import Comment
+
+                await active.db.execute(
+                    delete(Comment).where(
+                        Comment.table_name == model.__tablename__,
+                        Comment.record_id == pk_str,
+                    )
+                )
+            if history_policy == "purge":
+                from .history import HistoryEntry
+
+                await active.db.execute(
+                    delete(HistoryEntry).where(
+                        HistoryEntry.table_name == model.__tablename__,
+                        HistoryEntry.record_id == pk_str,
+                    )
+                )
             try:
                 await active.db.delete(obj)
                 await active.db.flush()
@@ -332,7 +365,7 @@ class ModelService[M: Model]:
                     "Cannot delete record because protected related records exist."
                 ) from exc
             action = "delete"
-        if model.__history__:
+        if model.__history__ and (action != "delete" or history_policy != "purge"):
             from .history import record_history
 
             await record_history(
@@ -394,3 +427,12 @@ def get_service[M: Model](model: type[M], ctx: Context | None = None) -> ModelSe
     if service_cls is None:
         service_cls = type(f"Default{model.__name__}Service", (ModelService,), {"model": model})
     return cast("ModelService[M]", service_cls(ctx=ctx))
+
+
+def scoped_models() -> set[type[Model]]:
+    """Return all models whose ModelService overrides `scope()`."""
+    return {
+        model
+        for model, svc_cls in _SERVICE_REGISTRY.items()
+        if vars(svc_cls).get("scope") is not None
+    }

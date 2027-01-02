@@ -16,26 +16,24 @@ import openpyxl
 import pytest
 from fastapi import Depends, FastAPI
 from obox import (
-    AnalyticsPage,
-    CalendarPage,
+    AnalyticsView,
+    CalendarView,
     CharField,
     Context,
-    CrudPage,
-    CurrentContext,
-    DeletePage,
-    DetailPage,
+    CrudView,
+    DeleteView,
+    DetailView,
     Form,
     FormError,
-    GridPage,
-    ImportPage,
+    GridView,
+    ImportView,
     InlineFormSet,
     IntegerField,
     ModelForm,
     Settings,
-    UpdatePage,
+    UpdateView,
     crud,
     grid,
-    require,
     route,
     task,
 )
@@ -48,6 +46,7 @@ from obox.comments import (
 from obox.components import render_partials
 from obox.db import Mapped, Model, ModelConfig, SoftDeleteMixin, col, fk, rel
 from obox.excel import export_xlsx, neutralize_formula
+from obox.ext.fastapi import CurrentContext, require
 from obox.history import HistoryEntry
 from obox.mail import MemoryEmailBackend
 from obox.query import Count, Sum
@@ -205,15 +204,15 @@ async def test_grid_annotate_display_actions_keyset_prefs_export_import_crud(
     bulk_selection_ids: list[int] = []
 
     @route(path="/reqapp/product", name="reqapp.product.grid")
-    class ProductGrid(GridPage):
+    class ProductGrid(GridView):
         model = ReqProduct
         fields = ["code", "name", "price", "double_price", "tag"]
-        filters = ["category_id", "code", "name"]
+        filterable = ["category_id", "code", "name"]
         search = ["code", "name"]
         ordering = ["code"]
         grouping = ["category_id"]
         group_summary = {"price": ["sum", "count"]}
-        page_size = 2
+        paginate_by = 2
 
         @grid.annotate(label="Double Price")
         def double_price(self):
@@ -233,46 +232,46 @@ async def test_grid_annotate_display_actions_keyset_prefs_export_import_crud(
             row_action_hits.append(obj.id)
 
     @route(path="/reqapp/product/import", name="reqapp.product.import")
-    class ProductImport(ImportPage):
+    class ProductImport(ImportView):
         model = ReqProduct
         fields = ["code", "name", "category_id", "price"]
         key = ["code"]
 
     @crud(path="/reqapp/cat")
-    class CategoryCrud(CrudPage):
+    class CategoryCrud(CrudView):
         model = ReqCategory
         fields = ["name"]
         exclude_views = ["delete"]
 
     @route(path="/reqapp/product/{id}", name="reqapp.product.detail")
-    class ProductDetail(DetailPage):
+    class ProductDetail(DetailView):
         model = ReqProduct
         fields = ["code", "name", "price", "category_id"]
 
     @route(path="/reqapp/product/{id}/update", name="reqapp.product.update")
-    class ProductUpdate(UpdatePage):
+    class ProductUpdate(UpdateView):
         model = ReqProduct
         fields = ["code", "name", "price", "category_id"]
 
     @route(path="/reqapp/product/{id}/delete", name="reqapp.product.delete")
-    class ProductDelete(DeletePage):
+    class ProductDelete(DeleteView):
         model = ReqProduct
         fields = ["code", "name"]
 
     @route(path="/reqapp/cat/{id}/delete", name="reqapp.cat.delete_explicit")
-    class CategoryDelete(DeletePage):
+    class CategoryDelete(DeleteView):
         model = ReqCategory
         fields = ["name"]
 
     @route(path="/reqapp/calendar", name="reqapp.product.calendar")
-    class ProductCalendar(CalendarPage):
+    class ProductCalendar(CalendarView):
         model = ReqProduct
         date_field = "start_date"
         end_field = "end_date"
         fields = ["code", "name"]
 
     @route(path="/reqapp/analytics", name="reqapp.product.analytics")
-    class ProductAnalytics(AnalyticsPage):
+    class ProductAnalytics(AnalyticsView):
         chart = c.DonutChart(title="By Category", data=ReqProduct, x="category_id", y=Count())
         pivot = c.PivotTable(
             title="Price Matrix",

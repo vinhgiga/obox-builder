@@ -172,83 +172,37 @@ def _apply_model_config(cls: type[Model], raw_cfg: object, *, soft_delete: bool)
         raise ValueError(f"{cls.__name__}: set either model_config['resource'] or 'source'")
     has_label = "label" in cfg
     if has_label:
-        val = cfg["label"]
-        if not isinstance(val, str):
-            raise TypeError(f"{cls.__name__}.model_config['label'] must be a str")
-        cls.__label__ = val
-    for cfg_key, dunder in (
-        ("table", "__tablename__"),
-        ("database", "__database__"),
-    ):
+        cls.__label__ = str(cfg["label"])
+    for cfg_key, dunder in (("table", "__tablename__"), ("database", "__database__")):
         if cfg_key in cfg:
-            val = cfg[cfg_key]
-            if not isinstance(val, str):
-                raise TypeError(f"{cls.__name__}.model_config[{cfg_key!r}] must be a str")
-            setattr(cls, dunder, val)
+            setattr(cls, dunder, str(cfg[cfg_key]))
     if "resource" in cfg or "source" in cfg:
-        res_key = "resource" if "resource" in cfg else "source"
-        val = cfg[res_key]
-        if not isinstance(val, str):
-            raise TypeError(f"{cls.__name__}.model_config[{res_key!r}] must be a str")
-        cls.__resource__ = val
-        cls.__source__ = val
+        val = str(cfg["resource"] if "resource" in cfg else cfg["source"])
+        cls.__resource__ = cls.__source__ = val
     if "ordering" in cfg:
-        raw_ord = cfg["ordering"]
-        if isinstance(raw_ord, (str, bytes)) or not isinstance(raw_ord, Sequence):
-            raise TypeError(f"{cls.__name__}.model_config['ordering'] must be a sequence of str")
-        cls.__ordering__ = [str(item) for item in cast("Sequence[object]", raw_ord)]
+        cls.__ordering__ = [str(item) for item in cfg["ordering"]]
     if "history" in cfg:
         cls.__history__ = bool(cfg["history"])
     if "history_exclude" in cfg:
-        raw_ex = cfg["history_exclude"]
-        if isinstance(raw_ex, (str, bytes)) or not isinstance(raw_ex, Collection):
-            raise TypeError(
-                f"{cls.__name__}.model_config['history_exclude'] must be a collection of str"
-            )
-        cls.__history_exclude__ = {str(x) for x in cast("Collection[object]", raw_ex)}
+        cls.__history_exclude__ = {str(x) for x in cfg["history_exclude"]}
     if "comments" in cfg:
         cls.__comments__ = bool(cfg["comments"])
     if "managed" in cfg:
         cls.__managed__ = bool(cfg["managed"])
     if "public_fields" in cfg:
-        raw_fields = cfg["public_fields"]
-        if isinstance(raw_fields, (str, bytes)) or not isinstance(raw_fields, Collection):
-            raise TypeError(
-                f"{cls.__name__}.model_config['public_fields'] must be a collection of str"
-            )
-        field_items = list(cast("Collection[object]", raw_fields))
-        if not all(isinstance(item, str) for item in field_items):
-            raise TypeError(
-                f"{cls.__name__}.model_config['public_fields'] must be a collection of str"
-            )
-        cls.__public_fields__ = set(cast("list[str]", field_items))
+        cls.__public_fields__ = {str(x) for x in cfg["public_fields"]}
 
     table_items: list[Any] = []
     tname = _table_name_for(cls)
     if "unique" in cfg:
-        raw_unique = cfg["unique"]
-        if isinstance(raw_unique, (str, bytes)) or not isinstance(raw_unique, Sequence):
-            raise TypeError(
-                f"{cls.__name__}.model_config['unique'] must be a sequence of field sequences"
-            )
-        for group in cast("Sequence[object]", raw_unique):
-            if isinstance(group, (str, bytes)) or not isinstance(group, Sequence) or not group:
-                raise ValueError(
-                    f"{cls.__name__}.model_config['unique'] entries must be "
-                    "non-empty field sequences"
-                )
-            cols = list(cast("Sequence[object]", group))
-            if not all(isinstance(col_name, str) and col_name for col_name in cols):
-                raise ValueError(
-                    f"{cls.__name__}.model_config['unique'] entries must contain "
-                    "non-empty str names"
-                )
-            col_names = cast("list[str]", cols)
+        for group in cfg["unique"]:
+            col_names = [str(c) for c in group]
+            if not col_names:
+                raise ValueError(f"{cls.__name__}.model_config['unique']: empty entry")
             if soft_delete:
-                idx_name = f"uq_{tname}_{'_'.join(col_names)}"
                 table_items.append(
                     Index(
-                        idx_name,
+                        f"uq_{tname}_{'_'.join(col_names)}",
                         *col_names,
                         unique=True,
                         postgresql_where=text("deleted_at IS NULL"),
@@ -258,20 +212,11 @@ def _apply_model_config(cls: type[Model], raw_cfg: object, *, soft_delete: bool)
             else:
                 table_items.append(UniqueConstraint(*col_names))
     if "indexes" in cfg:
-        raw_indexes = cfg["indexes"]
-        if isinstance(raw_indexes, (str, bytes)) or not isinstance(raw_indexes, Sequence):
-            raise TypeError(f"{cls.__name__}.model_config['indexes'] must be a sequence")
-        for idx_spec in cast("Sequence[object]", raw_indexes):
-            if isinstance(idx_spec, str):
-                col_names = [idx_spec]
-            elif isinstance(idx_spec, Sequence) and not isinstance(idx_spec, bytes):
-                col_names = [str(c) for c in cast("Sequence[object]", idx_spec)]
-            else:
-                raise ValueError(f"{cls.__name__}.model_config['indexes']: invalid entry")
+        for idx_spec in cfg["indexes"]:
+            col_names = [idx_spec] if isinstance(idx_spec, str) else [str(c) for c in idx_spec]
             if not col_names:
                 raise ValueError(f"{cls.__name__}.model_config['indexes']: empty entry")
-            idx_name = f"ix_{tname}_{'_'.join(col_names)}"
-            table_items.append(Index(idx_name, *col_names))
+            table_items.append(Index(f"ix_{tname}_{'_'.join(col_names)}", *col_names))
     if table_items:
         _merge_table_args(cls, table_items)
     return has_label
@@ -573,10 +518,6 @@ class Model(DeclarativeBase):
 
     def __str__(self) -> str:
         return str(getattr(self, "name", self.id))
-
-    @classmethod
-    def scope(cls, ctx: Any) -> Any:
-        return None
 
 
 def col(

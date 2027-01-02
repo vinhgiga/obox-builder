@@ -4,7 +4,7 @@
 {% block view_attrs %}data-config='{{ config|tojson }}' data-page="{{ page }}" data-total="{{ total.total_rows }}" data-size="{{ size }}"{% if next_cursor_url %} data-next-cursor="{{ next_cursor_url }}"{% endif %}{% endblock %}
 {% block toolbar %}
   {% for key,title,glyph in [('fields','Hide fields','ti-eye-off'),('filter','Filter','ti-filter'),('group','Group','ti-layout-list'),('sort','Sort','ti-arrows-sort'),('find','Search table','ti-search')] %}
-  {% if key!='filter' or view.filters or view.filterable %}
+  {% if key!='filter' or view.filterable %}
   <details data-menu="{{ key }}" name="grid-menu">
     <summary title="{{ _(title) }}" aria-label="{{ _(title) }}">{{ icon(glyph) }}{% if key!='find' %}<span class="tool-label">{{ _(title) }}</span>{% endif %}<span class="tool-count">{{ '1' if key=='find' and ctx.params.get('q') }}</span></summary>
     <div class="grid-panel">

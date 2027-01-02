@@ -21,17 +21,18 @@ from starlette.responses import Response
 
 from .db import Mapped, Model, ModelConfig, col, fk, utcnow
 from .mail import send_mail
+from .services import ModelService
 from .sessions import revoke_user_sessions
 from .settings import build_backend, import_string
 from .ui import Link
 from .views import (
     AppConfig,
-    CreatePage,
-    DeletePage,
-    DetailPage,
-    GridPage,
+    CreateView,
+    DeleteView,
+    DetailView,
+    GridView,
     Menu,
-    UpdatePage,
+    UpdateView,
     route,
 )
 
@@ -606,20 +607,47 @@ async def login(
     return redirect(ctx, next_url)
 
 
+class UserService(ModelService[User], model=User):
+    async def after_create(self, obj: User) -> None:
+        ctx = self._get_ctx()
+        if "auth.user_roles." + str(id(obj)) in ctx.memo:
+            await save_user_roles(ctx, obj)
+
+    async def after_update(self, obj: User) -> None:
+        ctx = self._get_ctx()
+        if "auth.user_roles." + str(id(obj)) in ctx.memo:
+            await save_user_roles(ctx, obj)
+
+
+class RoleService(ModelService[Role], model=Role):
+    async def after_create(self, obj: Role) -> None:
+        ctx = self._get_ctx()
+        if "auth.role_permissions." + str(id(obj)) in ctx.memo:
+            await save_role_permissions(ctx, obj)
+
+    async def after_update(self, obj: Role) -> None:
+        ctx = self._get_ctx()
+        if "auth.role_permissions." + str(id(obj)) in ctx.memo:
+            await save_role_permissions(ctx, obj)
+
+    async def before_delete(self, obj: Role) -> None:
+        await check_roles(self._get_ctx(), {obj.id})
+
+
 @route()
-class Users(GridPage, model=User):
+class Users(GridView, model=User):
     label = "Users"
     fields = ["username", "display_name", "email", "is_active", "is_superuser"]
     search = ["username", "display_name", "email"]
 
 
 @route()
-class UserRead(DetailPage, model=User):
+class UserRead(DetailView, model=User):
     fields = ["username", "display_name", "email", "is_active", "is_superuser"]
 
 
 @route()
-class UserCreate(CreatePage, model=User):
+class UserCreate(CreateView, model=User):
     fields = ["username", "display_name", "email", "is_active"]
     template_name = "user_admin.html"
 
@@ -629,12 +657,9 @@ class UserCreate(CreatePage, model=User):
     async def clean(self, ctx: Context, obj: User) -> None:
         await save_user(ctx, obj, creating=True)
 
-    async def after_create(self, ctx: Context, obj: User) -> None:
-        await save_user_roles(ctx, obj)
-
 
 @route()
-class UserUpdate(UpdatePage, model=User):
+class UserUpdate(UpdateView, model=User):
     fields = ["is_superuser", "username", "display_name", "email", "is_active"]
     readonly_fields = ["is_superuser"]
     template_name = "user_admin.html"
@@ -645,12 +670,9 @@ class UserUpdate(UpdatePage, model=User):
     async def clean(self, ctx: Context, obj: User) -> None:
         await save_user(ctx, obj, creating=False)
 
-    async def after_update(self, ctx: Context, obj: User) -> None:
-        await save_user_roles(ctx, obj)
-
 
 @route()
-class Roles(GridPage, model=Role):
+class Roles(GridView, model=Role):
     label = "Roles"
     fields = ["name"]
     search = ["name"]
@@ -658,27 +680,12 @@ class Roles(GridPage, model=Role):
 
 
 @route()
-class RoleRead(DetailPage, model=Role):
+class RoleRead(DetailView, model=Role):
     fields = ["name"]
 
 
 @route()
-class RoleCreate(CreatePage, model=Role):
-    fields = ["name"]
-    template_name = "role_admin.html"
-
-    async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
-        return await role_context(ctx, ctx.obj)
-
-    async def clean(self, ctx: Context, obj: Role) -> None:
-        await queue_role_permissions(ctx, obj)
-
-    async def after_create(self, ctx: Context, obj: Role) -> None:
-        await save_role_permissions(ctx, obj)
-
-
-@route()
-class RoleUpdate(UpdatePage, model=Role):
+class RoleCreate(CreateView, model=Role):
     fields = ["name"]
     template_name = "role_admin.html"
 
@@ -688,14 +695,22 @@ class RoleUpdate(UpdatePage, model=Role):
     async def clean(self, ctx: Context, obj: Role) -> None:
         await queue_role_permissions(ctx, obj)
 
-    async def after_update(self, ctx: Context, obj: Role) -> None:
-        await save_role_permissions(ctx, obj)
+
+@route()
+class RoleUpdate(UpdateView, model=Role):
+    fields = ["name"]
+    template_name = "role_admin.html"
+
+    async def context(self, ctx: Context, queryset: Any) -> dict[str, Any]:
+        return await role_context(ctx, ctx.obj)
+
+    async def clean(self, ctx: Context, obj: Role) -> None:
+        await queue_role_permissions(ctx, obj)
 
 
 @route()
-class RoleDelete(DeletePage, model=Role):
-    async def before_delete(self, ctx: Context, obj: Role) -> None:
-        await check_roles(ctx, {obj.id})
+class RoleDelete(DeleteView, model=Role):
+    pass
 
 
 async def user_context(ctx: Context, obj: User) -> dict[str, Any]:

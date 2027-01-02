@@ -1,16 +1,19 @@
 from datetime import UTC, datetime, time, timedelta
 
 from dateutil.rrule import rrulestr
-from obox import ValidationError
+from obox import ModelService, ValidationError
 from obox.db import reorder
 from obox.query import Predicate, Today
 from obox.uploads import purge
 from sqlalchemy import inspect
 
-from .models import Execution, ExecutionItem, Schedule, TemplateItem
+from .models import Execution, ExecutionItem, Schedule, Template, TemplateItem
 
 
-class TemplateService:
+class TemplateService(ModelService[Template], model=Template):
+    async def before_update(self, obj, data):
+        await self.prepare_orders(self._get_ctx(), obj)
+
     @staticmethod
     async def prepare_orders(ctx, template):
         # Free occupied positions before swapping rows or reusing a deleted position.
@@ -23,13 +26,22 @@ class TemplateService:
         await reorder(ctx.db, template.items, field="order")
 
 
-class ExecutionService:
+class ExecutionService(ModelService[Execution], model=Execution):
     ALL_OK = Predicate({"items": {"some": {}, "every": {"status": "OK"}}})
     OVERDUE = Predicate({"planned_date": {"lt": Today()}, "check_date": None})
     DUE_TODAY = Predicate({"planned_date": Today(), "check_date": None})
     PENDING = Predicate({"check_date": {"not": None}, "approved_at": None})
     APPROVED = Predicate({"approved_at": {"not": None}})
     APPROVABLE = PENDING & Predicate({"items": {"some": {}, "every": {"status": {"not": None}}}})
+
+    def scope(self, user):
+        ctx = self._get_ctx()
+        if not ctx.has_perm("checksheet.execution.all"):
+            return {"created_by_id": user.id}
+        return None
+
+    async def after_create(self, obj):
+        await self.create_items(self._get_ctx(), obj)
 
     @staticmethod
     async def create_items(ctx, execution):
@@ -65,7 +77,12 @@ class ExecutionService:
         }
 
 
-class ScheduleService:
+class ScheduleService(ModelService[Schedule], model=Schedule):
+    async def after_create(self, obj):
+        await self.generate(self._get_ctx(), obj)
+
+    async def before_delete(self, obj):
+        await self.purge_future(self._get_ctx(), obj)
     @staticmethod
     async def add_schedules(ctx, queryset, *, template_id, interval_pattern):
         for item in await ctx.db.scalars(queryset):

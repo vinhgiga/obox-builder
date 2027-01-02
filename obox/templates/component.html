@@ -42,7 +42,7 @@
 {% elif kind=='NumberInput' %}
 {% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
 <input id="input-{{ c.name }}" type="number" class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}"{% if has_initial and initial_value is not none %} value="{{ initial_value }}"{% endif %}{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} {{ 'required' if c.required }}>
-{% elif kind in ('Radio','RadioGroup') %}
+{% elif kind=='Radio' %}
 {{ radio_group(name, options, label=c.label, value=(initial_value if has_initial else ctx.params.get(name, c.default)), description=c.description,
                option_descriptions=c.option_descriptions, required=c.required, id="radio-" ~ c.name, show_label=show_label) }}
 {% elif kind=='SegmentedControl' %}
@@ -54,7 +54,7 @@
   {% endfor %}</div>
 </div>
 {% elif kind=='Save' %}
-<button type="submit" name="intent" value="{{ c.name }}"{% if record_form %} form="record-form"{% endif %}{% if when_disabled|default(false) %} disabled{% endif %}{% if when_rule is defined %} data-when='{{ when_rule|tojson }}' data-when-message="{{ when_message }}"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}">{{ caption() if c.label else (leading() ~ _('Save')) }}</button>
+<button type="submit" name="intent" value="{{ c.name }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius, c.classes|default('')) }}">{{ caption() if c.label else (leading() ~ _('Save')) }}</button>
 {% elif kind=='Button' %}
 <button type="{{ c.type }}"{% if record_form %} form="record-form"{% endif %} class="{{ button_classes(c.color, c.variant, c.size, c.radius) }}"
         {% if client_actions|default([]) %}data-actions='{{ client_actions|tojson }}'
@@ -62,10 +62,10 @@
         {% elif clear_params|default([]) %}data-clear='{{ clear_params|tojson }}'
         {% elif c.onclick %}hx-post="{{ ctx.component_url(c.name) }}" hx-swap="none"{% if include %} hx-include="{{ include }}"{% endif %}
         {% elif c.client %}onclick="{{ c.client }}"{% endif %}>{{ caption() }}</button>
-{% elif kind in ('DatePicker','DatePickerInput') and c.mode=='single' %}
+{% elif kind=='DatePickerInput' and c.mode=='single' %}
 {% if c.label and show_label %}<label class="form-label" for="input-{{ c.name }}">{{ _(c.label) }}{% if c.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
 {{ datepicker('date', c.label or c.name, value=(initial_value if has_initial else none), name=name, id=('input-' ~ c.name) if (c.label and show_label) else none, required=c.required) }}
-{% elif kind in ('DatePicker','DatePickerInput','DateRangePicker') %}<div class="d-flex flex-wrap gap-1" data-date-range>{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
+{% elif kind in ('DatePickerInput','DateRangePicker') %}<div class="d-flex flex-wrap gap-1" data-date-range>{% for preset in c.presets %}<button type="button" class="btn text-nowrap" data-period="{{ preset }}">{{ _('This month') if preset=='this_month' else _('Last month') }}</button>{% endfor %}{% for key in ['start','end'] %}{{ datepicker('date', c.label or c.name, name=name ~ '-' ~ key, required=c.required) }}{% endfor %}</div>
 {% elif kind=='Autocomplete' %}<input class="form-control {{ input_classes(c.size, c.radius) }}" name="{{ name }}" list="opts-{{ c.name }}"{% if c.placeholder %} placeholder="{{ _(c.placeholder) }}"{% endif %} hx-get="{{ ctx.component_url(c.name,options=true) }}" hx-trigger="{{ 'focus once, ' if not c.min_chars else '' }}input changed delay:300ms" hx-target="#opts-{{ c.name }}" hx-swap="innerHTML"><datalist id="opts-{{ c.name }}"></datalist>
 {% elif kind=='TreeSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":(initial_value if has_initial else ctx.params.getlist(name)),"required":c.required} %}{{ tree_select(field, nodes, c.placeholder or _('All'), c.searchable, show_label=show_label) }}
 {% elif kind=='MultiSelect' %}{% set field={"name":name,"label":c.label or c.name,"value":(initial_value if has_initial else ctx.params.getlist(name)),"required":c.required} %}{{ multi_select(field, options, c.placeholder or _('All'), show_label=show_label) }}
