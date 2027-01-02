@@ -145,25 +145,15 @@ class TestApp:
                         for name, m in self.reg.database.models.items()
                         if self.reg.database.aliases[name] == alias
                     ]
-                    if alias == "default":
+                    if alias == "default" or tables:
                         target_tables: list[Table] | None = tables or None
 
-                        def _create_default(
-                            sync_conn: Any,
-                            tbls: list[Table] | None = target_tables,
+                        def _create_tables(
+                            sync_conn: Any, tbls: list[Table] | None = target_tables
                         ) -> None:
                             Model.metadata.create_all(sync_conn, tables=tbls)
 
-                        await conn.run_sync(_create_default)
-                    elif tables:
-
-                        def _create_extra(
-                            sync_conn: Any,
-                            tbls: list[Table] = tables,
-                        ) -> None:
-                            Model.metadata.create_all(sync_conn, tables=tbls)
-
-                        await conn.run_sync(_create_extra)
+                        await conn.run_sync(_create_tables)
             await auth.sync(self.reg)
             self.client = httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=self.app),

@@ -443,7 +443,6 @@ def navigation(ctx: Context) -> None:
 
 async def verify_csrf(ctx: Context) -> None:
     req = ctx.request
-    # Bearer API token requests skip CSRF (§24, §30)
     if getattr(req.state, "is_bearer", False) and ctx.api_token is not None:
         return
     content_type = req.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -451,11 +450,7 @@ async def verify_csrf(ctx: Context) -> None:
     if is_form:
         ctx.form = await req.form()
     token: object = req.headers.get("X-CSRF-Token") or (ctx.form.get("csrf", "") if is_form else "")
-    expected = ""
-    if ctx.session is not None:
-        expected = str(ctx.session.get("csrf", ""))
-    elif isinstance(req.scope.get("session"), dict):
-        expected = str(req.scope["session"].get("csrf", ""))
+    expected = ctx.csrf_token()
     if (
         not expected
         or not isinstance(token, str)

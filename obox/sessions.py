@@ -118,11 +118,18 @@ class SessionData(MutableMapping[str, Any]):
         return dict(self._data)
 
 
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+
+
 class SessionBackend:
     """Abstract HTTP session persistence backend (§9)."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+
+    def _max_life(self, remember: bool) -> int:
+        return self.settings.SESSION_REMEMBER_MAX if remember else self.settings.SESSION_MAX
 
     async def load(self, cookie_value: str | None) -> SessionData:
         raise NotImplementedError
@@ -149,24 +156,12 @@ class DatabaseSessionBackend(SessionBackend):
             )
             if rec is None:
                 return SessionData()
-            created = (
-                rec.created_at.replace(tzinfo=UTC)
-                if rec.created_at.tzinfo is None
-                else rec.created_at
+            created, last_active, expires = (
+                _as_utc(rec.created_at),
+                _as_utc(rec.last_active_at),
+                _as_utc(rec.expires_at),
             )
-            last_active = (
-                rec.last_active_at.replace(tzinfo=UTC)
-                if rec.last_active_at.tzinfo is None
-                else rec.last_active_at
-            )
-            expires = (
-                rec.expires_at.replace(tzinfo=UTC)
-                if rec.expires_at.tzinfo is None
-                else rec.expires_at
-            )
-            max_life = (
-                self.settings.SESSION_REMEMBER_MAX if rec.remember_me else self.settings.SESSION_MAX
-            )
+            max_life = self._max_life(rec.remember_me)
             if (
                 now >= expires
                 or (now - last_active).total_seconds() > self.settings.SESSION_IDLE
@@ -179,11 +174,7 @@ class DatabaseSessionBackend(SessionBackend):
                 payload = cast("dict[str, Any]", json.loads(rec.data_json))
             except ValueError:
                 payload = {}
-            session = SessionData(
-                payload,
-                session_key=rec.session_key,
-                remember_me=rec.remember_me,
-            )
+            session = SessionData(payload, session_key=rec.session_key, remember_me=rec.remember_me)
             if (now - last_active).total_seconds() >= max(60, self.settings.SESSION_IDLE / 4):
                 rec.last_active_at = now
                 rec.expires_at = min(
@@ -215,12 +206,7 @@ class DatabaseSessionBackend(SessionBackend):
                 return session.session_key, None
             key = session.session_key or secrets.token_urlsafe(32)
             session.session_key = key
-            max_life = (
-                self.settings.SESSION_REMEMBER_MAX
-                if session.remember_me
-                else self.settings.SESSION_MAX
-            )
-            idle = self.settings.SESSION_IDLE
+            max_life, idle = self._max_life(session.remember_me), self.settings.SESSION_IDLE
             ttl = max_life if session.remember_me else min(max_life, idle)
             expires = now + timedelta(seconds=ttl)
             uid_raw = session.get("uid")
@@ -240,11 +226,8 @@ class DatabaseSessionBackend(SessionBackend):
                     )
                 )
             else:
-                rec.user_id = user_id
-                rec.data_json = encoded
-                rec.remember_me = session.remember_me
-                rec.last_active_at = now
-                rec.expires_at = expires
+                rec.user_id, rec.data_json, rec.remember_me = user_id, encoded, session.remember_me
+                rec.last_active_at, rec.expires_at = now, expires
             await db.commit()
             return key, ttl if session.remember_me else idle
 
@@ -269,10 +252,10 @@ class CookieSessionBackend(SessionBackend):
             return SessionData()
         now = time.time()
         remember = bool(data.get("_remember", False))
-        max_life = self.settings.SESSION_REMEMBER_MAX if remember else self.settings.SESSION_MAX
-        start = float(data.get("start", now))
-        active = float(data.get("active", now))
-        if now - start > max_life or now - active > self.settings.SESSION_IDLE:
+        if (
+            now - float(data.get("start", now)) > self._max_life(remember)
+            or now - float(data.get("active", now)) > self.settings.SESSION_IDLE
+        ):
             return SessionData()
         return SessionData(data, remember_me=remember)
 
@@ -281,30 +264,24 @@ class CookieSessionBackend(SessionBackend):
             return None, 0
         if not session.modified and not session.rotated:
             return None, None
-        payload = session.as_dict()
-        payload["_remember"] = session.remember_me
-        payload.setdefault("start", time.time())
-        payload["active"] = time.time()
+        payload = {**session.as_dict(), "_remember": session.remember_me, "active": time.time()}
+        payload.setdefault("start", payload["active"])
         raw = b64encode(json.dumps(payload, default=str).encode("utf-8"))
         signed = self._signer.sign(raw).decode("utf-8")
-        max_age = (
+        return signed, (
             self.settings.SESSION_REMEMBER_MAX
             if session.remember_me
             else self.settings.SESSION_IDLE
         )
-        return signed, max_age
 
 
 def build_session_backend(settings: Settings, database: Database) -> SessionBackend:
     spec = settings.SESSION_BACKEND
-    if isinstance(spec, str):
-        if spec == "database":
-            return DatabaseSessionBackend(settings, database)
-        if spec == "cookie":
-            return CookieSessionBackend(settings)
-        backend = build_backend(spec)
-    else:
-        backend = build_backend(spec)
+    if spec == "database":
+        return DatabaseSessionBackend(settings, database)
+    if spec == "cookie":
+        return CookieSessionBackend(settings)
+    backend = build_backend(spec)
     if not isinstance(backend, SessionBackend):
         raise TypeError("SESSION_BACKEND must extend obox.sessions.SessionBackend")
     return backend

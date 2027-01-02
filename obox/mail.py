@@ -66,27 +66,6 @@ class EmailBackend:
         raise NotImplementedError
 
 
-class ConsoleEmailBackend(EmailBackend):
-    """Development email backend that logs emails and records them in memory."""
-
-    def __init__(self, settings: Settings | None = None, **options: Any) -> None:
-        super().__init__(settings, **options)
-        self.outbox: list[EmailMessage] = []
-
-    async def send(self, messages: Sequence[EmailMessage]) -> int:
-        default_from = self.settings.DEFAULT_FROM_EMAIL if self.settings else "noreply@localhost"
-        for msg in messages:
-            self.outbox.append(msg)
-            logger.info(
-                "EMAIL from=%s to=%s subject=%s\n%s",
-                msg.from_email or default_from,
-                msg.to,
-                msg.subject,
-                msg.body,
-            )
-        return len(messages)
-
-
 class MemoryEmailBackend(EmailBackend):
     """In-memory email backend useful for tests."""
 
@@ -97,6 +76,22 @@ class MemoryEmailBackend(EmailBackend):
     async def send(self, messages: Sequence[EmailMessage]) -> int:
         self.outbox.extend(messages)
         return len(messages)
+
+
+class ConsoleEmailBackend(MemoryEmailBackend):
+    """Development email backend that logs emails and records them in memory."""
+
+    async def send(self, messages: Sequence[EmailMessage]) -> int:
+        default_from = self.settings.DEFAULT_FROM_EMAIL if self.settings else "noreply@localhost"
+        for msg in messages:
+            logger.info(
+                "EMAIL from=%s to=%s subject=%s\n%s",
+                msg.from_email or default_from,
+                msg.to,
+                msg.subject,
+                msg.body,
+            )
+        return await super().send(messages)
 
 
 class SMTPEmailBackend(EmailBackend):
@@ -135,13 +130,14 @@ class SMTPEmailBackend(EmailBackend):
 
 def build_email_backend(settings: Settings) -> EmailBackend:
     spec = settings.effective_email_backend()
+    builtins: dict[str, type[EmailBackend]] = {
+        "console": ConsoleEmailBackend,
+        "memory": MemoryEmailBackend,
+        "smtp": SMTPEmailBackend,
+    }
     if isinstance(spec, str):
-        if spec == "console":
-            return ConsoleEmailBackend(settings)
-        if spec == "memory":
-            return MemoryEmailBackend(settings)
-        if spec == "smtp":
-            return SMTPEmailBackend(settings)
+        if cls := builtins.get(spec):
+            return cls(settings)
         backend = build_backend({"NAME": spec, "OPTIONS": {"settings": settings}})
     else:
         opts = {"settings": settings, **spec.get("OPTIONS", {})}

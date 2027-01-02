@@ -129,13 +129,18 @@ async def add_comment(
     return comment
 
 
-async def edit_comment(ctx: Context, comment_id: int, body: str) -> Comment:
+async def _load_editable_comment(ctx: Context, comment_id: int) -> Comment:
     user = ctx.require_user()
     comment = await ctx.db.get(Comment, comment_id)
     if comment is None or comment.is_deleted:
         raise HTTPException(404)
     if comment.author_id != user.id and not ctx.has_perm("obox.comment.moderate"):
         raise HTTPException(403)
+    return comment
+
+
+async def edit_comment(ctx: Context, comment_id: int, body: str) -> Comment:
+    comment = await _load_editable_comment(ctx, comment_id)
     cleaned = normalize_nfc(body).strip()
     if not cleaned:
         raise HTTPException(422, "Comment cannot be empty.")
@@ -146,12 +151,7 @@ async def edit_comment(ctx: Context, comment_id: int, body: str) -> Comment:
 
 
 async def delete_comment(ctx: Context, comment_id: int) -> Comment:
-    user = ctx.require_user()
-    comment = await ctx.db.get(Comment, comment_id)
-    if comment is None or comment.is_deleted:
-        raise HTTPException(404)
-    if comment.author_id != user.id and not ctx.has_perm("obox.comment.moderate"):
-        raise HTTPException(403)
+    comment = await _load_editable_comment(ctx, comment_id)
     comment.is_deleted = True
     comment.updated_at = utcnow()
     await ctx.db.flush()

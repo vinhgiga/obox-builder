@@ -655,27 +655,27 @@ class LayoutNode(metaclass=_LayoutMeta):
 
 
 @dataclass(kw_only=True, eq=False)
-class Stack(LayoutNode):
+class _FlexLayout(LayoutNode):
+    gap: Gap = "sm"
+    align: Align | None = None
+    justify: Justify | None = None
+    wrap: bool = True
+
+
+@dataclass(kw_only=True, eq=False)
+class Stack(_FlexLayout):
     gap: Gap = "md"
-    align: Align | None = None
-    justify: Justify | None = None
+    wrap: bool = False
 
 
 @dataclass(kw_only=True, eq=False)
-class Flex(LayoutNode):
-    gap: Gap = "sm"
+class Flex(_FlexLayout):
     direction: Literal["row", "column"] = "row"
-    align: Align | None = None
-    justify: Justify | None = None
-    wrap: bool = True
 
 
 @dataclass(kw_only=True, eq=False)
-class Group(LayoutNode):
-    gap: Gap = "sm"
+class Group(_FlexLayout):
     align: Align | None = "center"
-    justify: Justify | None = None
-    wrap: bool = True
 
 
 @dataclass(kw_only=True, eq=False)
@@ -720,27 +720,24 @@ class Card(LayoutNode):
 
 
 @dataclass(kw_only=True, eq=False)
-class Modal(LayoutNode):
+class _OverlayNode(LayoutNode):
     id: str = ""
     title: str = ""
     size: Size = "md"
-    closedby: Literal["closerequest", "any", "none"] = "closerequest"
 
     def __post_init__(self) -> None:
         if not self.id:
-            self.id = f"modal-{_slug_name(self.title)}"
+            self.id = f"{type(self).__name__.lower()}-{_slug_name(self.title)}"
 
 
 @dataclass(kw_only=True, eq=False)
-class Drawer(LayoutNode):
-    id: str = ""
-    title: str = ""
-    position: Literal["left", "right", "top", "bottom"] = "right"
-    size: Size = "md"
+class Modal(_OverlayNode):
+    closedby: Literal["closerequest", "any", "none"] = "closerequest"
 
-    def __post_init__(self) -> None:
-        if not self.id:
-            self.id = f"drawer-{_slug_name(self.title)}"
+
+@dataclass(kw_only=True, eq=False)
+class Drawer(_OverlayNode):
+    position: Literal["left", "right", "top", "bottom"] = "right"
 
 
 @dataclass(eq=False)

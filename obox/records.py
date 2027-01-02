@@ -15,7 +15,13 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from . import ui
 from .comments import list_comments
-from .components import build_tree, tree_values
+from .components import (
+    attr_value,
+    choice_text,
+    load_tree_nodes,
+    search_autocomplete,
+    tree_values,
+)
 from .core import ValidationError, call
 from .db import Choices, SoftDeleteMixin, Stamped, VersionMixin
 from .fieldtypes import decode_pk, encode_pk, pk_columns, pk_condition
@@ -62,18 +68,6 @@ class RecordForm:
 
     def __getitem__(self, name: str) -> dict[str, Any]:
         return self._fields[name]
-
-
-def _raw_value(obj: Any, dotted: str) -> Any:
-    for part in dotted.split("."):
-        if obj is None:
-            return None
-        obj = getattr(obj, part)
-    return obj
-
-
-def _label_text(raw: Any) -> str:
-    return "" if raw is None else str(getattr(raw, "label", raw))
 
 
 def _valid_int_id(raw: str) -> int | None:
@@ -166,7 +160,7 @@ async def choices(
         if text:
             load_stmt = load_stmt.options(*loaders(target, [text]))
         ctx.memo[cache] = [
-            (str(x.id), _label_text(_raw_value(x, text)) if text else str(x))
+            (str(x.id), choice_text(attr_value(x, text)) if text else str(x))
             for x in await ctx.db.scalars(load_stmt)
         ]
     options: list[tuple[str, str]] = ctx.memo[cache]
@@ -178,27 +172,18 @@ async def choices(
         return options
     if ctx.params.get("_options") == lookup and "matches" not in ctx.memo:
         term = ctx.params.get("q", "").strip()
-        ctx.memo["matches"] = []
-        if len(term) >= getattr(widget, "min_chars", ui.Autocomplete.min_chars):
-            search_col = text or next(
-                (k for k in ("name", "display_name", "title", "code") if k in fields(target)), None
+        ctx.memo["matches"] = (
+            await search_autocomplete(
+                ctx,
+                target,
+                term,
+                text=text,
+                limit=getattr(widget, "limit", ui.Autocomplete.limit),
+                base=base_stmt,
             )
-            if search_col:
-                rels, col_expr = path(target, search_col)
-                for rel in rels:
-                    stmt = stmt.outerjoin(rel)
-                stmt = stmt.where(col_expr.icontains(term, autoescape=True))
-            elif (parsed := _valid_int_id(term)) is not None:
-                stmt = stmt.where(target.id == parsed)
-            else:
-                return None
-            stmt = stmt.limit(getattr(widget, "limit", ui.Autocomplete.limit))
-            if text:
-                stmt = stmt.options(*loaders(target, [text]))
-            ctx.memo["matches"] = [
-                (x.id, _label_text(_raw_value(x, text)) if text else str(x))
-                for x in await ctx.db.scalars(stmt)
-            ]
+            if len(term) >= getattr(widget, "min_chars", ui.Autocomplete.min_chars)
+            else []
+        )
     return None
 
 
@@ -232,51 +217,24 @@ async def multi_choices(
             return [], [], {str(pk) for pk in valid}
         text = widget.text
         if isinstance(widget, ui.TreeSelect):
-            groups = widget.group_columns()
-            if text:
-                cols = list(dict.fromkeys([*groups, text, "id"]))
-                q = Query(target, select=cols, order_by=cols).compile(ctx, base=base_stmt)
-                rows = (await ctx.db.execute(q)).mappings()
-                nodes = build_tree(
-                    [
-                        (
-                            tuple(_label_text(row[g]) for g in groups),
-                            str(row["id"]),
-                            _label_text(row[text]),
-                        )
-                        for row in rows
-                    ]
-                )
-            else:
-                q = (
-                    Query(target, order_by=[*groups, "id"])
-                    .compile(ctx, base=base_stmt)
-                    .options(*loaders(target, groups))
-                )
-                nodes = build_tree(
-                    [
-                        (
-                            tuple(_label_text(_raw_value(row, g)) for g in groups),
-                            str(row.id),
-                            str(row),
-                        )
-                        for row in await ctx.db.scalars(q)
-                    ]
-                )
-            return [], nodes, set()
-        order = [text, "id"] if text else ["id"]
-        q = Query(target, order_by=order).compile(ctx, base=base_stmt)
+            return (
+                [],
+                await load_tree_nodes(
+                    ctx, target, widget.group_columns(), text=text, base=base_stmt
+                ),
+                set(),
+            )
+        q = Query(target, order_by=[text, "id"] if text else ["id"]).compile(ctx, base=base_stmt)
         if text:
             q = q.options(*loaders(target, [text]))
         opts = [
-            (str(x.id), _label_text(_raw_value(x, text)) if text else str(x))
+            (str(x.id), choice_text(attr_value(x, text)) if text else str(x))
             for x in await ctx.db.scalars(q)
         ]
         return opts, [], {k for k, _ in opts}
     base_options = enum_options or [(str(x), str(x)) for x in column.info.get("choices") or ()]
     if isinstance(widget, ui.TreeSelect):
-        nodes = [{"value": k, "label": v} for k, v in base_options]
-        return [], nodes, {k for k, _ in base_options}
+        return [], [{"value": k, "label": v} for k, v in base_options], {k for k, _ in base_options}
     return base_options, [], {k for k, _ in base_options}
 
 
@@ -654,6 +612,7 @@ async def record(ctx: Context) -> Response:
 
     save = post and not readonly
     active_model_form: ModelForm | None = None
+    failed_form: ModelForm | None = None
     if save and v.form_class is not None and issubclass(v.form_class, ModelForm):
         active_model_form = v.form_class(
             ctx.form, instance=obj if mode == "update" else None, ctx=ctx
@@ -671,46 +630,19 @@ async def record(ctx: Context) -> Response:
                     )
                 )
                 raise ValidationError(msg, field=first_f)
-            form_controls = await inputs(
-                ctx,
-                obj,
-                list(active_model_form.form_fields.keys()),
-                readonly=False,
-                save=False,
-                widgets=v.form_overrides,
-                readonly_fields=v.readonly_fields,
-            )
-            for ctrl in form_controls:
-                cname = ctrl["name"]
-                if cname in active_model_form.bound_data:
-                    ctrl["val"] = active_model_form.bound_data[cname]
-                if cname in active_model_form.errors:
-                    ctrl["errors"] = active_model_form.errors[cname]
-            resp = await render(
-                ctx,
-                "record.html",
-                obj=obj,
-                form=RecordForm(form_controls),
-                field_sections=[
-                    {"title": None, "description": "", "rows": [[f] for f in form_controls]}
-                ],
-                groups=[],
-                readonly=False,
-                can_update=can_update,
-                can_delete=can_delete,
-                form_errors=active_model_form.errors,
-                non_field_errors=active_model_form.non_field_errors,
-                record_list=link(ctx, m, "grid") if mode in ("detail", "update") else None,
-                mode=mode,
-            )
-            resp.status_code = 422
-            return resp
-        for col_name, val in active_model_form.writable_data().items():
-            setattr(obj, col_name, val)
+            failed_form = active_model_form
+            post = save = False
+        else:
+            for col_name, val in active_model_form.writable_data().items():
+                setattr(obj, col_name, val)
 
     names = declared_names
     if names is None:
-        if v.form_class is not None and issubclass(v.form_class, ModelForm) and v.form_class.fields:
+        if failed_form is not None:
+            names = list(failed_form.form_fields.keys())
+        elif (
+            v.form_class is not None and issubclass(v.form_class, ModelForm) and v.form_class.fields
+        ):
             names = list(v.form_class.fields)
         else:
             names = [
@@ -900,6 +832,14 @@ async def record(ctx: Context) -> Response:
             raise HTTPException(404)
         return JSONResponse(ctx.memo["matches"])
 
+    if failed_form is not None:
+        for ctrl in form:
+            cname = ctrl["name"]
+            if cname in failed_form.bound_data:
+                ctrl["val"] = failed_form.bound_data[cname]
+            if cname in failed_form.errors:
+                ctrl["errors"] = failed_form.errors[cname]
+
     controls = [*form, *(f for _, rows in groups for _, _, row_fields in rows for f in row_fields)]
     await foreign_labels(
         ctx,
@@ -935,9 +875,12 @@ async def record(ctx: Context) -> Response:
             ]
 
     obj_ctx_name = await call(view.get_context_object_name, obj)
-    extra_obj = {obj_ctx_name: obj} if obj_ctx_name else {}
+    extra_obj: dict[str, Any] = {obj_ctx_name: obj} if obj_ctx_name else {}
+    if failed_form is not None:
+        extra_obj["form_errors"] = failed_form.errors
+        extra_obj["non_field_errors"] = failed_form.non_field_errors
 
-    return await render(
+    resp = await render(
         ctx,
         "record.html",
         obj=obj,
@@ -962,3 +905,6 @@ async def record(ctx: Context) -> Response:
         mode=mode,
         **extra_obj,
     )
+    if failed_form is not None:
+        resp.status_code = 422
+    return resp

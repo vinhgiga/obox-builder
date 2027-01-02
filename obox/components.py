@@ -18,7 +18,7 @@ from .core import call
 from .db import Choices, Model
 from .fieldtypes import encode_pk
 from .i18n import gettext_noop
-from .query import Bucket, Count, Predicate, Query, coerce, field, loaders, path, where
+from .query import Bucket, Count, Predicate, Query, coerce, loaders, path, where
 from .screens import fields, link, related_route, value
 from .views import CreateView, DeleteView, uses_layout
 
@@ -132,7 +132,7 @@ def date_labels(ctx: Context, model: Any, key: Bucket, condition: Any) -> list[s
     return labels
 
 
-def _attr_value(obj: Any, dotted: str) -> Any:
+def attr_value(obj: Any, dotted: str) -> Any:
     for part_item in dotted.split("."):
         if obj is None:
             return None
@@ -140,7 +140,7 @@ def _attr_value(obj: Any, dotted: str) -> Any:
     return obj
 
 
-def _choice_text(raw: Any) -> str:
+def choice_text(raw: Any) -> str:
     return "" if raw is None else str(getattr(raw, "label", raw))
 
 
@@ -152,6 +152,90 @@ def _static_options(raw_options: Any) -> list[tuple[Any, Any]]:
     if isinstance(raw_options, Mapping):
         return list(cast("Mapping[Any, Any]", raw_options).items())
     return [(x, x) for x in cast("Sequence[Any]", raw_options)]
+
+
+async def load_tree_nodes(
+    ctx: Context,
+    model: type[Model],
+    groups: Sequence[str],
+    *,
+    text: str | None = None,
+    value_col: str = "id",
+    condition: Any = None,
+    base: Any = None,
+    search: Any = None,
+    distinct: bool = False,
+) -> list[dict[str, Any]]:
+    if text is None and value_col == "id":
+        stmt = (
+            Query(model, where=condition, order_by=[*groups, "id"], search=search)
+            .compile(ctx, base=base)
+            .options(*loaders(model, groups))
+        )
+        return build_tree(
+            [
+                (tuple(choice_text(attr_value(row, g)) for g in groups), str(row.id), str(row))
+                for row in await ctx.db.scalars(stmt)
+            ]
+        )
+    label_col = text or value_col
+    cols = list(dict.fromkeys([*groups, label_col, value_col]))
+    stmt = Query(model, select=cols, where=condition, order_by=cols, search=search).compile(
+        ctx, base=base
+    )
+    if distinct:
+        stmt = stmt.distinct()
+    return build_tree(
+        [
+            (
+                tuple(choice_text(row[g]) for g in groups),
+                str(row[value_col]),
+                choice_text(row[label_col]),
+            )
+            for row in (await ctx.db.execute(stmt)).mappings()
+        ]
+    )
+
+
+async def search_autocomplete(
+    ctx: Context,
+    model: type[Model],
+    term: str,
+    *,
+    text: str | None = None,
+    limit: int = 20,
+    condition: Any = None,
+    base: Any = None,
+    search: Any = None,
+) -> list[tuple[Any, str]]:
+    stmt = Query(model, where=condition, order_by=["id"], search=search).compile(ctx, base=base)
+    if term:
+        search_col = text or next(
+            (k for k in ("name", "display_name", "title", "code") if k in fields(model)), None
+        )
+        if search_col:
+            rels, col_expr = path(model, search_col)
+            for rel in rels:
+                stmt = stmt.outerjoin(rel)
+            stmt = stmt.where(col_expr.icontains(term, autoescape=True))
+        elif term.isdecimal() and len(term) <= 10 and int(term) <= 2**31 - 1:
+            stmt = stmt.where(model.id == int(term))
+        else:
+            return []
+    stmt = stmt.limit(limit)
+    if text:
+        stmt = stmt.options(*loaders(model, [text]))
+    return [
+        (row.id, choice_text(attr_value(row, text)) if text else str(row))
+        for row in await ctx.db.scalars(stmt)
+    ]
+
+
+def _drilldown(ctx: Context, m: type[Model], enabled: bool, *clauses: Any) -> str | None:
+    if not enabled:
+        return None
+    non_empty = [cl for cl in clauses if cl]
+    return link(ctx, m, "grid", where={"AND": non_empty} if non_empty else {})
 
 
 def build_tree(items: Sequence[tuple[tuple[str, ...], str, str]]) -> list[dict[str, Any]]:
@@ -248,53 +332,17 @@ async def _load_data(
             return {
                 "nodes": [{"value": str(k), "label": str(v)} for k, v in _static_options(c.options)]
             }
-        groups = c.group_columns()
-        if c.text is None and c.value == "id":
-            stmt = (
-                Query(
-                    m,
-                    where=condition,
-                    order_by=[*groups, "id"],
-                    search=c.query.search if c.query else None,
-                )
-                .compile(ctx, base=effective_base)
-                .options(*loaders(m, groups))
-            )
-            return {
-                "nodes": build_tree(
-                    [
-                        (
-                            tuple(_choice_text(_attr_value(row, g)) for g in groups),
-                            str(row.id),
-                            str(row),
-                        )
-                        for row in await ctx.db.scalars(stmt)
-                    ]
-                )
-            }
-        label_col = c.text or c.value
-        cols = list(dict.fromkeys([*groups, label_col, c.value]))
-        stmt = (
-            Query(
-                m,
-                select=cols,
-                where=condition,
-                order_by=cols,
-                search=c.query.search if c.query else None,
-            )
-            .compile(ctx, base=effective_base)
-            .distinct()
-        )
         return {
-            "nodes": build_tree(
-                [
-                    (
-                        tuple(_choice_text(row[g]) for g in groups),
-                        str(row[c.value]),
-                        _choice_text(row[label_col]),
-                    )
-                    for row in (await ctx.db.execute(stmt)).mappings()
-                ]
+            "nodes": await load_tree_nodes(
+                ctx,
+                m,
+                c.group_columns(),
+                text=c.text,
+                value_col=c.value,
+                condition=condition,
+                base=effective_base,
+                search=c.query.search if c.query else None,
+                distinct=True,
             )
         }
 
@@ -308,43 +356,37 @@ async def _load_data(
             ):
                 payload["option_colors"] = {**c.options.colors(), **c.option_colors}
             return payload
-        if isinstance(c, ui.Autocomplete):
-            term = ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip()
-            if not options or len(term) < c.min_chars:
-                return {"options": []}
-        else:
-            term = ""
+        is_ac = isinstance(c, ui.Autocomplete)
+        term = (
+            ctx.params.get("q", ctx.params.get(c.field_name or c.name, "")).strip() if is_ac else ""
+        )
+        if is_ac and (not options or len(term) < c.min_chars):
+            return {"options": []}
+        q_search = c.query.search if c.query else None
         if c.text is None and c.value == "id":
-            stmt = Query(
-                m, where=condition, order_by=["id"], search=c.query.search if c.query else None
-            ).compile(ctx, base=effective_base)
-            if isinstance(c, ui.Autocomplete):
-                if term:
-                    search_col = next(
-                        (k for k in ("name", "display_name", "title", "code") if k in fields(m)),
-                        None,
+            if is_ac:
+                return {
+                    "options": await search_autocomplete(
+                        ctx,
+                        m,
+                        term,
+                        limit=c.limit,
+                        condition=condition,
+                        base=effective_base,
+                        search=q_search,
                     )
-                    if search_col:
-                        stmt = stmt.where(field(m, search_col).icontains(term, autoescape=True))
-                    elif term.isdecimal() and len(term) <= 10 and int(term) <= 2**31 - 1:
-                        stmt = stmt.where(m.id == int(term))
-                    else:
-                        return {"options": []}
-                stmt = stmt.limit(c.limit)
+                }
+            stmt = Query(m, where=condition, order_by=["id"], search=q_search).compile(
+                ctx, base=effective_base
+            )
             return {"options": [(row.id, str(row)) for row in await ctx.db.scalars(stmt)]}
         cols = c.option_columns()
         stmt = (
-            Query(
-                m,
-                select=cols,
-                where=condition,
-                order_by=cols,
-                search=c.query.search if c.query else None,
-            )
+            Query(m, select=cols, where=condition, order_by=cols, search=q_search)
             .compile(ctx, base=effective_base)
             .distinct()
         )
-        if isinstance(c, ui.Autocomplete):
+        if is_ac:
             if term and (
                 text_cols := [col for col in cols if isinstance(path(m, col)[1].type, String)]
             ):
@@ -352,7 +394,7 @@ async def _load_data(
                     or_(*(path(m, col)[1].icontains(term, autoescape=True) for col in text_cols))
                 )
             stmt = stmt.limit(c.limit)
-        return {"options": [(r[0], _choice_text(r[-1])) for r in await ctx.db.execute(stmt)]}
+        return {"options": [(r[0], choice_text(r[-1])) for r in await ctx.db.execute(stmt)]}
 
     if m is None:
         if isinstance(c, ui.Table) and (raw_rows := getattr(c, "rows", None)) is not None:
@@ -388,12 +430,7 @@ async def _load_data(
         ).compile(ctx, base=effective_base)
         rows = list(await ctx.db.execute(stmt))
         urls = [
-            link(
-                ctx, m, "grid", where={"AND": [condition or {}, agg.where or {}, bucket(c.x, r[0])]}
-            )
-            if c.drilldown
-            else None
-            for r in rows
+            _drilldown(ctx, m, c.drilldown, condition, agg.where, bucket(c.x, r[0])) for r in rows
         ]
         return {
             "chart_type": "doughnut",
@@ -437,21 +474,15 @@ async def _load_data(
                 "cells": [
                     {
                         "value": matrix.get((rk, ck), 0),
-                        "url": link(
+                        "url": _drilldown(
                             ctx,
                             m,
-                            "grid",
-                            where={
-                                "AND": [
-                                    condition or {},
-                                    agg.where or {},
-                                    *([{row_dim: rk}] if row_dim else []),
-                                    *([{col_dim: ck}] if col_dim else []),
-                                ]
-                            },
-                        )
-                        if c.drilldown
-                        else None,
+                            c.drilldown,
+                            condition,
+                            agg.where,
+                            {row_dim: rk} if row_dim else None,
+                            {col_dim: ck} if col_dim else None,
+                        ),
                     }
                     for ck in col_keys
                 ],
@@ -493,10 +524,13 @@ async def _load_data(
             rows = [indexed.get(lbl, (lbl, *zeros)) for lbl in labels]
 
         def point_url(x: Any, val: Any, predicate: Any) -> str | None:
-            if not c.drilldown or (labels and not val):
-                return None
-            return link(
-                ctx, m, "grid", where={"AND": [condition or {}, predicate or {}, bucket(c.x, x)]}
+            return _drilldown(
+                ctx,
+                m,
+                c.drilldown and not (labels and not val),
+                condition,
+                predicate,
+                bucket(c.x, x),
             )
 
         if isinstance(c.y, Mapping):

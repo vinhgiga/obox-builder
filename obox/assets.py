@@ -14,17 +14,15 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response
-from starlette.staticfiles import NotModifiedResponse, StaticFiles
+from starlette.staticfiles import NotModifiedResponse
 from starlette.types import Scope
 
 if TYPE_CHECKING:
     from .core import Registry
 
 __all__ = [
-    "Assets",
     "StaticResolver",
     "collectstatic",
-    "mount_assets",
     "route_url",
     "static_url",
 ]
@@ -67,14 +65,23 @@ def _rewrite_css(
         rel_out = posixpath.relpath(hashed, css_dir or ".")
         return f"{rel_out}{sep}{suffix}"
 
-    def repl_url(match: re.Match[str]) -> str:
+    def repl(match: re.Match[str]) -> str:
         return f"{match.group(1)}{resolve_target(match.group(2))}{match.group(3)}"
 
-    def repl_import(match: re.Match[str]) -> str:
-        return f"{match.group(1)}{resolve_target(match.group(2))}{match.group(3)}"
+    return _CSS_IMPORT_RE.sub(repl, _CSS_URL_RE.sub(repl, css_text))
 
-    rewritten = _CSS_URL_RE.sub(repl_url, css_text)
-    return _CSS_IMPORT_RE.sub(repl_import, rewritten)
+
+def _iter_static_files(roots: Sequence[Path]) -> dict[str, Path]:
+    sources: dict[str, Path] = {}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        root_resolved = root.resolve()
+        for item in sorted(root_resolved.rglob("*")):
+            resolved = item.resolve()
+            if resolved.is_relative_to(root_resolved) and resolved.is_file():
+                sources.setdefault(item.relative_to(root_resolved).as_posix(), resolved)
+    return sources
 
 
 class StaticResolver:
@@ -114,26 +121,16 @@ class StaticResolver:
                         self._etags[str(candidate)] = f'"{file_digest(f, "sha256").hexdigest()}"'
             return
 
-        seen: set[str] = set()
-        for root in self.roots:
-            for path in sorted(root.rglob("*")):
-                resolved = path.resolve()
-                if not resolved.is_relative_to(root) or not resolved.is_file():
-                    continue
-                rel = path.relative_to(root).as_posix()
-                if rel in seen:
-                    continue
-                seen.add(rel)
-                if not self.debug:
-                    with resolved.open("rb") as f:
-                        digest_hex = file_digest(f, "sha256").hexdigest()
-                    hashed = _hashed_relpath(rel, digest_hex)
-                    self.manifest[rel] = hashed
-                    self._reverse_manifest[hashed] = resolved
-                    self._reverse_manifest[rel] = resolved
-                    self._etags[str(resolved)] = f'"{digest_hex}"'
-                else:
-                    self._reverse_manifest[rel] = resolved
+        for rel, resolved in _iter_static_files(self.roots).items():
+            if not self.debug:
+                with resolved.open("rb") as f:
+                    digest_hex = file_digest(f, "sha256").hexdigest()
+                hashed = _hashed_relpath(rel, digest_hex)
+                self.manifest[rel] = hashed
+                self._reverse_manifest[hashed] = self._reverse_manifest[rel] = resolved
+                self._etags[str(resolved)] = f'"{digest_hex}"'
+            else:
+                self._reverse_manifest[rel] = resolved
 
     def url(self, path: str, root_path: str = "") -> str:
         if path.startswith(("http://", "https://", "//", "data:")):
@@ -204,54 +201,31 @@ def collectstatic(reg: Registry, dest: Path | None = None) -> dict[str, str]:
     """Collect static files in override order, hash, rewrite CSS, write manifest.json (§11)."""
     target_dir = (dest or reg.settings.STATIC_ROOT).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
-
-    # Override order: project -> app -> plugin -> framework
-    sources: dict[str, Path] = {}
-    for root in reg.static_dirs:
-        if not root.is_dir():
-            continue
-        root_resolved = root.resolve()
-        for item in sorted(root_resolved.rglob("*")):
-            resolved = item.resolve()
-            if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
-                continue
-            rel = item.relative_to(root_resolved).as_posix()
-            if rel not in sources:
-                sources[rel] = resolved
-
+    sources = _iter_static_files(reg.static_dirs)
     manifest: dict[str, str] = {}
-    css_files: list[tuple[str, Path]] = []
 
-    # Pass 1: copy & hash non-CSS files first so CSS rewriting can resolve their hashes
+    def _emit(rel: str, payload: bytes, src: Path | None = None) -> None:
+        hashed = _hashed_relpath(rel, sha256(payload).hexdigest())
+        manifest[rel] = hashed
+        for out_rel in (rel, hashed):
+            out_path = target_dir / out_rel
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            if src is not None:
+                shutil.copy2(src, out_path)
+            else:
+                out_path.write_bytes(payload)
+
+    css_files: list[tuple[str, Path]] = []
     for rel, src in sorted(sources.items()):
         if rel.endswith(".css"):
             css_files.append((rel, src))
-            continue
-        content = src.read_bytes()
-        digest_hex = sha256(content).hexdigest()
-        hashed = _hashed_relpath(rel, digest_hex)
-        manifest[rel] = hashed
-        for out_rel in (rel, hashed):
-            out_path = target_dir / out_rel
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, out_path)
-
-    # Pass 2: rewrite CSS url(...) and @import references, then hash rewritten CSS
+        else:
+            _emit(rel, src.read_bytes(), src)
     for rel, src in css_files:
-        raw_text = src.read_text(encoding="utf-8")
-        rewritten = _rewrite_css(raw_text, rel, manifest)
-        encoded = rewritten.encode("utf-8")
-        digest_hex = sha256(encoded).hexdigest()
-        hashed = _hashed_relpath(rel, digest_hex)
-        manifest[rel] = hashed
-        for out_rel in (rel, hashed):
-            out_path = target_dir / out_rel
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_bytes(encoded)
+        _emit(rel, _rewrite_css(src.read_text(encoding="utf-8"), rel, manifest).encode("utf-8"))
 
     (target_dir / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     return manifest
 
@@ -268,62 +242,10 @@ def static_url(request: Request, url: str) -> str:
         request.scope.get("root_path", "") + "/static"
     )
     path = _VERSION.sub("", url.removeprefix("/static/"))
-    prefix = getattr(request.app.state, "static_prefix", "")
-    return f"{base}/{prefix}{path}"
+    return f"{base}/{getattr(request.app.state, 'static_prefix', '')}{path}"
 
 
 def route_url(request: Request, name: str, path: str) -> str:
     if name in ("static", "project_static"):
         return static_url(request, path)
     return request.scope.get("root_path", "") + path
-
-
-class Assets(StaticFiles):
-    def __init__(self, directory: Path, etags: dict[str, str], immutable: bool = False) -> None:
-        super().__init__(directory=directory)
-        self.etags = etags
-        self.immutable = immutable
-
-    def file_response(
-        self,
-        full_path: str | os.PathLike[str],
-        stat_result: os.stat_result,
-        scope: Scope,
-        status_code: int = 200,
-    ) -> Response:
-        response = FileResponse(full_path, stat_result=stat_result, status_code=status_code)
-        headers = response.headers
-        if "last-modified" in headers:
-            del headers["last-modified"]
-        if not self.etags:
-            if "etag" in headers:
-                del headers["etag"]
-            headers["cache-control"] = "no-store"
-            return response
-        if not (etag := self.etags.get(os.fspath(full_path))):
-            raise HTTPException(404)
-        headers["etag"] = etag
-        headers["cache-control"] = (
-            "public, max-age=31536000, immutable" if self.immutable else "no-cache"
-        )
-        if self.is_not_modified(headers, Headers(scope=scope)):
-            return NotModifiedResponse(headers)
-        return response
-
-
-def mount_assets(app: Any, debug: bool, base: str | None) -> None:
-    """Mount legacy /static routes when used directly."""
-    reg = getattr(app.state, "registry", None)
-    roots = (
-        list(reg.static_dirs) if reg is not None else [Path(__file__).resolve().parent / "static"]
-    )
-    resolver = StaticResolver(
-        roots=roots,
-        static_url_prefix=reg.settings.STATIC_URL if reg else "/static",
-        static_base_url=base,
-        static_root=reg.settings.STATIC_ROOT if reg else None,
-        debug=debug,
-    )
-    app.state.static_resolver = resolver
-    app.state.static_prefix = ""
-    app.state.static_base = resolver.static_base_url

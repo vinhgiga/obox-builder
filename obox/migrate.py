@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from pathlib import Path
 from shutil import copyfile
 from typing import TYPE_CHECKING, Any
@@ -32,10 +33,10 @@ __all__ = [
 MIGRATIONS_DIR = Path("migrations")
 
 
+@dataclass(frozen=True)
 class MigrationStatus:
-    def __init__(self, current_heads: list[str], script_heads: list[str]) -> None:
-        self.current_heads = current_heads
-        self.script_heads = script_heads
+    current_heads: list[str]
+    script_heads: list[str]
 
     @property
     def multiple_heads(self) -> bool:
@@ -89,15 +90,12 @@ def config(
         "file_template",
         "%%(year)d_%%(month).2d_%%(day).2d_%%(hour).2d%%(minute).2d-%%(rev)s_%%(slug)s",
     )
-    from typing import Literal
-
     conv: Any = (
         dict(reg.database.models[next(iter(reg.database.models))].metadata.naming_convention)
         if reg.database.models
         else None
     )
     metadata = MetaData(naming_convention=conv)
-    _ = Literal
     for name, model in reg.database.models.items():
         if not getattr(model, "__managed__", True):
             continue
@@ -149,12 +147,7 @@ def run_environment() -> None:
 
     def include(obj: Any, name: str | None, kind: str, reflected: bool, compare: Any) -> bool:
         if kind == "table":
-            if name is None:
-                return False
-            # Never auto-drop tables that have no model (§5)
-            if reflected and name not in attrs["metadata"].tables:
-                return False
-            if name not in attrs["metadata"].tables:
+            if name is None or name not in attrs["metadata"].tables:
                 return False
             if attrs["app"] and not name.startswith(attrs["app"] + "_"):
                 return False

@@ -76,6 +76,17 @@ def _extract_list(data: Mapping[str, Any], name: str, *, normalize: bool = False
     return [normalize_nfc(v) for v in raw_items] if normalize else raw_items
 
 
+def _as_list(raw: Any, *, required: bool) -> list[Any]:
+    items = (
+        list(cast("Sequence[Any]", raw))
+        if isinstance(raw, (list, tuple))
+        else ([raw] if raw else [])
+    )
+    if not items and required:
+        raise FormError(gettext_noop("This field is required."))
+    return items
+
+
 @dataclass(kw_only=True)
 class Field:
     """Declarative form field with default widget, parsing, and async validation (§13)."""
@@ -99,12 +110,18 @@ class Field:
     def __set_name__(self, owner: type[Any], name: str) -> None:
         self.name = name
 
+    def _is_missing(self, raw: Any) -> bool:
+        if not _is_empty(raw):
+            return False
+        if self.required:
+            raise FormError(gettext_noop("This field is required."))
+        return True
+
     def get_widget(self) -> ui.Component:
         if isinstance(self.widget, ui.Component):
             return self.widget
-        if isinstance(self.widget, type):
-            return self.widget(self.label or self.name)
-        return self.default_widget(self.label or self.name)
+        cls = self.widget if isinstance(self.widget, type) else self.default_widget
+        return cls(self.label or self.name)
 
     def resolve_initial(self, ctx: Context | None = None) -> Any:
         if ctx is not None and (from_qs := ctx.params.get(f"initial.{self.name}")) is not None:
@@ -117,9 +134,7 @@ class Field:
         return normalize_nfc(val) if isinstance(val, str) else val
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if _is_empty(raw):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
+        if self._is_missing(raw):
             return None
         return raw.strip() if isinstance(raw, str) else raw
 
@@ -174,9 +189,7 @@ class _NumberField(Field):
     max_value: Any = None
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if _is_empty(raw):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
+        if self._is_missing(raw):
             return None
         try:
             loc = ctx.locale if ctx is not None else None
@@ -228,9 +241,7 @@ class _TemporalField(Field):
     error_message: ClassVar[str] = gettext_noop("Enter a valid date.")
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if _is_empty(raw):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
+        if self._is_missing(raw):
             return None
         try:
             return field_type_for(self.python_type).parse(raw, ctx.locale if ctx else None)
@@ -257,9 +268,11 @@ class ChoiceField(Field):
 
     def get_options(self) -> list[tuple[str, str]]:
         if isinstance(self.choices, type):
-            if issubclass(self.choices, Choices):
-                return self.choices.options()
-            return [(str(m.value), str(m.value)) for m in self.choices]
+            return (
+                self.choices.options()
+                if issubclass(self.choices, Choices)
+                else [(str(m.value), str(m.value)) for m in self.choices]
+            )
         if isinstance(self.choices, Mapping):
             return [(str(k), str(v)) for k, v in self.choices.items()]
         opts: list[tuple[str, str]] = []
@@ -272,9 +285,7 @@ class ChoiceField(Field):
         return opts
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if _is_empty(raw):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
+        if self._is_missing(raw):
             return None
         val = str(raw).strip()
         allowed = {k for k, _ in self.get_options()}
@@ -292,17 +303,9 @@ class MultipleChoiceField(ChoiceField):
         return _extract_list(data, name, normalize=True)
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> list[Any]:
-        items: list[Any] = (
-            list(cast("Sequence[Any]", raw))
-            if isinstance(raw, (list, tuple))
-            else ([raw] if raw else [])
-        )
-        if not items:
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
-            return []
+        items = _as_list(raw, required=self.required)
         allowed = {k for k, _ in self.get_options()}
-        if allowed and any(str(item) not in allowed for item in items):
+        if items and allowed and any(str(item) not in allowed for item in items):
             raise FormError(gettext_noop("Select valid choices."))
         return items
 
@@ -315,9 +318,7 @@ class ModelChoiceField(Field):
     queryset: Any = None
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> Any:
-        if _is_empty(raw):
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
+        if self._is_missing(raw):
             return None
         try:
             pk = decode_pk(self.model, str(raw).strip())[0]
@@ -338,21 +339,13 @@ class ModelMultipleChoiceField(ModelChoiceField):
         return _extract_list(data, name)
 
     async def parse(self, raw: Any, ctx: Context | None = None) -> list[Any]:
-        items: list[Any] = (
-            list(cast("Sequence[Any]", raw))
-            if isinstance(raw, (list, tuple))
-            else ([raw] if raw else [])
-        )
+        items = _as_list(raw, required=self.required)
         if not items:
-            if self.required:
-                raise FormError(gettext_noop("This field is required."))
             return []
-        parsed: list[Any] = []
-        for item in items:
-            try:
-                parsed.append(decode_pk(self.model, str(item).strip())[0])
-            except (ValueError, TypeError) as exc:
-                raise FormError(gettext_noop("Select valid records.")) from exc
+        try:
+            parsed = [decode_pk(self.model, str(item).strip())[0] for item in items]
+        except (ValueError, TypeError) as exc:
+            raise FormError(gettext_noop("Select valid records.")) from exc
         if ctx is not None:
             stmt = self.queryset if self.queryset is not None else ctx.q(self.model)
             pk_col = pk_columns(self.model)[0]

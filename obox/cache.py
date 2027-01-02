@@ -233,17 +233,11 @@ class DatabaseCache(CacheBackend):
 
 def build_cache_backend(settings: Settings, database: Database) -> CacheBackend:
     spec = settings.CACHE_BACKEND
-    if isinstance(spec, str):
-        if spec == "memory":
-            return MemoryCache(
-                default_ttl=settings.CACHE_DEFAULT_TTL,
-                max_size=settings.CACHE_MAX_SIZE,
-            )
-        if spec == "database":
-            return DatabaseCache(database, default_ttl=settings.CACHE_DEFAULT_TTL)
-        backend = build_backend(spec)
-    else:
-        backend = build_backend(spec)
+    if spec == "memory":
+        return MemoryCache(default_ttl=settings.CACHE_DEFAULT_TTL, max_size=settings.CACHE_MAX_SIZE)
+    if spec == "database":
+        return DatabaseCache(database, default_ttl=settings.CACHE_DEFAULT_TTL)
+    backend = build_backend(spec)
     if not isinstance(backend, CacheBackend):
         raise TypeError("CACHE_BACKEND must extend obox.cache.CacheBackend")
     return backend

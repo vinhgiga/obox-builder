@@ -87,16 +87,13 @@ class LocalStorage(StorageBackend):
         return key
 
     async def read(self, key: str) -> bytes:
-        dest = self._resolve(key)
-        return await asyncio.to_thread(dest.read_bytes)
+        return await asyncio.to_thread(self._resolve(key).read_bytes)
 
     async def delete(self, key: str) -> None:
-        dest = self._resolve(key)
-        await asyncio.to_thread(dest.unlink, True)
+        await asyncio.to_thread(self._resolve(key).unlink, True)
 
     async def exists(self, key: str) -> bool:
-        dest = self._resolve(key)
-        return await asyncio.to_thread(dest.is_file)
+        return await asyncio.to_thread(self._resolve(key).is_file)
 
 
 class S3Storage(StorageBackend):
@@ -137,40 +134,30 @@ class S3Storage(StorageBackend):
         return self._client
 
     async def save(self, key: str, data: bytes, content_type: str = "") -> str:
-        extra: dict[str, Any] = {}
-        if content_type:
-            extra["ContentType"] = content_type
-        full_key = self._key(key)
-
-        def _put() -> None:
-            self._get_client().put_object(Bucket=self.bucket, Key=full_key, Body=data, **extra)
-
-        await asyncio.to_thread(_put)
+        extra = {"ContentType": content_type} if content_type else {}
+        await asyncio.to_thread(
+            lambda: self._get_client().put_object(
+                Bucket=self.bucket, Key=self._key(key), Body=data, **extra
+            )
+        )
         return key
 
     async def read(self, key: str) -> bytes:
-        full_key = self._key(key)
-
-        def _get() -> bytes:
-            obj = self._get_client().get_object(Bucket=self.bucket, Key=full_key)
-            return bytes(obj["Body"].read())
-
-        return await asyncio.to_thread(_get)
+        return await asyncio.to_thread(
+            lambda: bytes(
+                self._get_client().get_object(Bucket=self.bucket, Key=self._key(key))["Body"].read()
+            )
+        )
 
     async def delete(self, key: str) -> None:
-        full_key = self._key(key)
-
-        def _del() -> None:
-            self._get_client().delete_object(Bucket=self.bucket, Key=full_key)
-
-        await asyncio.to_thread(_del)
+        await asyncio.to_thread(
+            lambda: self._get_client().delete_object(Bucket=self.bucket, Key=self._key(key))
+        )
 
     async def exists(self, key: str) -> bool:
-        full_key = self._key(key)
-
         def _head() -> bool:
             try:
-                self._get_client().head_object(Bucket=self.bucket, Key=full_key)
+                self._get_client().head_object(Bucket=self.bucket, Key=self._key(key))
             except Exception:  # noqa: BLE001
                 return False
             return True
@@ -180,12 +167,9 @@ class S3Storage(StorageBackend):
 
 def build_storage_backend(settings: Settings) -> StorageBackend:
     spec = settings.STORAGE_BACKEND
-    if isinstance(spec, str):
-        if spec == "local":
-            return LocalStorage(settings.MEDIA_ROOT)
-        backend = build_backend(spec)
-    else:
-        backend = build_backend(spec)
+    if spec == "local":
+        return LocalStorage(settings.MEDIA_ROOT)
+    backend = build_backend(spec)
     if not isinstance(backend, StorageBackend):
         raise TypeError("STORAGE_BACKEND must extend obox.storage.StorageBackend")
     return backend

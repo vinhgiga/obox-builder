@@ -83,6 +83,13 @@ __all__ = [
 ]
 
 
+def _translate_msg(text: str | LazyString, params: Mapping[str, object]) -> str:
+    if ctx := current.get(None):
+        return ctx.locale.gettext(text, **params)
+    s = str(text)
+    return s.format(**params) if params else s
+
+
 class ValidationError(ValueError):
     """A user-facing validation failure (overall, single field, or field mapping)."""
 
@@ -93,26 +100,18 @@ class ValidationError(ValueError):
         field: str | None = None,
         **params: object,
     ) -> None:
-        ctx = current.get(None)
-
-        def translate(text: str | LazyString) -> str:
-            if ctx:
-                return ctx.locale.gettext(text, **params)
-            s = str(text)
-            return s.format(**params) if params else s
-
         if isinstance(message, Mapping):
             if field is not None:
                 raise TypeError("Cannot pass both a field mapping and field=")
             if not message:
                 raise ValueError("ValidationError mapping cannot be empty")
             self.errors: dict[str, str] = {
-                str(key): translate(str(text)) for key, text in message.items()
+                str(k): _translate_msg(str(v), params) for k, v in message.items()
             }
             self.field: str | None = next(iter(self.errors))
             self.message: str = self.errors[self.field]
         else:
-            self.message = translate(message)
+            self.message = _translate_msg(message, params)
             self.field = field
             self.errors = {field: self.message} if field is not None else {}
         super().__init__(self.message)
@@ -122,12 +121,7 @@ class ConflictError(ValueError):
     """A user-facing conflict failure (HTTP 409)."""
 
     def __init__(self, message: str | LazyString, **params: object) -> None:
-        ctx = current.get(None)
-        if ctx:
-            self.message = ctx.locale.gettext(message, **params)
-        else:
-            s = str(message)
-            self.message = s.format(**params) if params else s
+        self.message = _translate_msg(message, params)
         super().__init__(self.message)
 
 
@@ -266,32 +260,34 @@ class Registry:
             or m.class_ is self.user_model
         ]
 
-        # Auth backends (§2.3, UC24.7)
-        self.auth_backends: list[auth.AuthBackend] = []
-        for spec in [
-            *self.settings.effective_auth_backends(),
-            *(s for p in self.plugins for s in p.auth_backends),
-        ]:
-            try:
-                b = build_backend(spec)
-            except ValueError as exc:
-                raise ValueError(f"Invalid auth component: {spec!r}") from exc
-            if not isinstance(b, auth.AuthBackend):
-                raise ValueError("AUTH_BACKEND must extend obox.auth.AuthBackend")
-            self.auth_backends.append(b)
-        if not self.auth_backends:
-            self.auth_backends.append(auth.PasswordBackend())
-        self.auth_backend: auth.AuthBackend = self.auth_backends[0]
+        def _load_auth_components(
+            specs: Sequence[Any], valid: Callable[[Any], bool], err: str
+        ) -> list[Any]:
+            out: list[Any] = []
+            for spec in specs:
+                try:
+                    inst = build_backend(spec)
+                except ValueError as exc:
+                    raise ValueError(f"Invalid auth component: {spec!r}") from exc
+                if not valid(inst):
+                    raise ValueError(err)
+                out.append(inst)
+            return out
 
-        self.password_validators: list[Any] = []
-        for spec in self.settings.PASSWORD_VALIDATORS:
-            try:
-                v = build_backend(spec)
-            except ValueError as exc:
-                raise ValueError(f"Invalid auth component: {spec!r}") from exc
-            if not callable(getattr(v, "validate", None)):
-                raise ValueError("PASSWORD_VALIDATORS entries must implement validate")
-            self.password_validators.append(v)
+        self.auth_backends: list[auth.AuthBackend] = _load_auth_components(
+            [
+                *self.settings.effective_auth_backends(),
+                *(s for p in self.plugins for s in p.auth_backends),
+            ],
+            lambda b: isinstance(b, auth.AuthBackend),
+            "AUTH_BACKEND must extend obox.auth.AuthBackend",
+        ) or [auth.PasswordBackend()]
+        self.auth_backend: auth.AuthBackend = self.auth_backends[0]
+        self.password_validators: list[Any] = _load_auth_components(
+            self.settings.PASSWORD_VALIDATORS,
+            lambda v: callable(getattr(v, "validate", None)),
+            "PASSWORD_VALIDATORS entries must implement validate",
+        )
 
         self.database = Database(self.settings, models)
         self.email_backend: EmailBackend = build_email_backend(self.settings)
@@ -1245,14 +1241,17 @@ class Context:
             status_code=status_code,
         )
 
-    def render(self, template: str, **kw: Any) -> str:
-        csrf_token = ""
+    def csrf_token(self) -> str:
         if self.session is not None:
-            csrf_token = str(self.session.get("csrf", ""))
-        elif self._request is not None:
-            raw_sess = cast("Mapping[str, Any] | None", self._request.scope.get("session"))
-            if isinstance(raw_sess, Mapping):
-                csrf_token = str(raw_sess.get("csrf", ""))
+            return str(self.session.get("csrf", ""))
+        if self._request is not None and isinstance(
+            raw := self._request.scope.get("session"), Mapping
+        ):
+            return str(cast("Mapping[str, Any]", raw).get("csrf", ""))
+        return ""
+
+    def render(self, template: str, **kw: Any) -> str:
+        csrf_token = self.csrf_token()
         flash_messages = self.pop_messages() if not self.fragment else []
         return self.reg.env.get_template(template).render(
             ctx=self,
