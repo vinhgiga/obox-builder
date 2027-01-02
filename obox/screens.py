@@ -223,32 +223,48 @@ async def render(ctx: Context, template: str, **data: Any) -> HTMLResponse:
     )
 
 
+def _to_agg(col_name: str, spec: Any) -> tuple[str, Aggregate] | None:
+    if isinstance(spec, Aggregate):
+        return spec.name, spec
+    if isinstance(spec, str) and (op := spec.lower()) in _AGG_MAP:
+        fn = _AGG_MAP[op]
+        return op, (fn() if op == "count" else fn(col_name))
+    return None
+
+
 def _normalize_summary(summary_cfg: Mapping[str, Any]) -> dict[str, Aggregate]:
-    out: dict[str, Aggregate] = {}
-    for col_name, spec in summary_cfg.items():
-        if isinstance(spec, Aggregate):
-            out[col_name] = spec
-        elif isinstance(spec, str) and spec.lower() in _AGG_MAP:
-            fn = _AGG_MAP[spec.lower()]
-            out[col_name] = fn() if spec.lower() == "count" else fn(col_name)
-    return out
+    return {
+        col: res[1] for col, spec in summary_cfg.items() if (res := _to_agg(col, spec)) is not None
+    }
 
 
 def _normalize_group_summary(
     group_summary_cfg: Mapping[str, Any],
 ) -> list[tuple[str, str, Aggregate]]:
-    specs: list[tuple[str, str, Aggregate]] = []
-    for col_name, raw in group_summary_cfg.items():
-        ops = [raw] if isinstance(raw, (str, Aggregate)) else list(cast("Sequence[Any]", raw))
-        for op in ops:
-            if isinstance(op, Aggregate):
-                specs.append((f"{col_name}_{op.name}", op.name, op))
-            elif isinstance(op, str) and op.lower() in _AGG_MAP:
-                op_name = op.lower()
-                fn = _AGG_MAP[op_name]
-                agg = fn() if op_name == "count" else fn(col_name)
-                specs.append((f"{col_name}_{op_name}", op_name, agg))
-    return specs
+    return [
+        (f"{col_name}_{res[0]}", res[0], res[1])
+        for col_name, raw in group_summary_cfg.items()
+        for op in ([raw] if isinstance(raw, (str, Aggregate)) else cast("Sequence[Any]", raw))
+        if (res := _to_agg(col_name, op)) is not None
+    ]
+
+
+def _bind_handler(ctx: Context, view: type[Any], fn: Any) -> Any:
+    is_method = any(vars(cls).get(fn.__name__) is fn for cls in view.__mro__)
+    return getattr(ctx.view_instance(view), fn.__name__) if is_method else fn
+
+
+async def _validate_declarative_form(ctx: Context, form_cls: type[Any]) -> Any:
+    inst = form_cls(ctx.form, ctx=ctx)
+    if not await inst.is_valid():
+        first_field = next(iter(inst.errors), None)
+        msg = (
+            inst.errors[first_field][0]
+            if first_field
+            else (inst.non_field_errors[0] if inst.non_field_errors else "Invalid form")
+        )
+        raise ValidationError(msg, field=first_field)
+    return inst
 
 
 async def _export_response(
@@ -381,9 +397,7 @@ async def _run_bulk_action_task(
         raise HTTPException(403)
     model = spec.view.model
     stmt = ctx.q(model).where(pk_columns(model)[0].in_(ids))
-    fn = action.handler
-    is_view_method = any(vars(cls).get(fn.__name__) is fn for cls in spec.view.__mro__)
-    bound_handler = getattr(ctx.view_instance(spec.view), fn.__name__) if is_view_method else fn
+    bound_handler = _bind_handler(ctx, spec.view, action.handler)
     selection = Selection(ctx, model, stmt)
     if action.form is not None:
         vals = form_values or {}
@@ -594,16 +608,7 @@ async def bulk(ctx: Context) -> Response:
                     values.update(cleaned)
                     form_data = SimpleNamespace(cleaned_data=values, **values)
         elif issubclass(form_cls, DeclarativeForm):
-            inst = form_cls(ctx.form, ctx=ctx)
-            if not await inst.is_valid():
-                first_field = next(iter(inst.errors), None)
-                msg = (
-                    inst.errors[first_field][0]
-                    if first_field
-                    else (inst.non_field_errors[0] if inst.non_field_errors else "Invalid form")
-                )
-                raise ValidationError(msg, field=first_field)
-            form_data = inst
+            form_data = await _validate_declarative_form(ctx, form_cls)
 
     if action.background_over is not None and len(rows) > action.background_over:
         raw_vals = getattr(form_data, "cleaned_data", None)
@@ -619,9 +624,7 @@ async def bulk(ctx: Context) -> Response:
         ctx.toast(ctx.locale.gettext("Action queued in background."), color="info")
         return HTMLResponse("", 202, headers={"X-Obox-Task-Id": task_rec.task_id})
 
-    fn = action.handler
-    is_view_method = any(vars(cls).get(fn.__name__) is fn for cls in view.__mro__)
-    bound_handler = getattr(ctx.view_instance(view), fn.__name__) if is_view_method else fn
+    bound_handler = _bind_handler(ctx, view, action.handler)
     ctx.queryset = stmt
     selection = Selection(ctx, model, stmt)
 
@@ -639,16 +642,14 @@ async def bulk(ctx: Context) -> Response:
 async def row_action_endpoint(ctx: Context) -> Response:
     """Execute a @grid.row_action method on a single record (UC17.8)."""
     view = ctx.spec.view
-    action_name = ctx.request.path_params["row_action"]
-    pk_raw = ctx.request.path_params["id"]
-    ract = ctx.reg.row_actions_map.get(view, {}).get(action_name)
+    ract = ctx.reg.row_actions_map.get(view, {}).get(ctx.request.path_params["row_action"])
     if ract is None:
         raise HTTPException(404)
     if not ctx.has_perm(ract.perm):
         raise HTTPException(403)
     model = view.model
     try:
-        cond = pk_condition(model, pk_raw)
+        cond = pk_condition(model, ctx.request.path_params["id"])
     except (ValueError, TypeError) as exc:
         raise HTTPException(404) from exc
     obj = await ctx.db.scalar(ctx.base_queryset.where(cond))
@@ -659,11 +660,11 @@ async def row_action_endpoint(ctx: Context) -> Response:
     if ract.form is not None:
         from .forms import Form as DeclarativeForm
 
-        form_inst: Any = None
-        if issubclass(ract.form, DeclarativeForm):
-            form_inst = ract.form(ctx.form, ctx=ctx)
-            if not await form_inst.is_valid():
-                raise HTTPException(422, str(form_inst.errors or form_inst.non_field_errors))
+        form_inst = (
+            await _validate_declarative_form(ctx, ract.form)
+            if issubclass(ract.form, DeclarativeForm)
+            else None
+        )
         res = (
             await call(bound, ctx, obj, form_inst)
             if len(sig_params) >= 3
@@ -979,51 +980,53 @@ async def grid(ctx: Context) -> Response:
 
     async def row_action_allowed(action_link: ui.Link, obj: Any) -> bool:
         target_obj = ctx.view_instance(ctx.reg.routes[action_link.target].view)
-        if isinstance(target_obj, UpdateView):
-            return bool(await call(target_obj.can_update, ctx, obj))
-        if isinstance(target_obj, DeleteView):
-            return bool(await call(target_obj.can_delete, ctx, obj))
-        if isinstance(target_obj, DetailView):
-            return bool(await call(target_obj.can_read, ctx, obj))
+        for cls, method in (
+            (UpdateView, "can_update"),
+            (DeleteView, "can_delete"),
+            (DetailView, "can_read"),
+        ):
+            if isinstance(target_obj, cls):
+                return bool(await call(getattr(target_obj, method), ctx, obj))
         return True
 
     rows: list[Any] = []
     next_cursor: str | None = None
     last_group_keys: list[Any] = []
-    n_group_cols = len(grouping) * 2
-    n_ann = len(ann_keys)
-    n_flags = len(actions_links)
+    n_g, n_a, n_f = len(grouping) * 2, len(ann_keys), len(actions_links)
 
     for row_tuple in executed:
         obj = row_tuple[0]
-        rest = list(row_tuple[1:])
-        g_slice = rest[:n_group_cols]
-        del rest[:n_group_cols]
-        keys = g_slice[0::2]
-        counts = g_slice[1::2]
-        ann_vals = dict(zip(ann_keys, rest[:n_ann], strict=True))
-        del rest[:n_ann]
-        flag_vals = rest[:n_flags]
-        del rest[:n_flags]
-        cursor_vals = rest[: len(order)]
+        g_slice = row_tuple[1 : 1 + n_g]
+        keys, counts = list(g_slice[0::2]), list(g_slice[1::2])
+        ann_vals = dict(zip(ann_keys, row_tuple[1 + n_g : 1 + n_g + n_a], strict=True))
+        flag_vals = row_tuple[1 + n_g + n_a : 1 + n_g + n_a + n_f]
+        cursor_vals = row_tuple[1 + n_g + n_a + n_f : 1 + n_g + n_a + n_f + len(order)]
 
         links = [
             (a.label, ctx.url(a.target, id=obj.id))
             for a, flag in zip(actions_links, flag_vals, strict=True)
             if flag and await row_action_allowed(a, obj)
         ]
-        headers: list[tuple[Any, Any, dict[str, Any]]] = []
-        for i in range(len(keys)):
-            if previous[: i + 1] != keys[: i + 1]:
-                gkey_tuple = tuple(keys[: i + 1])
-                gstats = group_aggs_by_key.get(gkey_tuple, {}) if i == len(keys) - 1 else {}
-                headers.append((keys[i], counts[i], gstats))
-        previous = keys
-        last_group_keys = keys
-
-        rendered_cells = [_cell_val(k, obj, ann_vals) for k in names]
+        headers = [
+            (
+                keys[i],
+                counts[i],
+                group_aggs_by_key.get(tuple(keys[: i + 1]), {}) if i == len(keys) - 1 else {},
+            )
+            for i in range(len(keys))
+            if previous[: i + 1] != keys[: i + 1]
+        ]
+        previous = last_group_keys = keys
         pk_id = encode_pk(obj)
-        rows.append((pk_id, headers, links, await record_url(pk_id, obj), rendered_cells))
+        rows.append(
+            (
+                pk_id,
+                headers,
+                links,
+                await record_url(pk_id, obj),
+                [_cell_val(k, obj, ann_vals) for k in names],
+            )
+        )
         if has_more:
             next_cursor = encode_cursor(cursor_vals)
 

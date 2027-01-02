@@ -207,22 +207,24 @@ class Registry:
             is_builtin = pkg in builtin_pkgs
             if not is_builtin:
                 root_dir = Path(root.__file__ or ".").parent
-                if (root_dir / "templates").is_dir():
-                    template_dirs.append(root_dir / "templates")
-                if (root_dir / "static").is_dir():
-                    app_static_dirs.append(root_dir / "static")
-                if (root_dir / "locale").is_dir():
-                    locale_dirs.append(root_dir / "locale")
+                for sub, target_list in (
+                    ("templates", template_dirs),
+                    ("static", app_static_dirs),
+                    ("locale", locale_dirs),
+                ):
+                    if (d := root_dir / sub).is_dir():
+                        target_list.append(d)
             modules[pkg] = [root] if is_builtin else [optional(pkg + ".models")]
 
         for plugin in self.plugins:
             self.plugin_components.update(plugin.components)
-            if plugin.templates_dir and plugin.templates_dir.is_dir():
-                template_dirs.append(plugin.templates_dir)
-            if plugin.static_dir and plugin.static_dir.is_dir():
-                plugin_static_dirs.append(plugin.static_dir)
-            if plugin.locale_dir and plugin.locale_dir.is_dir():
-                locale_dirs.append(plugin.locale_dir)
+            for pdir, target_list in (
+                (plugin.templates_dir, template_dirs),
+                (plugin.static_dir, plugin_static_dirs),
+                (plugin.locale_dir, locale_dirs),
+            ):
+                if pdir and pdir.is_dir():
+                    target_list.append(pdir)
 
         framework_dir = Path(__file__).parent
         template_dirs.append(framework_dir / "templates")
@@ -551,6 +553,12 @@ class Registry:
                         "or choice column"
                     )
 
+    def _register_form_nodes(self, form_cls: type[ViewNode]) -> dict[str, ui.Component]:
+        if form_cls not in self.nodes:
+            self.nodes[form_cls] = form_nodes = ui.graph(form_cls)
+            self._validate_nodes(form_nodes)
+        return self.nodes[form_cls]
+
     def _finalize_row_actions(
         self,
         view: type[GridView],
@@ -560,12 +568,12 @@ class Registry:
         resource = view.model.__resource__ if hasattr(view, "model") else "item"
         out: dict[str, GridRowAction] = {}
         for name, act in raw.items():
-            perm = act.perm if act.perm is not None else f"{app_name}.{resource}.{act.name}"
-            final = replace(act, perm=perm)
+            final = replace(
+                act, perm=act.perm if act.perm is not None else f"{app_name}.{resource}.{act.name}"
+            )
             self.permissions.update(codes(final.perm))
-            if final.form is not None and final.form not in self.nodes:
-                self.nodes[final.form] = form_nodes = ui.graph(final.form)
-                self._validate_nodes(form_nodes)
+            if final.form is not None:
+                self._register_form_nodes(final.form)
             out[name] = final
         return out
 
@@ -602,11 +610,7 @@ class Registry:
                 uses_layout(act.form)
                 if act.form.template_name:
                     self.env.get_template(act.form.template_name)
-                if act.form not in self.nodes:
-                    self.nodes[act.form] = form_nodes = ui.graph(act.form)
-                    self._validate_nodes(form_nodes)
-                else:
-                    form_nodes = self.nodes[act.form]
+                form_nodes = self._register_form_nodes(act.form)
                 if act.selection_field is not None:
                     sel_node = form_nodes.get(act.selection_field)
                     if (
@@ -1151,14 +1155,10 @@ class Context:
         sort: str | None = None,
     ) -> str:
         url = self.request.url
-        base_path = url.path.split("/_c/")[0] + "/_c/" + name
-        if options:
-            base_path += "/options"
-        updates: dict[str, Any] = {}
-        if page is not None:
-            updates[name + "_page"] = page
-        if sort is not None:
-            updates[name + "_sort"] = sort
+        base_path = f"{url.path.split('/_c/')[0]}/_c/{name}{'/options' if options else ''}"
+        updates = {
+            k: v for k, v in ((f"{name}_page", page), (f"{name}_sort", sort)) if v is not None
+        }
         if updates:
             url = url.include_query_params(**updates)
         return base_path + ("?" + url.query if url.query else "")

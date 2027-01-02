@@ -461,6 +461,63 @@ def _fanout_create_objects(m: type[Model], obj: Model, form: list[dict[str, Any]
     return objs
 
 
+async def _load_record_obj(
+    ctx: Context,
+    v: type[View],
+    m: type[Model],
+    pk: Any,
+    declared_names: Sequence[str] | None,
+    *,
+    post: bool,
+    restore_requested: bool,
+) -> Model:
+    try:
+        pk_vals, pk_cond = decode_pk(m, pk), pk_condition(m, pk)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(404) from exc
+    pk_cols = pk_columns(m)
+    if post and not restore_requested:
+        guard = (
+            update(m)
+            .where(pk_cond, ctx.scope(m))
+            .values(**{col.key: val for col, val in zip(pk_cols, pk_vals, strict=True)})
+        )
+        if (
+            await ctx.db.scalar(
+                guard.returning(pk_cols[0]).execution_options(synchronize_session=False)
+            )
+            is None
+        ):
+            raise HTTPException(404)
+    if restore_requested and issubclass(m, SoftDeleteMixin):
+        found = await get_service(m, ctx=ctx).get(pk, ctx=ctx, include_deleted=True)
+    else:
+        ctx.queryset = ctx.queryset.where(pk_cond)
+        stmt = ctx.queryset.options(
+            *loaders(m, v.readonly_fields),
+            *(selectinload(getattr(m, k)) for k in (declared_names or ()) if is_attachment(m, k)),
+        )
+        for inline in v.inlines:
+            rel = getattr(m, inline.relation)
+            if not rel.property.info.get("owned"):
+                raise ValueError(inline.relation)
+            child_cls = rel.property.mapper.class_
+            stmt = stmt.options(
+                selectinload(rel).options(
+                    *loaders(child_cls, inline.readonly_fields),
+                    *(
+                        selectinload(getattr(child_cls, key))
+                        for key in inline.fields
+                        if is_attachment(child_cls, key)
+                    ),
+                )
+            )
+        found = await ctx.db.scalar(stmt)
+    if found is None:
+        raise HTTPException(404)
+    return found
+
+
 async def record(ctx: Context) -> Response:
     from .components import partial, permitted
 
@@ -501,52 +558,9 @@ async def record(ctx: Context) -> Response:
     )
 
     if pk is not None:
-        try:
-            pk_vals = decode_pk(m, pk)
-            pk_cond = pk_condition(m, pk)
-        except (ValueError, TypeError) as exc:
-            raise HTTPException(404) from exc
-        pk_cols = pk_columns(m)
-        if post and not restore_requested:
-            guard = (
-                update(m)
-                .where(pk_cond, ctx.scope(m))
-                .values(**{col.key: val for col, val in zip(pk_cols, pk_vals, strict=True)})
-            )
-            if (
-                await ctx.db.scalar(
-                    guard.returning(pk_cols[0]).execution_options(synchronize_session=False)
-                )
-                is None
-            ):
-                raise HTTPException(404)
-        if restore_requested and issubclass(m, SoftDeleteMixin):
-            found = await get_service(m, ctx=ctx).get(pk, ctx=ctx, include_deleted=True)
-        else:
-            ctx.queryset = ctx.queryset.where(pk_cond)
-            stmt = ctx.queryset.options(*loaders(m, v.readonly_fields))
-            for key in declared_names or ():
-                if is_attachment(m, key):
-                    stmt = stmt.options(selectinload(getattr(m, key)))
-            for inline in v.inlines:
-                rel = getattr(m, inline.relation)
-                if not rel.property.info.get("owned"):
-                    raise ValueError(inline.relation)
-                child_cls = rel.property.mapper.class_
-                stmt = stmt.options(
-                    selectinload(rel).options(
-                        *loaders(child_cls, inline.readonly_fields),
-                        *(
-                            selectinload(getattr(child_cls, key))
-                            for key in inline.fields
-                            if is_attachment(child_cls, key)
-                        ),
-                    )
-                )
-            found = await ctx.db.scalar(stmt)
-        if found is None:
-            raise HTTPException(404)
-        obj = found
+        obj = await _load_record_obj(
+            ctx, v, m, pk, declared_names, post=post, restore_requested=restore_requested
+        )
     ctx.obj = obj
 
     if restore_requested and isinstance(obj, SoftDeleteMixin):
@@ -788,22 +802,23 @@ async def record(ctx: Context) -> Response:
                     raise HTTPException(403)
 
         last_obj = objs[-1]
-        if form_valid_hook := getattr(view, "form_valid", None):
-            custom_resp = await call(form_valid_hook, ctx, last_obj)
-            if isinstance(custom_resp, Response):
-                return custom_resp
+        if (hook := getattr(view, "form_valid", None)) and isinstance(
+            custom_resp := await call(hook, ctx, last_obj), Response
+        ):
+            return custom_resp
 
         destination = button.destination if isinstance(button, ui.Save) else ""
-        next_url = next_list = None
         last_pk = encode_pk(last_obj)
+        next_url = next_list = None
         if destination in ("create", "update") and not (destination == "update" and len(objs) > 1):
             if (
                 ctx.spec.perm is not None
                 and (dest := related_route(ctx, m, destination))
                 and ctx.has_perm(dest.perm)
             ):
-                params = {"id": last_pk} if destination == "update" else {}
-                next_url = ctx.url(dest.name, **params)
+                next_url = ctx.url(
+                    dest.name, **({"id": last_pk} if destination == "update" else {})
+                )
             elif isinstance(button, ui.Save) and mode == "update" and destination == "update":
                 next_url = ctx.url(ctx.spec.name, id=last_pk)
         elif isinstance(button, ui.Save) and mode == "update" and destination == "next":
@@ -815,12 +830,11 @@ async def record(ctx: Context) -> Response:
             return redirect(ctx, next_url)
         if ctx.spec.perm is None:
             return HTMLResponse(ctx.locale.gettext(gettext_noop("Thank you")))
-        custom_success = (
+        target = (
             await call(getattr(view, "get_success_url", None), ctx, last_obj)
             if mode in ("create", "update")
             else None
-        )
-        target = custom_success or link(ctx, m, "grid")
+        ) or link(ctx, m, "grid")
         return (
             redirect(ctx, target)
             if target

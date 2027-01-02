@@ -857,27 +857,20 @@ class OboxApp(Starlette):
 
 def _apply_middleware(app: OboxApp, reg: Registry) -> None:
     """Apply settings.MIDDLEWARE + plugin middleware in exact top-to-bottom order (§7)."""
-    entries: list[Any] = [
-        *reg.settings.MIDDLEWARE,
-        *(m for p in reg.plugins for m in p.middleware),
-    ]
-    # Starlette's add_middleware wraps LIFO, so reverse so entries[0] is outermost!
-    for entry in reversed(entries):
-        if isinstance(entry, tuple):
-            cls_spec, opts = cast("tuple[Any, dict[str, Any]]", entry)
-        else:
-            cls_spec, opts = entry, {}
-        mw_cls = import_string(cls_spec) if isinstance(cls_spec, str) else cls_spec
-        sig = None
-        try:
-            import inspect
+    import inspect
 
-            sig = inspect.signature(mw_cls.__init__)
-        except (ValueError, TypeError):
-            sig = None
+    entries: list[Any] = [*reg.settings.MIDDLEWARE, *(m for p in reg.plugins for m in p.middleware)]
+    for entry in reversed(entries):
+        cls_spec, opts = (
+            cast("tuple[Any, dict[str, Any]]", entry) if isinstance(entry, tuple) else (entry, {})
+        )
+        mw_cls = import_string(cls_spec) if isinstance(cls_spec, str) else cls_spec
         kw = dict(opts)
-        if sig is not None and "reg" in sig.parameters:
-            kw["reg"] = reg
+        try:
+            if "reg" in inspect.signature(mw_cls.__init__).parameters:
+                kw["reg"] = reg
+        except (ValueError, TypeError):
+            pass
         app.add_middleware(mw_cls, **kw)
 
 
@@ -1007,9 +1000,8 @@ def create_app(settings: Settings | ModuleType) -> OboxApp:
 
         def url_for_err(name: str, **kw: Any) -> str:
             if name in ("static", "project_static") and "path" in kw:
-                path_arg = str(kw.pop("path"))
                 resolved = reg.static_resolver.url(
-                    path_arg, root_path=request.scope.get("root_path", "")
+                    str(kw.pop("path")), root_path=request.scope.get("root_path", "")
                 )
                 if kw:
                     from urllib.parse import urlencode

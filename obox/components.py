@@ -18,7 +18,7 @@ from .core import call
 from .db import Choices, Model
 from .fieldtypes import encode_pk
 from .i18n import gettext_noop
-from .query import Bucket, Count, Predicate, Query, coerce, loaders, path, where
+from .query import Aggregate, Bucket, Count, Predicate, Query, coerce, loaders, path, where
 from .screens import fields, link, related_route, value
 from .views import CreateView, DeleteView, uses_layout
 
@@ -419,92 +419,13 @@ async def _load_data(
         handler = getattr(c, "render", None)
         return {"custom": await call(handler, ctx, ctx.queryset)} if handler else {}
 
-    if isinstance(c, ui.DonutChart):
-        agg = c.y or Count()
-        stmt = Query(
-            m,
-            group_by=[c.x],
-            aggregates={"y": agg},
-            where=condition,
-            order_by=[c.order] if c.order else [getattr(c.x, "field", c.x)],
-        ).compile(ctx, base=effective_base)
-        rows = list(await ctx.db.execute(stmt))
-        urls = [
-            _drilldown(ctx, m, c.drilldown, condition, agg.where, bucket(c.x, r[0])) for r in rows
-        ]
-        return {
-            "chart_type": "doughnut",
-            "points": {
-                "labels": [
-                    str(r[0]) if r[0] is not None else ctx.locale.gettext("(Empty)") for r in rows
-                ],
-                "datasets": [
-                    {
-                        "data": [float(r[1]) if r[1] is not None else 0 for r in rows],
-                        "backgroundColor": [_PALETTE[i % len(_PALETTE)] for i in range(len(rows))],
-                    }
-                ],
-                "urls": [urls],
-            },
-        }
-
-    if isinstance(c, ui.PivotTable):
-        row_dim = ctx.params.get(f"{c.name}_row") or (c.rows[0] if c.rows else "")
-        col_dim = ctx.params.get(f"{c.name}_col") or (c.cols[0] if c.cols else "")
-        measure_name = ctx.params.get(f"{c.name}_measure") or next(iter(c.measures), "count")
-        agg = c.measures.get(measure_name, Count())
-        group_cols = [d for d in (row_dim, col_dim) if d]
-        stmt = Query(m, group_by=group_cols, aggregates={"val": agg}, where=condition).compile(
-            ctx, base=effective_base
+    if isinstance(c, (ui.DonutChart, ui.BarChart)):
+        is_donut = isinstance(c, ui.DonutChart)
+        aggregates: dict[str, Aggregate] = (
+            dict(c.y)
+            if (not is_donut and isinstance(c.y, Mapping))
+            else {"y": cast("Aggregate | None", c.y) or Count()}
         )
-        row_keys: list[Any] = []
-        col_keys: list[Any] = []
-        matrix: dict[tuple[Any, Any], Any] = {}
-        for r in await ctx.db.execute(stmt):
-            rk = r[0] if len(group_cols) >= 1 else "Total"
-            ck = r[1] if len(group_cols) >= 2 else measure_name
-            if rk not in row_keys:
-                row_keys.append(rk)
-            if ck not in col_keys:
-                col_keys.append(ck)
-            matrix[(rk, ck)] = r[-1]
-        pivot_rows = [
-            {
-                "key": rk,
-                "cells": [
-                    {
-                        "value": matrix.get((rk, ck), 0),
-                        "url": _drilldown(
-                            ctx,
-                            m,
-                            c.drilldown,
-                            condition,
-                            agg.where,
-                            {row_dim: rk} if row_dim else None,
-                            {col_dim: ck} if col_dim else None,
-                        ),
-                    }
-                    for ck in col_keys
-                ],
-            }
-            for rk in row_keys
-        ]
-        return {
-            "pivot": {
-                "row_dim": row_dim,
-                "col_dim": col_dim,
-                "measure": measure_name,
-                "col_keys": col_keys,
-                "rows": pivot_rows,
-                "selectable_rows": list(c.selectable_rows or c.rows),
-                "selectable_cols": list(c.selectable_cols or c.cols),
-                "selectable_measures": list(c.selectable_measures or c.measures.keys()),
-                "exportable": c.exportable,
-            }
-        }
-
-    if isinstance(c, ui.BarChart):
-        aggregates = dict(c.y) if isinstance(c.y, Mapping) else {"y": c.y or Count()}
         stmt = Query(
             m,
             group_by=[c.x],
@@ -512,12 +433,37 @@ async def _load_data(
             where=condition,
             order_by=[c.order] if c.order else [getattr(c.x, "field", c.x)],
         ).compile(ctx, base=effective_base)
-        if c.query and c.query.aggs:
+        if not is_donut and c.query and c.query.aggs:
             stmt = c.query.compile(ctx).where(where(m, condition, ctx))
+        rows = list(await ctx.db.execute(stmt))
+        if is_donut:
+            agg = next(iter(aggregates.values()))
+            return {
+                "chart_type": "doughnut",
+                "points": {
+                    "labels": [
+                        str(r[0]) if r[0] is not None else ctx.locale.gettext("(Empty)")
+                        for r in rows
+                    ],
+                    "datasets": [
+                        {
+                            "data": [float(r[1]) if r[1] is not None else 0 for r in rows],
+                            "backgroundColor": [
+                                _PALETTE[i % len(_PALETTE)] for i in range(len(rows))
+                            ],
+                        }
+                    ],
+                    "urls": [
+                        [
+                            _drilldown(ctx, m, c.drilldown, condition, agg.where, bucket(c.x, r[0]))
+                            for r in rows
+                        ]
+                    ],
+                },
+            }
         labels = (
             date_labels(ctx, m, c.x, condition) if isinstance(c.x, Bucket) and not c.order else []
         )
-        rows = list(await ctx.db.execute(stmt))
         if labels:
             indexed = {row[0]: row for row in rows}
             zeros = (0,) * len(aggregates)
@@ -560,13 +506,69 @@ async def _load_data(
                 },
             }
         single_agg = next(iter(aggregates.values()))
-        points = [[str(x), y, point_url(x, y, single_agg.where)] for x, y in rows]
-        summary = (
-            [{"label": "Count", "value": sum((float(row[1] or 0) for row in rows), 0.0)}]
-            if c.summary
-            else []
+        return {
+            "points": [[str(x), y, point_url(x, y, single_agg.where)] for x, y in rows],
+            "summary": (
+                [{"label": "Count", "value": sum((float(row[1] or 0) for row in rows), 0.0)}]
+                if c.summary
+                else []
+            ),
+        }
+
+    if isinstance(c, ui.PivotTable):
+        row_dim = ctx.params.get(f"{c.name}_row") or (c.rows[0] if c.rows else "")
+        col_dim = ctx.params.get(f"{c.name}_col") or (c.cols[0] if c.cols else "")
+        measure_name = ctx.params.get(f"{c.name}_measure") or next(iter(c.measures), "count")
+        agg = c.measures.get(measure_name, Count())
+        group_cols = [d for d in (row_dim, col_dim) if d]
+        stmt = Query(m, group_by=group_cols, aggregates={"val": agg}, where=condition).compile(
+            ctx, base=effective_base
         )
-        return {"points": points, "summary": summary}
+        raw_rows = list(await ctx.db.execute(stmt))
+        row_keys = list(dict.fromkeys(r[0] if len(group_cols) >= 1 else "Total" for r in raw_rows))
+        col_keys = list(
+            dict.fromkeys(r[1] if len(group_cols) >= 2 else measure_name for r in raw_rows)
+        )
+        matrix = {
+            (
+                r[0] if len(group_cols) >= 1 else "Total",
+                r[1] if len(group_cols) >= 2 else measure_name,
+            ): r[-1]
+            for r in raw_rows
+        }
+        return {
+            "pivot": {
+                "row_dim": row_dim,
+                "col_dim": col_dim,
+                "measure": measure_name,
+                "col_keys": col_keys,
+                "rows": [
+                    {
+                        "key": rk,
+                        "cells": [
+                            {
+                                "value": matrix.get((rk, ck), 0),
+                                "url": _drilldown(
+                                    ctx,
+                                    m,
+                                    c.drilldown,
+                                    condition,
+                                    agg.where,
+                                    {row_dim: rk} if row_dim else None,
+                                    {col_dim: ck} if col_dim else None,
+                                ),
+                            }
+                            for ck in col_keys
+                        ],
+                    }
+                    for rk in row_keys
+                ],
+                "selectable_rows": list(c.selectable_rows or c.rows),
+                "selectable_cols": list(c.selectable_cols or c.cols),
+                "selectable_measures": list(c.selectable_measures or c.measures.keys()),
+                "exportable": c.exportable,
+            }
+        }
 
     if isinstance(c, (ui.Stat, ui.Badge)):
         query = (
@@ -585,8 +587,7 @@ async def _load_data(
 
     if isinstance(c, ui.Table):
         page = max(1, int(ctx.params.get(c.name + "_page", 1)))
-        page_size = c.paginate_by
-        offset = (page - 1) * page_size
+        page_size, offset = c.paginate_by, (page - 1) * c.paginate_by
         if c.query and (c.query.fields or c.query.aggs):
             stmt = (
                 c.query.compile(ctx)
@@ -595,15 +596,16 @@ async def _load_data(
                 .offset(offset)
             )
             data_rows = await ctx.db.execute(stmt)
-            records_selected = list(data_rows)
+            recs = list(data_rows)
             return {
                 "headers": list(data_rows.keys()),
-                "rows": [(None, list(row)) for row in records_selected[:page_size]],
+                "rows": [(None, list(row)) for row in recs[:page_size]],
                 "page": page,
-                "more": len(records_selected) > page_size,
+                "more": len(recs) > page_size,
             }
         table_fields = list(c.fields) if c.fields else [k for k in fields(m) if k != "id"]
         sort = ctx.params.get(c.name + "_sort", "")
+        base_stmt = c.query.compile(ctx) if c.query else effective_base
         if sort:
             sort_col = sort.removeprefix("-")
             if sort_col not in c.sortable:
@@ -615,14 +617,9 @@ async def _load_data(
                         param=c.name + "_sort",
                     ),
                 )
-            base_stmt = c.query.compile(ctx) if c.query else effective_base
             stmt = Query(m, order_by=[sort, "id"]).compile(ctx, base=base_stmt)
         else:
-            stmt = (
-                c.query.compile(ctx)
-                if c.query
-                else (effective_base if effective_base is not None else ctx.q(m))
-            ).order_by(m.id)
+            stmt = (base_stmt if base_stmt is not None else ctx.q(m)).order_by(m.id)
         stmt = (
             stmt.where(where(m, condition, ctx))
             .options(*loaders(m, table_fields))
@@ -630,7 +627,6 @@ async def _load_data(
             .limit(page_size + 1)
         )
         records = list(await ctx.db.scalars(stmt))
-        more = len(records) > page_size
         return {
             "rows": [
                 (link(ctx, m, "detail", encode_pk(row)), [value(row, k) for k in table_fields])
@@ -638,7 +634,7 @@ async def _load_data(
             ],
             "headers": table_fields,
             "page": page,
-            "more": more,
+            "more": len(records) > page_size,
             "sort": sort,
             "sort_urls": {
                 col: ctx.component_url(c.name, page=1, sort=f"-{col}" if sort == col else col)
@@ -844,6 +840,18 @@ async def component(
     )
 
 
+async def _can_visit(ctx: Context, dest: RouteSpec | None, *, action: str = "") -> bool:
+    if dest is None or not ctx.has_perm(dest.perm):
+        return False
+    if action == "create" and issubclass(dest.view, CreateView):
+        return bool(await call(ctx.view_instance(dest.view).can_create, ctx))
+    if action == "delete" and issubclass(dest.view, DeleteView):
+        return ctx.obj is not None and bool(
+            await call(ctx.view_instance(dest.view).can_delete, ctx, ctx.obj)
+        )
+    return True
+
+
 async def visible(
     ctx: Context, c: Component, nodes: dict[str, Component], *, check_when: bool = True
 ) -> bool:
@@ -853,24 +861,11 @@ async def visible(
         return True
     if isinstance(c, ui.Link):
         dest = link_spec(ctx, c)
-        if dest is None or not ctx.has_perm(dest.perm):
+        if not await _can_visit(ctx, dest, action=c.action):
             return False
-        if c.action == "delete" and (
-            ctx.spec.action != "update"
-            or ctx.obj is None
-            or (
-                issubclass(dest.view, DeleteView)
-                and not await call(ctx.view_instance(dest.view).can_delete, ctx, ctx.obj)
-            )
-        ):
+        if c.action == "delete" and ctx.spec.action != "update":
             return False
-        if (
-            c.action == "create"
-            and issubclass(dest.view, CreateView)
-            and not await call(ctx.view_instance(dest.view).can_create, ctx)
-        ):
-            return False
-        if _needs_id(dest.path) and (ctx.obj is None or not getattr(ctx.obj, "id", None)):
+        if dest and _needs_id(dest.path) and not getattr(ctx.obj, "id", None):
             return False
     elif isinstance(c, ui.Save):
         if ctx.readonly or ctx.spec.action not in ("create", "update"):
@@ -879,20 +874,14 @@ async def visible(
             if ctx.spec.perm is None or not hasattr(ctx.spec.view, "model"):
                 return False
             dest = related_route(ctx, ctx.spec.view.model, c.destination)
-            if dest is None or not ctx.has_perm(dest.perm):
+            if not await _can_visit(ctx, dest, action=c.destination):
                 return False
-            if (
-                c.destination == "create"
-                and issubclass(dest.view, CreateView)
-                and not await call(ctx.view_instance(dest.view).can_create, ctx)
-            ):
-                return False
-        elif c.destination == "next":
-            if ctx.spec.action != "update" or not hasattr(ctx.spec.view, "model"):
-                return False
-            dest = related_route(ctx, ctx.spec.view.model, "grid")
-            if dest is None or not ctx.has_perm(dest.perm):
-                return False
+        elif c.destination == "next" and (
+            ctx.spec.action != "update"
+            or not hasattr(ctx.spec.view, "model")
+            or not await _can_visit(ctx, related_route(ctx, ctx.spec.view.model, "grid"))
+        ):
+            return False
     elif (c.fill and ctx.readonly) or (
         c.type == "submit"
         and (
@@ -902,7 +891,7 @@ async def visible(
     ):
         return False
     if check_when and c.when and not isinstance(c, ui.Save):
-        return (
+        return bool(
             ctx.obj is not None
             and ctx.obj.id is not None
             and await c.when.check(ctx, ctx.spec.view.model, ctx.obj.id)
@@ -944,12 +933,16 @@ def _render_node(
     *,
     field_renderer: Any = None,
 ) -> Markup:
-    def render_children(children: Sequence[Any]) -> Markup:
-        return Markup("").join(
-            _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
-            for ch in children
-        )
+    def render_one(ch: Any) -> Markup:
+        return _render_node(ch, ctx, parts, extra, counter, field_renderer=field_renderer)
 
+    def render_children(children: Sequence[Any]) -> Markup:
+        return Markup("").join(render_one(ch) for ch in children)
+
+    def _div(cls: str, body: Markup) -> Markup:
+        return Markup('<div class="{}">{}</div>').format(cls, body) if body else Markup("")
+
+    t = ctx.locale.gettext
     if isinstance(node, ui.Component):
         return Markup(parts.get(node.name, ""))  # noqa: S704 - already autoescaped component HTML
     if isinstance(node, ui.Partial):
@@ -957,14 +950,13 @@ def _render_node(
             ctx.render(node.template_name, c=SimpleNamespace(**parts), **extra, **node.context)
         )
     if isinstance(node, ui.Divider):
-        if node.label:
-            return Markup('<div class="hr-text {}">{}</div>').format(
-                node.class_, ctx.locale.gettext(node.label)
-            )
-        return Markup('<hr class="{}">').format(node.class_)
+        return (
+            Markup('<div class="hr-text {}">{}</div>').format(node.class_, t(node.label))
+            if node.label
+            else Markup('<hr class="{}">').format(node.class_)
+        )
     if isinstance(node, (ui.Stack, ui.Flex, ui.Group)):
-        kind_cls = f"obox-{type(node).__name__.lower()}"
-        direction_cls = (
+        dir_cls = (
             "flex-column"
             if isinstance(node, ui.Stack)
             or (isinstance(node, ui.Flex) and node.direction == "column")
@@ -975,49 +967,34 @@ def _render_node(
         )
         cls = theme.join_classes(
             "obox-layout",
-            kind_cls,
+            f"obox-{type(node).__name__.lower()}",
             "d-flex",
-            direction_cls,
+            dir_cls,
             wrap_cls,
             theme.gap_class(node.gap),
             theme.align_class(node.align),
             theme.justify_class(node.justify),
             node.class_,
         )
-        inner = render_children(node.children)
-        return Markup('<div class="{}">{}</div>').format(cls, inner) if inner else Markup("")
+        return _div(cls, render_children(node.children))
     if isinstance(node, ui.Splitter):
         cls = theme.join_classes(
-            "obox-layout",
-            "obox-splitter",
-            "d-flex",
+            "obox-layout obox-splitter d-flex gap-3",
             "flex-column" if node.orientation == "vertical" else "flex-row",
-            "gap-3",
             node.class_,
         )
         panes = [
             Markup('<div class="obox-pane" style="flex:{}">{}</div>').format(
-                str(node.sizes[idx]) if idx < len(node.sizes) else "1", rendered
+                str(node.sizes[i]) if i < len(node.sizes) else "1", rendered
             )
-            for idx, ch in enumerate(node.children)
-            if (
-                rendered := _render_node(
-                    ch, ctx, parts, extra, counter, field_renderer=field_renderer
-                )
-            )
+            for i, ch in enumerate(node.children)
+            if (rendered := render_one(ch))
         ]
-        return (
-            Markup('<div class="{}">{}</div>').format(cls, Markup("").join(panes))
-            if panes
-            else Markup("")
-        )
+        return _div(cls, Markup("").join(panes))
     if isinstance(node, ui.Grid):
         cls = theme.join_classes(
-            "obox-layout",
-            "obox-grid",
-            "row",
-            "row-cols-1" if node.cols is not None else "",
-            f"row-cols-md-{node.cols}" if node.cols is not None else "",
+            "obox-layout obox-grid row",
+            f"row-cols-1 row-cols-md-{node.cols}" if node.cols is not None else "",
             theme.grid_gap_class(node.gap),
             node.class_,
         )
@@ -1025,33 +1002,12 @@ def _render_node(
         cols = [
             Markup('<div class="{}">{}</div>').format(col_cls, rendered)
             for ch in node.children
-            if (
-                rendered := _render_node(
-                    ch, ctx, parts, extra, counter, field_renderer=field_renderer
-                )
-            )
+            if (rendered := render_one(ch))
         ]
-        return (
-            Markup('<div class="{}">{}</div>').format(cls, Markup("").join(cols))
-            if cols
-            else Markup("")
-        )
+        return _div(cls, Markup("").join(cols))
     if isinstance(node, (ui.Modal, ui.Drawer)):
-        title_id = f"{node.id}-title"
         is_modal = isinstance(node, ui.Modal)
-        dlg_cls = (
-            f"obox-modal modal-{node.size}"
-            if is_modal
-            else f"obox-drawer obox-drawer-{node.position}"
-        )
-        dlg_attr = (
-            Markup('closedby="{}"').format(node.closedby) if is_modal else Markup('popover="auto"')
-        )
-        close_attr = (
-            Markup('command="close" commandfor="{}"').format(node.id)
-            if is_modal
-            else Markup('popovertarget="{}" popovertargetaction="hide"').format(node.id)
-        )
+        title_id = f"{node.id}-title"
         return Markup(
             '<dialog id="{}" class="{}" {} aria-labelledby="{}">'
             '<div class="card border-0 {}">'
@@ -1061,56 +1017,53 @@ def _render_node(
             '</div><div class="card-body{}">{}</div></div></dialog>'
         ).format(
             node.id,
-            dlg_cls,
-            dlg_attr,
+            f"obox-modal modal-{node.size}"
+            if is_modal
+            else f"obox-drawer obox-drawer-{node.position}",
+            Markup('closedby="{}"').format(node.closedby) if is_modal else Markup('popover="auto"'),
             title_id,
             "m-0" if is_modal else "h-100",
             "h1" if is_modal else "h2",
             title_id,
             "h3" if is_modal else "h4",
-            ctx.locale.gettext(node.title),
+            t(node.title),
             "h1" if is_modal else "h2",
-            close_attr,
-            ctx.locale.gettext("Close"),
+            Markup('command="close" commandfor="{}"').format(node.id)
+            if is_modal
+            else Markup('popovertarget="{}" popovertargetaction="hide"').format(node.id),
+            t("Close"),
             "" if is_modal else " overflow-auto",
             render_children(node.children),
         )
     if isinstance(node, ui.Card):
         cls = theme.join_classes(
-            "obox-layout",
-            "card",
+            "obox-layout card",
             f"card-{node.size}" if node.size in ("sm", "lg") else "",
             node.class_,
         )
-        sections: list[Markup] = []
-        if node.title or node.subtitle:
-            hdr = Markup("").join(
-                [
-                    Markup('<h3 class="card-title">{}</h3>').format(ctx.locale.gettext(node.title))
-                    if node.title
-                    else Markup(""),
-                    Markup('<div class="card-subtitle">{}</div>').format(
-                        ctx.locale.gettext(node.subtitle)
-                    )
-                    if node.subtitle
-                    else Markup(""),
-                ]
+        hdr = (
+            Markup('<div class="card-header"><div>{}{}</div></div>').format(
+                Markup('<h3 class="card-title">{}</h3>').format(t(node.title))
+                if node.title
+                else "",
+                Markup('<div class="card-subtitle">{}</div>').format(t(node.subtitle))
+                if node.subtitle
+                else "",
             )
-            sections.append(Markup('<div class="card-header"><div>{}</div></div>').format(hdr))
-        sections.append(
-            Markup('<div class="card-body">{}</div>').format(render_children(node.children))
+            if node.title or node.subtitle
+            else Markup("")
         )
-        if node.footer is not None and (
-            footer_html := _render_node(
-                node.footer, ctx, parts, extra, counter, field_renderer=field_renderer
-            )
-        ):
-            sections.append(Markup('<div class="card-footer">{}</div>').format(footer_html))
-        return Markup('<div class="{}">{}</div>').format(cls, Markup("").join(sections))
+        ftr = (
+            Markup('<div class="card-footer">{}</div>').format(fh)
+            if node.footer is not None and (fh := render_one(node.footer))
+            else Markup("")
+        )
+        return Markup('<div class="{}">{}<div class="card-body">{}</div>{}</div>').format(
+            cls, hdr, render_children(node.children), ftr
+        )
     if isinstance(node, ui.Tabs):
         counter[0] += 1
         prefix = f"tabs-{counter[0]}"
-        cls = theme.join_classes("obox-layout", "obox-tabs", node.class_)
         active_val = node.default or (node.panels[0].value if node.panels else "")
         nav_items: list[Markup] = []
         panes_html: list[Markup] = []
@@ -1132,9 +1085,9 @@ def _render_node(
                 ).format(
                     " active" if active else "",
                     pane_id,
-                    "true" if active else "false",
+                    str(active).lower(),
                     icon_html,
-                    ctx.locale.gettext(panel.title),
+                    t(panel.title),
                 )
             )
             panes_html.append(
@@ -1147,14 +1100,19 @@ def _render_node(
         return Markup(
             '<div class="{}"><ul class="nav nav-{}" role="tablist">{}</ul>'
             '<div class="tab-content pt-3">{}</div></div>'
-        ).format(cls, node.variant, Markup("").join(nav_items), Markup("").join(panes_html))
+        ).format(
+            theme.join_classes("obox-layout obox-tabs", node.class_),
+            node.variant,
+            Markup("").join(nav_items),
+            Markup("").join(panes_html),
+        )
     if isinstance(node, ui.LayoutNode):
         return Markup('<div class="{}">{}</div>').format(
             theme.join_classes("obox-layout", node.class_), render_children(node.children)
         )
     if (
         not isinstance(node, Markup)
-        and field_renderer is not None
+        and field_renderer
         and (rendered := field_renderer(node)) is not None
     ):
         return Markup(rendered)  # noqa: S704 - autoescaped form field

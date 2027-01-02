@@ -1,9 +1,6 @@
 function formOf(el) {
   return el?.form || el?.closest?.("form") || el?.closest?.("obox-view, dialog")?.querySelector("form") || null
 }
-function scopeOf(form) {
-  return form?.closest?.("dialog, obox-view") || form?.parentElement || document
-}
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
@@ -138,24 +135,15 @@ document.addEventListener("htmx:before:cleanup", e => {
 })
 document.addEventListener("click", e => {
   const add = e.target.closest("[data-add-row]")
-  if (!add) return
-  const body = add.parentElement.querySelector("tbody")
-  const html = add.previousElementSibling.innerHTML.replaceAll("__index__", add.dataset.addRow++)
-  body.insertAdjacentHTML("beforeend", html)
-  const row = body.lastElementChild
-  const order = row.querySelector('[name$="-order"]')
-  if (order) {
-    const orders = body.querySelectorAll('[name$="-order"]:enabled')
-    order.value = 1 + Math.max(0, ...Array.from(orders, input => Number(input.value)))
+  if (add) {
+    const body = add.parentElement.querySelector("tbody")
+    body.insertAdjacentHTML("beforeend", add.previousElementSibling.innerHTML.replaceAll("__index__", add.dataset.addRow++))
+    const row = body.lastElementChild
+    const order = row.querySelector('[name$="-order"]')
+    if (order) order.value = 1 + Math.max(0, ...Array.from(body.querySelectorAll('[name$="-order"]:enabled'), i => Number(i.value)))
+    row.querySelector("input[type=text]")?.focus()
+    return
   }
-  row.querySelector("input[type=text]")?.focus()
-})
-document.addEventListener("change", e => {
-  if (!e.target.matches("[data-delete-row]")) return
-  const inputs = e.target.closest("tr").querySelectorAll(".form-control, .form-select, input[type=radio]")
-  for (const input of inputs) input.disabled = e.target.checked
-})
-document.addEventListener("click", e => {
   const actBtn = e.target.closest("[data-actions]")
   if (actBtn) {
     for (const act of JSON.parse(actBtn.dataset.actions)) {
@@ -165,10 +153,9 @@ document.addEventListener("click", e => {
       else if (act.op === "hide") targetEl.hidden = true
       else if (act.op === "toggle") targetEl.hidden = !targetEl.hidden
       else if (act.op === "refresh") htmx.trigger(targetEl, "obox:refresh")
-      else if (act.op === "clear") {
-        targetEl.querySelectorAll("input, select, textarea").forEach(input => applyControlValue(input, ""))
-      } else if (act.op === "set") {
-        targetEl.querySelectorAll("input, select, textarea").forEach(input => applyControlValue(input, act.value))
+      else if (act.op === "clear" || act.op === "set") {
+        const val = act.op === "set" ? act.value : ""
+        targetEl.querySelectorAll("input, select, textarea").forEach(i => applyControlValue(i, val))
       }
     }
     return
@@ -187,15 +174,51 @@ document.addEventListener("click", e => {
   if (fillBtn) {
     const spec = JSON.parse(fillBtn.dataset.fill)
     const form = formOf(fillBtn) || document
-    if (Array.isArray(spec)) obox.fill(spec[0], spec[1], form)
-    else obox.patch(spec, form)
+    Array.isArray(spec) ? obox.fill(spec[0], spec[1], form) : obox.patch(spec, form)
     return
   }
   const clearBtn = e.target.closest("[data-clear]")
   if (clearBtn) {
     for (const name of JSON.parse(clearBtn.dataset.clear))
       htmx.trigger(clearBtn, "obox:filter", { name, value: "" })
+    return
   }
+  const preset = e.target.closest("[data-period]")
+  if (preset) {
+    const now = new Date()
+    const m = now.getMonth() - Number(preset.dataset.period === "last_month")
+    const bounds = [new Date(now.getFullYear(), m, 1), new Date(now.getFullYear(), m + 1, 0)]
+    const inputs = [...(preset.closest("[data-date-range]")?.querySelectorAll("obox-datepicker input") ?? [])]
+    inputs.forEach((input, i) => {
+      const d = bounds[i ? 1 : 0]
+      applyControlValue(input, [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, "0")).join("-"))
+    })
+  }
+})
+document.addEventListener("change", e => {
+  if (e.target.matches("[data-delete-row]")) {
+    for (const input of e.target.closest("tr").querySelectorAll(".form-control, .form-select, input[type=radio]"))
+      input.disabled = e.target.checked
+  }
+  const pwToggle = e.target.closest?.("[data-toggle-password]")
+  if (pwToggle) {
+    const target = document.getElementById(pwToggle.dataset.togglePassword)
+    if (target) target.type = pwToggle.checked ? "text" : "password"
+  }
+  const component = e.target.closest(".component")
+  if (component) {
+    if (component.hasAttribute("data-debounce")) {
+      const timer = debounceTimers.get(component)
+      if (timer) {
+        clearTimeout(timer)
+        debounceTimers.delete(component)
+        emitComponent(component, e.target)
+      }
+    } else emitComponent(component, e.target)
+    const error = component.querySelector("small")
+    if (error) error.textContent = ""
+  }
+  clearFieldFeedback(e)
 })
 function recordList(list) {
   const url = new URL(list, location.href)
@@ -389,7 +412,6 @@ document.addEventListener("htmx:after:request", e => {
   setTimeout(() => modal ? notice.remove() : notice.textContent = "", 5000)
 })
 document.addEventListener("input", clearFieldFeedback)
-document.addEventListener("change", clearFieldFeedback)
 function clearFieldFeedback(e) {
   const picker = e.target.closest?.("obox-picker")
   if (picker) {
@@ -416,22 +438,6 @@ document.addEventListener("obox:event", e => {
     if (el.dataset.refresh.split(" ").some(p => names.some(name => p === name || (p.endsWith("*") && name.startsWith(p.slice(0,-1))))))
       htmx.trigger(el, "obox:refresh")
   })
-})
-document.addEventListener("click", e => {
-  const preset = e.target.closest("[data-period]")
-  if (!preset) return
-  const now = new Date()
-  const month = now.getMonth() - Number(preset.dataset.period === "last_month")
-  const first = new Date(now.getFullYear(), month, 1)
-  const last = new Date(now.getFullYear(), month + 1, 0)
-  const range = preset.closest("[data-date-range]")
-  const inputs = [...(range?.querySelectorAll("obox-datepicker input") ?? [])]
-  inputs.forEach((input,i) => {
-    const date = i ? last : first
-    input.value = [date.getFullYear(),date.getMonth()+1,date.getDate()].map(n => String(n).padStart(2,"0")).join("-")
-  })
-  inputs.forEach(input => input.dispatchEvent(new Event("input", { bubbles:true })))
-  inputs.forEach(input => input.dispatchEvent(new Event("change", { bubbles:true })))
 })
 document.addEventListener("obox:toast", e => {
   const { message, color = "success" } = e.detail || {}
@@ -468,32 +474,6 @@ document.addEventListener("input", e => {
     debounceTimers.delete(component)
     emitComponent(component, e.target)
   }, delay))
-})
-document.addEventListener("change", e => {
-  const component = e.target.closest(".component")
-  if (!component) return
-  if (component.hasAttribute("data-debounce")) {
-    const timer = debounceTimers.get(component)
-    if (timer) {
-      clearTimeout(timer)
-      debounceTimers.delete(component)
-      emitComponent(component, e.target)
-    }
-  } else {
-    emitComponent(component, e.target)
-  }
-  const error = component.querySelector("small")
-  if (error) error.textContent = ""
-})
-
-
-
-document.addEventListener("change", e => {
-  const pwToggle = e.target.closest?.("[data-toggle-password]")
-  if (pwToggle) {
-    const target = document.getElementById(pwToggle.dataset.togglePassword)
-    if (target) target.type = pwToggle.checked ? "text" : "password"
-  }
 })
 document.addEventListener("submit", e => {
   const form = e.target.closest?.("form[data-prevent-double-submit]")

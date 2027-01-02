@@ -162,25 +162,31 @@ class GridPreference(Model):
 
 class _GridNamespace:
     @staticmethod
+    def _label(name: str, label: str) -> str:
+        return label or name.replace("_", " ").capitalize()
+
+    @staticmethod
     def annotate(label: str = "", *, name: str | None = None) -> Callable[[Any], Any]:
-        """Declare a SQL computed column on a GridPage (sortable & filterable, UC17.6)."""
+        """Declare a SQL computed column on a GridView (sortable & filterable, UC17.6)."""
 
         def register[F: Callable[..., Any]](fn: F) -> F:
             col_name = name or fn.__name__
-            col_label = label or col_name.replace("_", " ").capitalize()
-            vars(fn)["grid_annotation"] = GridAnnotation(name=col_name, label=col_label, fn=fn)
+            vars(fn)["grid_annotation"] = GridAnnotation(
+                col_name, _GridNamespace._label(col_name, label), fn
+            )
             return fn
 
         return register
 
     @staticmethod
     def display(label: str = "", *, name: str | None = None) -> Callable[[Any], Any]:
-        """Declare a Python display-only column on a GridPage (UC17.6)."""
+        """Declare a Python display-only column on a GridView (UC17.6)."""
 
         def register[F: Callable[..., Any]](fn: F) -> F:
             col_name = name or fn.__name__
-            col_label = label or col_name.replace("_", " ").capitalize()
-            vars(fn)["grid_display"] = GridDisplay(name=col_name, label=col_label, fn=fn)
+            vars(fn)["grid_display"] = GridDisplay(
+                col_name, _GridNamespace._label(col_name, label), fn
+            )
             return fn
 
         return register
@@ -190,72 +196,39 @@ class _GridNamespace:
         label: str = "",
         *,
         name: str | None = None,
-        perm: object = None,
-        form: type[ViewNode] | None = None,
         selection_field: str | None = None,
-        submit_label: str | None = None,
-        confirm: str | None = None,
-        color: Color = "primary",
-        variant: Variant = "filled",
-        icon: str | None = None,
-        template_name: str | None = None,
-        background_over: int | None = None,
+        form: type[ViewNode] | None = None,
+        **kw: Any,
     ) -> Callable[[Any], Any]:
         def register[F: Callable[..., Any]](fn: F) -> F:
             action_name = name or fn.__name__
             if not re.fullmatch(r"[a-z][a-z0-9_]*", action_name):
                 raise ValueError(f"Invalid action name: {action_name!r}")
-            action_label = label or action_name.replace("_", " ").capitalize()
             if selection_field is not None and form is None:
                 raise ValueError(f"{action_name}: selection_field requires form")
             vars(fn)["grid_action"] = GridAction(
                 name=action_name,
-                label=action_label,
+                label=_GridNamespace._label(action_name, label),
                 handler=fn,
-                perm=perm,
                 form=form,
                 selection_field=selection_field,
-                submit_label=submit_label,
-                confirm=confirm,
-                color=color,
-                variant=variant,
-                icon=icon,
-                template_name=template_name,
-                background_over=background_over,
+                **kw,
             )
             return fn
 
         return register
 
     @staticmethod
-    def row_action(
-        label: str = "",
-        *,
-        name: str | None = None,
-        perm: object = None,
-        form: type[ViewNode] | None = None,
-        confirm: str | None = None,
-        href: str | None = None,
-        color: Color = "primary",
-        variant: Variant = "ghost",
-        icon: str | None = None,
-    ) -> Callable[[Any], Any]:
+    def row_action(label: str = "", *, name: str | None = None, **kw: Any) -> Callable[[Any], Any]:
         def register[F: Callable[..., Any]](fn: F) -> F:
             action_name = name or fn.__name__
             if not re.fullmatch(r"[a-z][a-z0-9_]*", action_name):
                 raise ValueError(f"Invalid row action name: {action_name!r}")
-            action_label = label or action_name.replace("_", " ").capitalize()
             vars(fn)["grid_row_action"] = GridRowAction(
                 name=action_name,
-                label=action_label,
+                label=_GridNamespace._label(action_name, label),
                 handler=fn,
-                perm=perm,
-                form=form,
-                confirm=confirm,
-                href=href,
-                color=color,
-                variant=variant,
-                icon=icon,
+                **kw,
             )
             return fn
 
@@ -423,32 +396,30 @@ class DetailView(View):
         return True
 
 
-class CreateView(View):
+class _WriteView(View):
+    bottom_toolbar = _RecordBottomToolbar
+    success_url: ClassVar[str | None] = None
+
+    async def get_success_url(self, ctx: Any, obj: Any) -> str | None:
+        return self.success_url
+
+
+class CreateView(_WriteView):
     """Record creation view (§19)."""
 
     action = "create"
-    bottom_toolbar = _RecordBottomToolbar
-    success_url: ClassVar[str | None] = None
 
     def can_create(self, ctx: Any) -> Any:
         return True
 
-    async def get_success_url(self, ctx: Any, obj: Any) -> str | None:
-        return self.success_url
 
-
-class UpdateView(View):
+class UpdateView(_WriteView):
     """Record update view with optimistic locking and unsaved changes guard (§19)."""
 
     action = "update"
-    bottom_toolbar = _RecordBottomToolbar
-    success_url: ClassVar[str | None] = None
 
     def can_update(self, ctx: Any, obj: Any) -> Any:
         return True
-
-    async def get_success_url(self, ctx: Any, obj: Any) -> str | None:
-        return self.success_url
 
 
 class DeleteView(View):

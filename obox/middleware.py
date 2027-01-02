@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html
 import logging
 import secrets
 import time
@@ -12,7 +11,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware as StarletteTrustedHost
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .db import sticky_write_reads
@@ -221,23 +220,24 @@ class DatabaseSessionMiddleware(_HttpMiddleware):
                     MutableHeaders(scope=message)["X-Obox-Queries"] = str(ctx.queries)
             await send(message)
 
+        async def _rollback() -> None:
+            if ctx.has_db:
+                await ctx.db.rollback()
+            ctx.clear_on_commit()
+
         try:
             await self.app(scope, limited_receive, send_wrapper)
             if not response_started:
                 await finalize_tx()
         except _BodyTooLargeError:
-            if ctx.has_db:
-                await ctx.db.rollback()
-            ctx.clear_on_commit()
+            await _rollback()
             if not response_started:
                 await PlainTextResponse("Request entity too large", status_code=413)(
                     scope, receive, send
                 )
             return
         except BaseException:
-            if ctx.has_db:
-                await ctx.db.rollback()
-            ctx.clear_on_commit()
+            await _rollback()
             raise
         finally:
             if not committed:
@@ -310,16 +310,18 @@ class HTTPSessionMiddleware(_HttpMiddleware):
             headers = MutableHeaders(scope=start_msg)
             secure = "; Secure" if not reg.settings.DEBUG else ""
             if cookie_val is None and session_data.deleted:
-                headers.append(
-                    "set-cookie",
-                    f"{cookie_name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure}",
-                )
+                val_str, age_part = "", "; Max-Age=0"
             elif cookie_val is not None:
-                age_part = f"; Max-Age={max_age}" if max_age is not None else ""
-                headers.append(
-                    "set-cookie",
-                    f"{cookie_name}={cookie_val}; Path=/{age_part}; HttpOnly; SameSite=Lax{secure}",
+                val_str, age_part = (
+                    cookie_val,
+                    (f"; Max-Age={max_age}" if max_age is not None else ""),
                 )
+            else:
+                return
+            headers.append(
+                "set-cookie",
+                f"{cookie_name}={val_str}; Path=/{age_part}; HttpOnly; SameSite=Lax{secure}",
+            )
 
         async def send_wrapper(message: Message) -> None:
             nonlocal response_start
@@ -413,14 +415,3 @@ def attach_query_tracker(reg: Registry) -> None:
     if reg.settings.DEBUG:
         for engine in reg.database.engines.values():
             event.listen(engine.sync_engine, "before_cursor_execute", track)
-
-
-def render_htmx_error(
-    status_code: int, message: str, *, headers: dict[str, str] | None = None
-) -> HTMLResponse:
-    """Render an htmx-friendly error fragment/toast (§7)."""
-    return HTMLResponse(
-        f'<div class="alert alert-danger mb-0" role="alert">{html.escape(message)}</div>',
-        status_code=status_code,
-        headers=headers,
-    )
