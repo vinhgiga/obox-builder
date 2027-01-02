@@ -130,6 +130,27 @@ document.addEventListener("click", e => {
   e.stopImmediatePropagation()
   leaveRecord(form, () => location.assign(link.href))
 }, true)
+window.addEventListener("beforeunload", e => {
+  const form = document.querySelector("#main form[data-confirm-unsaved], #modal[open] form[data-confirm-unsaved]")
+  if (!form || form.dataset.oboxSubmitted === "1") return
+  if (form.initialSnapshot !== undefined && form.initialSnapshot !== formSnapshot(form)) {
+    e.preventDefault()
+    e.returnValue = ""
+  }
+})
+document.addEventListener("submit", e => {
+  const form = e.target.closest?.("form[data-confirm-unsaved]")
+  if (form) {
+    form.dataset.oboxSubmitted = "1"
+    form.initialSnapshot = formSnapshot(form)
+  }
+})
+document.addEventListener("obox:saved", () => {
+  document.querySelectorAll("form[data-confirm-unsaved]").forEach(f => {
+    delete f.dataset.oboxSubmitted
+    f.initialSnapshot = formSnapshot(f)
+  })
+})
 document.addEventListener("htmx:before:cleanup", e => {
   e.target.querySelectorAll("canvas[data-chart]").forEach(canvas => Chart.getChart(canvas)?.destroy())
 })
@@ -483,6 +504,15 @@ document.addEventListener("submit", e => {
   setTimeout(() => { delete form.dataset.submitting }, 3000)
 })
 document.addEventListener("dragstart", e => {
+  const resizeEl = e.target.closest?.("[data-resize-event-id]")
+  if (resizeEl) {
+    e.stopPropagation()
+    e.dataTransfer?.setData(
+      "text/plain",
+      "resize:" + resizeEl.dataset.resizeEventId + ":" + (resizeEl.dataset.startDay || "")
+    )
+    return
+  }
   const evEl = e.target.closest?.("[data-event-id]")
   if (!evEl) return
   e.dataTransfer?.setData("text/plain", evEl.dataset.eventId)
@@ -495,12 +525,58 @@ document.addEventListener("drop", async e => {
   if (!dayCell) return
   e.preventDefault()
   const moveUrl = dayCell.closest("[data-move-url]")?.dataset.moveUrl
-  const eventId = e.dataTransfer?.getData("text/plain")
-  if (!moveUrl || !eventId) return
-  const body = new URLSearchParams({ id: eventId, date: dayCell.dataset.day })
+  const raw = e.dataTransfer?.getData("text/plain")
+  if (!moveUrl || !raw) return
+  const params = raw.startsWith("resize:")
+    ? (() => {
+        const [, id, startDay] = raw.split(":")
+        const [s, en] = startDay && startDay <= dayCell.dataset.day
+          ? [startDay, dayCell.dataset.day]
+          : [dayCell.dataset.day, startDay || dayCell.dataset.day]
+        return { id, date: s, end_date: en }
+      })()
+    : { id: raw, date: dayCell.dataset.day }
   const headers = JSON.parse(document.body.getAttribute("hx-headers:inherited") || "{}")
-  const resp = await fetch(moveUrl, { method: "POST", headers, body })
+  const resp = await fetch(moveUrl, { method: "POST", headers, body: new URLSearchParams(params) })
   if (resp.ok) location.reload()
+})
+let calRangeStart = null
+let calRangeRoot = null
+function highlightCalendarRange(root, a, b) {
+  const [lo, hi] = a <= b ? [a, b] : [b, a]
+  root.querySelectorAll("[data-day]").forEach(cell => {
+    const d = cell.dataset.day
+    cell.classList.toggle("bg-primary-lt", Boolean(d && d >= lo && d <= hi))
+  })
+}
+document.addEventListener("mousedown", e => {
+  if (e.button !== 0 || e.target.closest("a, button, details, summary, [draggable]")) return
+  const cell = e.target.closest?.("[data-range-create-url] [data-day]")
+  if (!cell) return
+  calRangeStart = cell.dataset.day
+  calRangeRoot = cell.closest("[data-range-create-url]")
+  highlightCalendarRange(calRangeRoot, calRangeStart, calRangeStart)
+})
+document.addEventListener("mouseover", e => {
+  if (!calRangeStart || !calRangeRoot) return
+  const cell = e.target.closest?.("[data-day]")
+  if (cell && calRangeRoot.contains(cell)) highlightCalendarRange(calRangeRoot, calRangeStart, cell.dataset.day)
+})
+document.addEventListener("mouseup", e => {
+  if (!calRangeStart || !calRangeRoot) return
+  const root = calRangeRoot
+  const start = calRangeStart
+  calRangeStart = calRangeRoot = null
+  const cell = e.target.closest?.("[data-day]")
+  root.querySelectorAll("[data-day]").forEach(c => c.classList.remove("bg-primary-lt"))
+  if (!cell || !root.contains(cell) || cell.dataset.day === start) return
+  const [lo, hi] = start <= cell.dataset.day ? [start, cell.dataset.day] : [cell.dataset.day, start]
+  const params = new URLSearchParams()
+  if (root.dataset.dateField) params.set("initial." + root.dataset.dateField, lo)
+  if (root.dataset.endField) params.set("initial." + root.dataset.endField, hi)
+  const url = root.dataset.rangeCreateUrl + (root.dataset.rangeCreateUrl.includes("?") ? "&" : "?") + params
+  if (root.dataset.rangeModal === "1") htmx.ajax("GET", url, { target: "#modal" })
+  else location.assign(url)
 })
 customElements.define("obox-lookup", class extends HTMLElement {
   connectedCallback() {

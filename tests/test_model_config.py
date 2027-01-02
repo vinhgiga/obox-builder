@@ -18,9 +18,8 @@ from obox import (
     UpdateView,
     route,
 )
-from obox.auth import User
-from obox.db import Mapped, Model, Stamped, col, fk, owned, ref
-from obox.query import field_label, where
+from obox.contrib.auth import User
+from obox.data import Mapped, Model, Stamped, col, field_label, fk, owned, ref, where
 from obox.testing import TestApp
 from obox.views import resolve
 from sqlalchemy import UniqueConstraint, inspect, select
@@ -76,12 +75,16 @@ class McChild(Stamped, Model):
     )
     __table_args__ = (UniqueConstraint("code", name="uq_mc_child_code"), {"comment": "child"})
     parent_id: Mapped[int] = fk(McParent, label="Owner Parent")
-    plain_parent_id: Mapped[int | None] = fk(McNoLabel, rel=False)
-    reviewer_id: Mapped[int | None] = fk(User, rel="reviewer", guarded=True, label="Reviewer")
+    parent: Mapped[McParent] = ref(viewonly=True)
+    plain_parent_id: Mapped[int | None] = fk(McNoLabel)
+    reviewer_id: Mapped[int | None] = fk(User, label="Reviewer")
+    reviewer: Mapped[User | None] = ref(guarded=True)
     approver_id: Mapped[int | None] = fk(User, label="Approver")
     approver: Mapped[User | None] = ref()
     fallback_id: Mapped[int | None] = fk(McFallback)
+    fallback: Mapped[McFallback | None] = ref()
     no_label_id: Mapped[int | None] = fk(McNoLabel)
+    no_label: Mapped[McNoLabel | None] = ref()
     code: Mapped[str] = col(label="Item Code")
 
 
@@ -200,35 +203,18 @@ def test_auto_relationships_and_fk_validation():
     assert [w for w in caught if "SAWarning" in w.category.__name__] == []
 
     rels = inspect(McChild).relationships
-    assert rels["parent"].viewonly is True
     assert rels["parent"].info["guarded"] is False
     assert [c.name for c in rels["parent"].local_columns] == ["parent_id"]
 
+    # UC4.6: fk() alone does not create automatic relationships
     assert "plain_parent" not in rels
 
-    assert rels["reviewer"].viewonly is True
     assert rels["reviewer"].info["guarded"] is True
     assert [c.name for c in rels["reviewer"].local_columns] == ["reviewer_id"]
 
     # Explicit ref() auto-infers foreign_keys alongside Stamped and stays writable
     assert rels["approver"].viewonly is False
     assert [c.name for c in rels["approver"].local_columns] == ["approver_id"]
-
-    # Validation errors on fk()
-    with pytest.raises(ValueError, match="Invalid relationship name"):
-        fk(McParent, rel="not-valid")
-    with pytest.raises(ValueError, match="Invalid relationship name"):
-        fk(McParent, rel="_private")
-    with pytest.raises(TypeError, match="bool or valid identifier"):
-        fk(McParent, rel=123)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="guarded=True"):
-        fk(McParent, rel=False, guarded=True)
-    with pytest.raises(ValueError, match="collides"):
-
-        class _CollideRel(Model):
-            __tablename__ = "mc_collide_rel"
-            existing: str = "x"
-            other_id: Mapped[int] = fk(McParent, rel="existing")
 
 
 def test_field_label_resolution():
@@ -252,6 +238,7 @@ def test_field_label_resolution():
     class _Holder(Model):
         model_config = ModelConfig(table="mc_holder_lbl")
         target_id: Mapped[int] = fk(_TargetWithModelLabel)
+        target: Mapped[_TargetWithModelLabel] = ref()
 
     assert field_label(_Holder, "target.name") == "Target Model"
 

@@ -3,13 +3,12 @@ import os
 import socket
 
 import pytest
+import settings
 import uvicorn
 from checksheet.models import Item
 from checksheet.views import ExecutionCalendar, ItemGrid, ItemUpdate
 from obox.ui import SegmentedControl
 from test_app import PASSWORD, create, login
-
-import settings
 
 
 @pytest.fixture

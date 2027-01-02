@@ -5,8 +5,8 @@ from datetime import timedelta
 
 from checksheet.models import Execution, Item, Template, TemplateItem
 from checksheet.services import ExecutionService
-from obox.auth import User
 from obox.cli import registry
+from obox.contrib.auth import User
 from obox.core import Context
 from sqlalchemy import select
 

@@ -16,7 +16,7 @@
 
 {% block content %}
 {% set today = ctx.today() %}
-<div class="calendar-layout d-flex gap-3"{% if move_url|default('') %} data-move-url="{{ move_url }}"{% endif %}>
+<div class="calendar-layout d-flex gap-3"{% if move_url|default('') %} data-move-url="{{ move_url }}"{% endif %}{% if range_create_url|default('') %} data-range-create-url="{{ range_create_url }}" data-date-field="{{ date_field|default('') }}" data-end-field="{{ end_field|default('') }}"{% if view.modal %} data-range-modal="1"{% endif %}{% endif %}>
   <div class="month flex-grow-1 calendar-mode-{{ cal_mode|default('month') }}">
     {% if cal_mode|default('month') == '3day' %}
       {% for d in weeks[0] %}<b>{{ localize(d) }}</b>{% endfor %}
@@ -38,9 +38,9 @@
           {% endif %}
           {% call(event, url, event_id) day_events(d, events.get(d, []), view.event_limit) %}
             {% if event is string %}
-              <span{% if move_url|default('') and event_id %} draggable="true" data-event-id="{{ event_id }}"{% endif %}>{{ badge(event, url=url, classes="event", modal=view.modal) }}</span>
+              <span class="d-inline-flex align-items-center"{% if move_url|default('') and event_id %} draggable="true" data-event-id="{{ event_id }}"{% endif %}>{{ badge(event, url=url, classes="event", modal=view.modal) }}{% if move_url|default('') and event_id and has_end_field|default(false) %}<span class="calendar-resize-handle ms-1" draggable="true" data-resize-event-id="{{ event_id }}" data-start-day="{{ d }}" title="{{ _('Resize event') }}" aria-label="{{ _('Resize event') }}">↔</span>{% endif %}</span>
             {% else %}
-              <span{% if move_url|default('') and event_id %} draggable="true" data-event-id="{{ event_id }}"{% endif %}>
+              <span class="d-inline-flex align-items-center"{% if move_url|default('') and event_id %} draggable="true" data-event-id="{{ event_id }}"{% endif %}>
               {% call badge(event.title, event.color, url, "event", view.modal) %}
                 <span>
                   <strong class="d-block text-truncate">{{ event.title }}</strong>
@@ -48,6 +48,7 @@
                   {% if event.tag %}{% if event.subtitle %} · {% endif %}<b{% if event.tag_color %} class="text-{{ event.tag_color }}"{% endif %}>{{ event.tag }}</b>{% endif %}
                 </span>
               {% endcall %}
+              {% if move_url|default('') and event_id and has_end_field|default(false) %}<span class="calendar-resize-handle ms-1" draggable="true" data-resize-event-id="{{ event_id }}" data-start-day="{{ d }}" title="{{ _('Resize event') }}" aria-label="{{ _('Resize event') }}">↔</span>{% endif %}
               </span>
             {% endif %}
           {% endcall %}

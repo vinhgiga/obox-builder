@@ -3,10 +3,10 @@ import re
 
 import obox
 import pytest
-from obox import auth
 from obox.cli import cli
+from obox.contrib import auth
 from obox.core import Context, Registry
-from obox.db import Model
+from obox.data import Model
 from sqlalchemy import select
 from test_app import PASSWORD, login
 from typer.testing import CliRunner

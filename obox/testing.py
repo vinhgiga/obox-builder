@@ -11,20 +11,20 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import Table, select
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from . import auth
-from .core import Context, Registry, Settings, context
-from .db import Model
-from .sessions import SessionData
-from .web import OboxApp, create_app
-
-if TYPE_CHECKING:
-    pass
+from obox.contrib import auth
+from obox.core.app import OboxApp, create_app
+from obox.core.context import Context
+from obox.core.registry import Registry, context
+from obox.data.model import Model
+from obox.infra.runtime import INFRA_TABLES, UnitOfWork
+from obox.infra.sessions import SessionData
+from obox.infra.settings import Settings
 
 __all__ = ["TestApp"]
 
@@ -138,13 +138,13 @@ class TestApp:
                     if alias == "default" and self._schema:
                         await conn.execute(CreateSchema(self._schema))
                         self._schema_created = True
-                    from sqlalchemy import Table
-
                     tables: list[Table] = [
                         cast("Table", m.__table__)
                         for name, m in self.reg.database.models.items()
                         if self.reg.database.aliases[name] == alias
                     ]
+                    if alias == "default":
+                        tables.extend(INFRA_TABLES)
                     if alias == "default" or tables:
                         target_tables: list[Table] | None = tables or None
 
@@ -215,7 +215,7 @@ class TestApp:
                 if role is None:
                     raise ValueError(f"Unknown role {role_name!r}")
                 db.add(auth.UserRole(user_id=user.id, role_id=role.id))
-            await db.commit()
+            await UnitOfWork.commit_session(db)
             return user
 
     async def create_token(

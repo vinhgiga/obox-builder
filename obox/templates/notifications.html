@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon with context %}
+{% block content %}
+<div class="container-xl py-4">
+  <h2 class="h3 mb-3">{{ icon("ti-bell") }} {{ _('Notifications') }}</h2>
+  <div class="card">
+    <div class="list-group list-group-flush">
+      {% for note in notifications|default([]) %}
+      <div class="list-group-item d-flex justify-content-between align-items-start gap-3{% if not note.is_read %} bg-blue-lt{% endif %}">
+        <div>
+          <div class="fw-semibold">
+            {% if note.link %}<a href="{{ note.link }}">{{ note.title }}</a>{% else %}{{ note.title }}{% endif %}
+          </div>
+          {% if note.body %}<p class="text-secondary small mb-1">{{ note.body }}</p>{% endif %}
+          <small class="text-secondary">{{ localize(note.created_at) }}</small>
+        </div>
+        {% if not note.is_read %}
+        <form method="post" action="{{ url_for('obox.notifications.read', id=note.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="btn btn-sm">{{ _('Mark read') }}</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="list-group-item text-secondary">{{ _('No notifications.') }}</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

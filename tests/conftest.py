@@ -7,9 +7,9 @@ import obox
 import pytest
 import settings
 from checksheet.models import Item, Template, TemplateItem
-from obox import auth
+from obox.contrib import auth
 from obox.core import Context
-from obox.db import Model
+from obox.data import Model
 from sqlalchemy import select
 from sqlalchemy.schema import CreateSchema, DropSchema
 from test_app import PASSWORD, login

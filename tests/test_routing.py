@@ -1,6 +1,6 @@
 import pytest
 from obox import Settings
-from obox.db import CrossDatabaseQuery, Database, Mapped, Model
+from obox.data import CrossDatabaseQuery, Database, Mapped, Model
 from sqlalchemy import select
 
 

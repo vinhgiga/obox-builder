@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import obox
 import pytest
+import settings
 from checksheet import apps, views
 from checksheet.models import Item
 from fastapi import HTTPException
@@ -12,8 +13,6 @@ from obox.core import Registry, ValidationError
 from sqlalchemy import select
 from test_app import login
 from typer.testing import CliRunner
-
-import settings
 
 
 def _attach(monkeypatch, fn, attr=None):
@@ -302,7 +301,7 @@ def test_custom_route_collisions_and_cli(monkeypatch):
 
 
 def test_custom_route_invalid_return_type(make_client, monkeypatch):
-    from obox.web import _coerce_response
+    from obox.core.pipeline import to_response
 
     with pytest.raises(TypeError, match="Unsupported route return value"):
-        _coerce_response(SimpleNamespace(x=1))
+        to_response(SimpleNamespace(x=1))

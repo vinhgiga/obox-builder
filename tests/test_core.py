@@ -1,7 +1,7 @@
 import pytest
-from obox.auth import User
+from obox.contrib.auth import User
 from obox.core import codes
-from obox.query import where
+from obox.data import where
 from obox.ui import Select, graph
 from obox.views import CreateView, GridView, UpdateView, derive, resolve, route
 
@@ -83,7 +83,7 @@ def test_subclass_has_independent_routes():
 
 
 def test_function_route_options_and_validation():
-    from obox.auth import LOGIN
+    from obox.contrib.auth import LOGIN
 
     @route()
     async def export_data(ctx):

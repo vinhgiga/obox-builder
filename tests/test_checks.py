@@ -1,10 +1,9 @@
 import obox
 import pytest
+import settings
 from checksheet import apps, views
 from checksheet.models import Item
 from obox.ui import Select
-
-import settings
 
 
 @pytest.mark.parametrize(

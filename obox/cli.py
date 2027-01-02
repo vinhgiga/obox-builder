@@ -19,20 +19,19 @@ import typer
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select, text
 
-from . import auth
-from .assets import collectstatic as run_collectstatic
-from .core import Context, Registry
-from .files import Attachment
-from .i18n import compile_messages, extract_messages
-from .migrate import (
-    check_migrations,
-    merge_migrations,
-)
-from .migrate import makemigrations as run_makemigrations
-from .migrate import migrate as run_migrate
-from .sessions import revoke_user_sessions
-from .tasks import TaskScheduler, TaskWorker
-from .views import RESERVED_APP_NAMES
+from obox.contrib import auth
+from obox.contrib.attachments import Attachment, remove_orphans
+from obox.contrib.tasks import TaskScheduler, TaskWorker
+from obox.core.context import Context
+from obox.core.plugins import RESERVED_APP_NAMES
+from obox.core.registry import Registry
+from obox.infra.assets import collectstatic as run_collectstatic
+from obox.infra.i18n import compile_messages, extract_messages
+from obox.infra.migrate import check_migrations, merge_migrations
+from obox.infra.migrate import makemigrations as run_makemigrations
+from obox.infra.migrate import migrate as run_migrate
+from obox.infra.runtime import UnitOfWork
+from obox.infra.sessions import revoke_user_sessions
 
 cli = typer.Typer(help="Obox web framework CLI")
 perms = typer.Typer(help="Permission management")
@@ -46,14 +45,7 @@ def registry() -> Registry:
 
 
 def _app_target() -> str:
-    if Path("main.py").exists():
-        return "main:app"
-    return "asgi:app"
-
-
-# ---------------------------------------------------------------------------
-# UC1.1 & UC1.2: Project and App Scaffolding
-# ---------------------------------------------------------------------------
+    return "main:app" if Path("main.py").exists() else "asgi:app"
 
 
 def _write_files(root: Path, files: dict[str, str]) -> None:
@@ -121,7 +113,7 @@ def createapp(name: str) -> None:
                 f"from obox import AppConfig\n\n\nclass {class_prefix}Config(AppConfig):\n"
                 f'    name = "{name}"\n    menu = []\n'
             ),
-            "models.py": "from obox.db import Mapped, Model, ModelConfig, col\n",
+            "models.py": "from obox.data import Mapped, Model, ModelConfig, col\n",
             "services.py": "from obox import ModelService\n",
             "forms.py": "from obox import ModelForm\n",
             "views.py": "from obox import GridView, route\n",
@@ -132,18 +124,12 @@ def createapp(name: str) -> None:
     typer.echo(f"Created app {name}")
 
 
-# ---------------------------------------------------------------------------
-# UC1.3 & UC1.15: Dev and Production Servers
-# ---------------------------------------------------------------------------
-
-
 @cli.command()
 def dev(host: str = "127.0.0.1", port: int = 8000, reload: bool = True) -> None:
     """Compile messages and run the development server with auto-reload (UC1.3, §12)."""
     import uvicorn
 
-    reg = registry()
-    compile_messages(reg.locale_dirs)
+    compile_messages(registry().locale_dirs)
     uvicorn.run(_app_target(), reload=reload, host=host, port=port)
 
 
@@ -167,35 +153,20 @@ def run(
     )
 
 
-# ---------------------------------------------------------------------------
-# UC1.4: System & Production Check
-# ---------------------------------------------------------------------------
+def _check_prod_settings(reg: Registry, errors: list[str], warnings: list[str]) -> None:
+    if reg.settings.DEBUG:
+        return
+    if len(reg.settings.SECRET_KEY) < 32 or "insecure" in reg.settings.SECRET_KEY.lower():
+        errors.append("SECRET_KEY is weak or insecure for production (DEBUG=False).")
+    if "*" in reg.settings.ALLOWED_HOSTS:
+        warnings.append("ALLOWED_HOSTS contains '*' with DEBUG=False.")
+    default_spec = reg.settings.DATABASES.get("default", "")
+    default_url = default_spec if isinstance(default_spec, str) else default_spec.get("url", "")
+    if str(default_url).startswith("sqlite"):
+        errors.append("SQLite is not allowed as the 'default' database when DEBUG=False (UC6.20).")
 
 
-@cli.command()
-def check(
-    db: bool = True,
-    graph: bool = False,
-) -> None:
-    """Validate settings, DBs, routes, permissions, migrations, and production safety (UC1.4)."""
-    errors: list[str] = []
-    warnings: list[str] = []
-    reg = registry()
-
-    # Check unsafe production settings (§1.4, UC6.20, §30)
-    if not reg.settings.DEBUG:
-        if len(reg.settings.SECRET_KEY) < 32 or "insecure" in reg.settings.SECRET_KEY.lower():
-            errors.append("SECRET_KEY is weak or insecure for production (DEBUG=False).")
-        if "*" in reg.settings.ALLOWED_HOSTS:
-            warnings.append("ALLOWED_HOSTS contains '*' with DEBUG=False.")
-        default_spec = reg.settings.DATABASES.get("default", "")
-        default_url = default_spec if isinstance(default_spec, str) else default_spec.get("url", "")
-        if str(default_url).startswith("sqlite"):
-            errors.append(
-                "SQLite is not allowed as the 'default' database when DEBUG=False (UC6.20)."
-            )
-
-    # Route & component audit
+def _check_routes_and_roles(reg: Registry, warnings: list[str], *, graph: bool) -> None:
     for spec in reg.routes.values():
         if spec.perm is None:
             warnings.append("Public route " + spec.path)
@@ -211,50 +182,52 @@ def check(
     for role_name, grants in reg.settings.ROLES.items():
         warnings.extend(f"Wildcard grant {role_name}: {grant}" for grant in grants if "*" in grant)
 
+
+async def _check_db_and_migrations(reg: Registry, errors: list[str], warnings: list[str]) -> None:
+    for alias, engine in reg.database.engines.items():
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"Database '{alias}' connection failed: {exc}")
+    try:
+        status = await check_migrations(reg)
+        if status.multiple_heads:
+            errors.append(
+                f"Multiple migration heads detected: {status.script_heads}. "
+                "Run `obox makemigrations --merge`."
+            )
+        if status.pending:
+            errors.append(
+                f"Pending migrations: current={status.current_heads}, heads={status.script_heads}"
+            )
+    except Exception as exc:  # noqa: BLE001
+        warnings.append(f"Migration check skipped: {exc}")
+    try:
+        async with reg.database.session("default") as session:
+            db_codes = set(await session.scalars(select(auth.Permission.code)))
+            stale = sorted(
+                c
+                for c in db_codes
+                if c != "*" and not c.endswith(".*") and c not in reg.permissions
+            )
+            if stale:
+                warnings.append(f"Stale role permissions no longer in routes: {stale}")
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("obox.cli").debug("Stale permission check skipped: %s", exc)
+    await reg.database.dispose()
+
+
+@cli.command()
+def check(db: bool = True, graph: bool = False) -> None:
+    """Validate settings, DBs, routes, permissions, migrations, and production safety (UC1.4)."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    reg = registry()
+    _check_prod_settings(reg, errors, warnings)
+    _check_routes_and_roles(reg, warnings, graph=graph)
     if db:
-
-        async def _check_db() -> None:
-            # Test every configured database connection (UC6.19)
-            for alias, engine in reg.database.engines.items():
-                try:
-                    async with engine.connect() as conn:
-                        await conn.execute(text("SELECT 1"))
-                except Exception as exc:  # noqa: BLE001
-                    errors.append(f"Database '{alias}' connection failed: {exc}")
-
-            # Check migrations (pending revisions & multiple heads, §5)
-            try:
-                status = await check_migrations(reg)
-                if status.multiple_heads:
-                    errors.append(
-                        f"Multiple migration heads detected: {status.script_heads}. "
-                        "Run `obox makemigrations --merge`."
-                    )
-                if status.pending:
-                    errors.append(
-                        f"Pending migrations: current={status.current_heads}, "
-                        f"heads={status.script_heads}"
-                    )
-            except Exception as exc:  # noqa: BLE001
-                warnings.append(f"Migration check skipped: {exc}")
-
-            # Report stale role permissions in DB (UC3.11)
-            try:
-                async with reg.database.session("default") as session:
-                    db_codes = set(await session.scalars(select(auth.Permission.code)))
-                    stale = sorted(
-                        c
-                        for c in db_codes
-                        if c != "*" and not c.endswith(".*") and c not in reg.permissions
-                    )
-                    if stale:
-                        warnings.append(f"Stale role permissions no longer in routes: {stale}")
-            except Exception as exc:  # noqa: BLE001
-                logging.getLogger("obox.cli").debug("Stale permission check skipped: %s", exc)
-            await reg.database.dispose()
-
-        asyncio.run(_check_db())
-
+        asyncio.run(_check_db_and_migrations(reg, errors, warnings))
     for w in warnings:
         typer.echo(f"WARNING: {w}")
     for e in errors:
@@ -262,11 +235,6 @@ def check(
     if errors:
         raise typer.Exit(code=1)
     typer.echo(f"OK {len(reg.routes)} routes")
-
-
-# ---------------------------------------------------------------------------
-# UC1.5, UC1.6, UC1.7: Migrations & inspectdb
-# ---------------------------------------------------------------------------
 
 
 @cli.command()
@@ -284,18 +252,10 @@ def makemigrations(
         return
 
     def confirm_destructive(ops_list: list[str]) -> bool:
-        typer.echo("Destructive operations detected:")
-        for item in ops_list:
-            typer.echo(f"  - {item}")
+        typer.echo("Destructive operations detected:\n" + "\n".join(f"  - {i}" for i in ops_list))
         return typer.confirm("Generate migration with destructive operations?")
 
-    run_makemigrations(
-        reg,
-        message=message,
-        app=app,
-        yes=yes,
-        on_destructive=confirm_destructive,
-    )
+    run_makemigrations(reg, message=message, app=app, yes=yes, on_destructive=confirm_destructive)
 
 
 @cli.command()
@@ -308,93 +268,86 @@ def migrate(
     run_migrate(registry(), "default", target, sql=sql, rollback=rollback)
 
 
+_SA_TYPE_RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (("BOOL",), "bool", ""),
+    (("INT",), "int", ""),
+    (("NUMERIC", "DECIMAL"), "Decimal", ""),
+    (("FLOAT", "REAL", "DOUBLE"), "float", ""),
+    (("DATETIME", "TIMESTAMP"), "datetime", ""),
+    (("DATE",), "date", ""),
+    (("TEXT",), "str", "Text"),
+)
+
+
 def _sa_type_to_python(sa_type: Any) -> tuple[str, str]:
-    """Map reflected SQLAlchemy column type to (python_annotation, col_type_expr)."""
     name = type(sa_type).__name__.upper()
-    if "BOOL" in name:
-        return "bool", ""
-    if "INT" in name:
-        return "int", ""
-    if "NUMERIC" in name or "DECIMAL" in name:
-        return "Decimal", ""
-    if "FLOAT" in name or "REAL" in name or "DOUBLE" in name:
-        return "float", ""
-    if "DATETIME" in name or "TIMESTAMP" in name:
-        return "datetime", ""
-    if "DATE" in name:
-        return "date", ""
-    if "TEXT" in name:
-        return "str", "Text"
+    for tokens, py_t, sa_expr in _SA_TYPE_RULES:
+        if any(tok in name for tok in tokens):
+            return py_t, sa_expr
     length = getattr(sa_type, "length", None)
-    if length:
-        return "str", f"String({length})"
-    return "str", ""
+    return ("str", f"String({length})") if length else ("str", "")
 
 
 def _camel(table_name: str) -> str:
     return "".join(part.capitalize() for part in table_name.split("_") if part) or "TableModel"
 
 
+def _emit_table_model(insp: Any, table_name: str, alias: str) -> list[str]:
+    pk_cols = set(insp.get_pk_constraint(table_name).get("constrained_columns") or [])
+    fks = {
+        fk_def["constrained_columns"][0]: fk_def
+        for fk_def in insp.get_foreign_keys(table_name)
+        if len(fk_def.get("constrained_columns", [])) == 1
+    }
+    uniques = [
+        tuple(uq["column_names"])
+        for uq in insp.get_unique_constraints(table_name)
+        if uq.get("column_names")
+    ]
+    cfg = [f'table="{table_name}"', "managed=False"]
+    if alias != "default":
+        cfg.append(f'database="{alias}"')
+    if uniques:
+        cfg.append(f"unique={uniques!r}")
+    out = [
+        "",
+        f"class {_camel(table_name)}(Model):",
+        f"    model_config = ModelConfig({', '.join(cfg)})",
+        "",
+    ]
+    for c in insp.get_columns(table_name):
+        cname = str(c["name"])
+        if cname == "id" and pk_cols == {"id"}:
+            continue
+        py_t, sa_expr = _sa_type_to_python(c["type"])
+        ann = f"{py_t} | None" if c.get("nullable") else py_t
+        if cname in fks:
+            ref = f"{fks[cname]['referred_table']}.{fks[cname]['referred_columns'][0]}"
+            out.append(f'    {cname}: Mapped[{ann}] = fk("{ref}")')
+        else:
+            args = [x for x in (sa_expr, "primary_key=True" if cname in pk_cols else "") if x]
+            out.append(f"    {cname}: Mapped[{ann}] = col({', '.join(args)})")
+    return out
+
+
 def generate_models_from_db(reg: Registry, alias: str = "default") -> str:
-    """Reflect tables from database `alias` and emit Obox `models.py` code (UC1.7)."""
     if alias not in reg.database.engines:
         raise ValueError(f"Unknown database alias {alias!r}")
     engine = reg.database.engines[alias]
 
     def _reflect(conn: Any) -> list[str]:
         insp = sa_inspect(conn)
-        lines: list[str] = [
+        lines = [
             "from datetime import date, datetime",
             "from decimal import Decimal",
             "",
             "from sqlalchemy import String, Text",
-            "from obox.db import Mapped, Model, ModelConfig, col, fk",
+            "from obox.data import Mapped, Model, ModelConfig, col, fk",
             "",
         ]
-        tables = sorted(insp.get_table_names())
-        for table_name in tables:
-            if table_name.startswith(("obox_", "alembic_")):
-                continue
-            cls_name = _camel(table_name)
-            cols = insp.get_columns(table_name)
-            pk_cols = set(insp.get_pk_constraint(table_name).get("constrained_columns") or [])
-            fks = {
-                fk_def["constrained_columns"][0]: fk_def
-                for fk_def in insp.get_foreign_keys(table_name)
-                if len(fk_def.get("constrained_columns", [])) == 1
-            }
-            uniques = [
-                tuple(uq["column_names"])
-                for uq in insp.get_unique_constraints(table_name)
-                if uq.get("column_names")
-            ]
-            cfg_parts = [f'table="{table_name}"', "managed=False"]
-            if alias != "default":
-                cfg_parts.append(f'database="{alias}"')
-            if uniques:
-                cfg_parts.append(f"unique={uniques!r}")
-            lines.append("")
-            lines.append(f"class {cls_name}(Model):")
-            lines.append(f"    model_config = ModelConfig({', '.join(cfg_parts)})")
-            lines.append("")
-            for c in cols:
-                cname = str(c["name"])
-                if cname == "id" and pk_cols == {"id"}:
-                    continue
-                py_t, sa_expr = _sa_type_to_python(c["type"])
-                ann = f"{py_t} | None" if c.get("nullable") else py_t
-                if cname in fks:
-                    fk_info = fks[cname]
-                    ref_table = fk_info["referred_table"]
-                    ref_col = fk_info["referred_columns"][0]
-                    lines.append(f'    {cname}: Mapped[{ann}] = fk("{ref_table}.{ref_col}")')
-                else:
-                    args_list: list[str] = []
-                    if sa_expr:
-                        args_list.append(sa_expr)
-                    if cname in pk_cols:
-                        args_list.append("primary_key=True")
-                    lines.append(f"    {cname}: Mapped[{ann}] = col({', '.join(args_list)})")
+        for table_name in sorted(insp.get_table_names()):
+            if not table_name.startswith(("obox_", "alembic_")):
+                lines.extend(_emit_table_model(insp, table_name, alias))
         return lines
 
     async def _run() -> str:
@@ -412,35 +365,18 @@ def inspectdb(database: str = typer.Option("default", "--database", "-d")) -> No
     typer.echo(generate_models_from_db(registry(), database))
 
 
-# ---------------------------------------------------------------------------
-# UC1.8 & UC1.9: Internationalisation Messages
-# ---------------------------------------------------------------------------
-
-
 @cli.command()
-def makemessages(
-    locale: list[str] | None = None,
-    path: Path | None = None,
-) -> None:
+def makemessages(locale: list[str] | None = None, path: Path | None = None) -> None:
     """Extract translatable messages from Python, Jinja2 templates, and JS (UC1.8)."""
     reg = registry()
-    locales = locale or reg.settings.effective_locales()
-    written = extract_messages(path or Path("."), locales)
-    for p in written:
+    for p in extract_messages(path or Path("."), locale or reg.settings.effective_locales()):
         typer.echo(f"Updated {p}")
 
 
 @cli.command()
 def compilemessages() -> None:
     """Compile all `.po` message catalogs to `.mo` files (UC1.9)."""
-    reg = registry()
-    compiled = compile_messages(reg.locale_dirs)
-    typer.echo(f"Compiled {len(compiled)} message catalog(s).")
-
-
-# ---------------------------------------------------------------------------
-# UC1.10 & UC1.11: User & Password Management
-# ---------------------------------------------------------------------------
+    typer.echo(f"Compiled {len(compile_messages(registry().locale_dirs))} message catalog(s).")
 
 
 @cli.command()
@@ -471,7 +407,7 @@ def changepassword(username: str) -> None:
             await backend.set_password(ctx, user, password)
             user.session_version += 1
             await revoke_user_sessions(session, user.id)
-            await session.commit()
+            await UnitOfWork.commit_session(session)
         await reg.database.dispose()
 
     asyncio.run(_change())
@@ -522,15 +458,10 @@ def create_account(noinput: bool, admin: bool, role: str | None, email: str | No
                 if not group:
                     raise typer.BadParameter(role)
                 session.add(auth.UserRole(user_id=user.id, role_id=group.id))
-            await session.commit()
+            await UnitOfWork.commit_session(session)
         await reg.database.dispose()
 
     asyncio.run(create())
-
-
-# ---------------------------------------------------------------------------
-# UC1.12: Static Files
-# ---------------------------------------------------------------------------
 
 
 @cli.command()
@@ -539,11 +470,6 @@ def collectstatic(output: Path | None = None) -> None:
     reg = registry()
     manifest = run_collectstatic(reg, dest=output)
     typer.echo(f"Collected {len(manifest)} static file(s) to {output or reg.settings.STATIC_ROOT}")
-
-
-# ---------------------------------------------------------------------------
-# UC1.13 & UC1.14: Background Task Worker & Periodic Scheduler
-# ---------------------------------------------------------------------------
 
 
 def _run_daemon(reg: Registry, runner: Any) -> None:
@@ -576,11 +502,6 @@ def scheduler(poll_interval: float = typer.Option(10.0, "--interval")) -> None:
     _run_daemon(reg, TaskScheduler(reg, poll_interval=poll_interval))
 
 
-# ---------------------------------------------------------------------------
-# UC1.16 & UC1.17: Interactive Async Shell & Routes Listing
-# ---------------------------------------------------------------------------
-
-
 @cli.command()
 def shell() -> None:
     """Start an interactive shell with Obox registry, settings, and models loaded (UC1.16)."""
@@ -591,12 +512,10 @@ def shell() -> None:
         "settings": reg.settings,
         "database": reg.database,
         "models": reg.database.models,
+        **{m.__name__: m for m in reg.database.models.values()},
     }
-    for m in reg.database.models.values():
-        namespace[m.__name__] = m
     code.interact(
-        banner="Obox interactive shell (reg, settings, database, models loaded)",
-        local=namespace,
+        banner="Obox interactive shell (reg, settings, database, models loaded)", local=namespace
     )
 
 
@@ -628,10 +547,8 @@ def gc() -> None:
         reg = registry()
         root = reg.settings.MEDIA_ROOT
         async with reg.database.session("default") as session:
-            from .uploads import remove_orphans
-
             await session.run_sync(lambda db: list(remove_orphans(reg.database, db)))
-            await session.commit()
+            await UnitOfWork.commit_session(session)
             keys = set(await session.scalars(select(Attachment.storage_key)))
         for path in root.glob("*/*/*"):
             if (

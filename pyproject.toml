@@ -54,6 +54,7 @@ dev = [
     "pytest-asyncio",
     "httpx",
     "pre-commit>=4.7.0",
+    "import-linter>=2.18",
 ]
 browser = ["playwright>=1.50,<2"]
 
@@ -87,8 +88,16 @@ extend-select = [
     "PLE1205",
     "TRY002",
     "PTH206",
+    "C901",
+    "PLR0915",
 ]
 ignore = ["RUF012"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-statements = 50
 
 [project.scripts]
 obox = "obox.cli:main"
@@ -106,6 +115,38 @@ asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["examples/checksheet"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "C901", "PLR0915"]
+"tools/**" = ["C901", "PLR0915", "T201"]
 "bench/**" = ["T201", "S106"]
 "examples/**/migrations/**" = ["E501", "I001", "UP"]
+"examples/**" = ["C901", "PLR0915"]
+
+[tool.importlinter]
+root_package = "obox"
+
+[[tool.importlinter.contracts]]
+name = "Strict layered architecture"
+type = "layers"
+layers = [
+    "obox.contrib",
+    "obox.views",
+    "obox.forms",
+    "obox.ui",
+    "obox.core",
+    "obox.data",
+    "obox.infra",
+]
+
+[[tool.importlinter.contracts]]
+name = "Top-level entrypoints not imported by library layers"
+type = "forbidden"
+source_modules = [
+    "obox.contrib",
+    "obox.views",
+    "obox.forms",
+    "obox.ui",
+    "obox.core",
+    "obox.data",
+    "obox.infra",
+]
+forbidden_modules = ["obox.cli", "obox.testing", "obox.ext"]

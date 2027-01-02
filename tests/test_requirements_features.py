@@ -38,19 +38,13 @@ from obox import (
     task,
 )
 from obox import ui as c
-from obox.auth import AuthAuditLog
-from obox.comments import (
+from obox.contrib.attachments import attachment
+from obox.contrib.auth import AuthAuditLog
+from obox.contrib.comments import (
     Notification,
     extract_mentions,
 )
-from obox.components import render_partials
-from obox.db import Mapped, Model, ModelConfig, SoftDeleteMixin, col, fk, rel
-from obox.excel import export_xlsx, neutralize_formula
-from obox.ext.fastapi import CurrentContext, require
-from obox.history import HistoryEntry
-from obox.mail import MemoryEmailBackend
-from obox.query import Count, Sum
-from obox.tasks import (
+from obox.contrib.tasks import (
     CronExpression,
     PeriodicTaskRecord,
     TaskRecord,
@@ -59,8 +53,13 @@ from obox.tasks import (
     TaskWorker,
     reclaim_stale_tasks,
 )
+from obox.data import Count, Mapped, Model, ModelConfig, SoftDeleteMixin, Sum, col, fk, rel
+from obox.data.history import HistoryEntry
+from obox.ext.fastapi import CurrentContext, require
+from obox.infra.excel import export_xlsx, neutralize_formula
+from obox.infra.mail import MemoryEmailBackend
 from obox.testing import TestApp
-from obox.uploads import attachment
+from obox.ui import render_partials
 from sqlalchemy import Numeric, String, select
 
 

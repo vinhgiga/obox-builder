@@ -137,15 +137,41 @@
   <section id="panel-comments" class="card card-body mb-3">
     <h3 class="h4 mb-3">{{ _('Comments') }}</h3>
     {% for comment in comments_list|default([]) %}
-    <div class="border-bottom pb-2 mb-2 small">
+    <div class="border-bottom pb-2 mb-2 small" data-comment-id="{{ comment.id }}">
       <div class="d-flex justify-content-between"><strong>{{ comment.author }}</strong><span class="text-secondary">{{ localize(comment.created_at) }}</span></div>
       <p class="mb-1">{{ comment.body }}</p>
+      {% if comment.attachments %}
+      <div class="d-flex flex-wrap gap-2 mb-1">
+        {% for att in comment.attachments %}
+        <a class="badge bg-secondary-lt text-decoration-none" href="{{ url_for('obox.files.read', id=att.id) }}">{{ att.filename }}</a>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if ctx.user.id and (comment.author_id == ctx.user.id or ctx.has_perm('obox.comment.moderate')) %}
+      <div class="d-flex gap-2 align-items-start mt-1">
+        <details>
+          <summary class="btn btn-sm btn-ghost-secondary py-0 px-1">{{ _('Edit') }}</summary>
+          <form method="post" action="{{ url_for('obox.comments.edit', id=comment.id) }}" class="mt-1">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label class="visually-hidden" for="edit-comment-{{ comment.id }}">{{ _('Edit comment') }}</label>
+            <textarea id="edit-comment-{{ comment.id }}" class="form-control form-control-sm mb-1" name="body" rows="2" required>{{ comment.body }}</textarea>
+            <button type="submit" class="btn btn-sm btn-primary">{{ _('Save') }}</button>
+          </form>
+        </details>
+        <form method="post" action="{{ url_for('obox.comments.delete', id=comment.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="btn btn-sm btn-ghost-danger py-0 px-1">{{ _('Delete') }}</button>
+        </form>
+      </div>
+      {% endif %}
     </div>
     {% else %}<p class="text-secondary small">{{ _('No comments yet.') }}</p>{% endfor %}
-    <form method="post" action="{{ url_for('obox.comments', table=view.model.__tablename__, record_id=obj.id) }}" class="mt-2">
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('obox.comments', table=view.model.__tablename__, record_id=obj.id) }}" class="mt-2">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="visually-hidden" for="new-comment-body">{{ _('Add a comment') }}</label>
       <textarea id="new-comment-body" class="form-control mb-2" name="body" rows="2" placeholder="{{ _('Add a comment (use @username to mention)...') }}" required></textarea>
+      <label class="visually-hidden" for="new-comment-files">{{ _('Attachments') }}</label>
+      <input id="new-comment-files" type="file" name="attachments" multiple class="form-control form-control-sm mb-2">
       <button type="submit" class="btn btn-sm btn-primary">{{ _('Post comment') }}</button>
     </form>
   </section>

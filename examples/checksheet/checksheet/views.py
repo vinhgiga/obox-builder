@@ -12,7 +12,7 @@ from obox import (
     route,
 )
 from obox import ui as c
-from obox.query import Count, Month
+from obox.data import Count, Month
 from obox.ui import (
     Autocomplete,
     BarChart,

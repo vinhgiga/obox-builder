@@ -3,7 +3,7 @@ from base64 import b64decode
 
 from checksheet.models import Execution, ExecutionItem, Item
 from obox import ui
-from obox.query import Count, Predicate, Query
+from obox.data import Count, Predicate, Query
 from sqlalchemy import select
 from test_app import BASE, EDIT, create, form, login
 

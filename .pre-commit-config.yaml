@@ -6,10 +6,22 @@ repos:
         language: system
         entry: uv run ruff check
         types: [python]
+      - id: ruff-format
+        name: ruff-format
+        language: system
+        entry: uv run ruff format --check obox
+        pass_filenames: false
+        types: [python]
       - id: pyright
         name: pyright
         language: system
         entry: uv run pyright
+        pass_filenames: false
+        types: [python]
+      - id: import-linter
+        name: import-linter
+        language: system
+        entry: uv run lint-imports
         pass_filenames: false
         types: [python]
       - id: djlint

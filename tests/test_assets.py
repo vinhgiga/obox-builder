@@ -4,7 +4,7 @@ import re
 import httpx
 import obox
 import pytest
-from obox.assets import collectstatic
+from obox.infra.assets import collectstatic
 
 
 @pytest.fixture

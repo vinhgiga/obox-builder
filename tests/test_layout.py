@@ -3,8 +3,9 @@ import json
 import pytest
 from checksheet.models import Item
 from checksheet.views import Dashboard, ExecutionGrid, QueryView
-from obox import ViewNode, theme
+from obox import ViewNode
 from obox import ui as c
+from obox.ui import theme
 from obox.views import uses_layout
 from test_app import login
 

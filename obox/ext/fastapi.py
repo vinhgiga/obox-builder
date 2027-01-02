@@ -8,15 +8,14 @@ from typing import Annotated, Any, ClassVar, cast
 from fastapi import APIRouter as FastAPIRouter
 from fastapi import Depends
 from fastapi.routing import APIRoute
-from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
-from obox.auth import LOGIN, authenticate_bearer, identify_session
-from obox.core import Context, Registry, codes, current
-from obox.i18n import gettext_noop
-from obox.views import SAFE_METHODS
-from obox.web import redirect, run_request, verify_csrf, wants_json
+from obox.core.context import Context
+from obox.core.pipeline import LOGIN, SAFE_METHODS, Endpoint, execute_request
+from obox.core.plugins import codes
+from obox.core.registry import Registry
+from obox.infra.runtime import current
 
 __all__ = [
     "APIRouter",
@@ -39,28 +38,16 @@ async def get_context(request: Request) -> AsyncIterator[Context]:
         yield existing
         return
     reg: Registry = request.app.state.registry
-    async with reg.database.session() as db:
-        ctx = Context(reg, db, request)
-        if request.method not in SAFE_METHODS:
-            db.info["written"] = True
-        auth_header = request.headers.get("authorization", "")
-        if auth_header.lower().startswith("bearer "):
-            if not await authenticate_bearer(ctx, auth_header[7:].strip()):
-                raise HTTPException(401, gettext_noop("Invalid or expired API token"))
-        else:
-            await identify_session(ctx)
-        token = current.set(ctx)
-        try:
+    ctx = Context(reg, None, request)
+    token = current.set(ctx)
+    try:
+        async with ctx.unit_of_work():
+            if request.method not in SAFE_METHODS:
+                ctx.db.info["written"] = True
+            await ctx.authenticate()
             yield ctx
-            if not ctx.memo.get("_rollback"):
-                await db.commit()
-                await ctx.run_on_commit()
-        except BaseException:
-            await db.rollback()
-            ctx.clear_on_commit()
-            raise
-        finally:
-            current.reset(token)
+    finally:
+        current.reset(token)
 
 
 CurrentContext = Annotated[Context, Depends(get_context)]
@@ -70,16 +57,13 @@ def require(perm: object = LOGIN) -> Callable[[CurrentContext], None]:
     list(codes(perm))
 
     def check(ctx: CurrentContext) -> None:
-        if not ctx.has_perm(perm):
-            if not getattr(ctx.user, "id", None):
-                raise HTTPException(401, gettext_noop("Authentication required"))
-            raise HTTPException(403)
+        ctx.require(perm, api=True)
 
     return check
 
 
 class OboxRoute(APIRoute):
-    """FastAPI APIRoute reusing Obox transactional Context, RBAC, Bearer/Session auth, and CSRF."""
+    """FastAPI APIRoute delegating to Obox's single execution pipeline."""
 
     perm: ClassVar[object] = LOGIN
     csrf: ClassVar[bool] = True
@@ -87,35 +71,18 @@ class OboxRoute(APIRoute):
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original = super().get_route_handler()
-        perm = self.perm
-        csrf = self.csrf
-        api = self.api
-        route_name = self.name
+        ep = Endpoint(
+            path=self.path,
+            name=self.name,
+            methods=tuple(self.methods or ()),
+            handler=lambda ctx: original(ctx.request),
+            perm=self.perm,
+            csrf=self.csrf,
+            api=self.api,
+        )
 
         async def handler(request: Request) -> Response:
-            async def run(ctx: Context) -> Response:
-                unsafe = request.method not in SAFE_METHODS
-                if unsafe:
-                    ctx.db.info["written"] = True
-                auth_header = request.headers.get("authorization", "")
-                if auth_header.lower().startswith("bearer "):
-                    if ctx.api_token is None and not await authenticate_bearer(
-                        ctx, auth_header[7:].strip()
-                    ):
-                        raise HTTPException(401, gettext_noop("Invalid or expired API token"))
-                elif not getattr(ctx.user, "id", None):
-                    await identify_session(ctx)
-                if not ctx.has_perm(perm):
-                    if not getattr(ctx.user, "id", None):
-                        if wants_json(request):
-                            raise HTTPException(401, gettext_noop("Authentication required"))
-                        return redirect(ctx, ctx.url("login", next=request.url.path))
-                    raise HTTPException(403)
-                if unsafe and csrf:
-                    await verify_csrf(ctx)
-                return await original(request)
-
-            return await run_request(request, run, name=route_name, api=api)
+            return await execute_request(request, ep)
 
         return handler
 

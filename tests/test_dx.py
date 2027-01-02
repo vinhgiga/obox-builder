@@ -9,6 +9,7 @@ from types import ModuleType
 
 import obox
 import pytest
+import settings
 from checksheet.models import Item
 from obox import (
     Choices,
@@ -27,14 +28,11 @@ from obox import (
     grid,
     route,
 )
-from obox.db import Mapped, Model, col, fk, owned, ref
-from obox.query import Predicate
+from obox.contrib.attachments import attachments
+from obox.data import Mapped, Model, Predicate, col, fk, owned, ref
 from obox.testing import TestApp
 from obox.ui import Button, Group, Inline, Link, Save, SegmentedControl, Select
-from obox.uploads import attachments
 from sqlalchemy import select
-
-import settings
 
 
 class TicketStatus(Choices):
@@ -229,7 +227,7 @@ async def test_choices_and_view_fields_and_layout(monkeypatch, tmp_path):
             assert saved is not None
             assert saved.status is TicketStatus.CLOSED
             assert saved.priority is TicketPriority.LOW
-            from obox.files import Attachment
+            from obox.contrib.attachments import Attachment
 
             att = await db.scalar(select(Attachment))
             assert att is not None

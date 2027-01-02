@@ -22,10 +22,10 @@ from obox import (
     grid,
     route,
 )
-from obox.db import Mapped, Model, col, fk, owned, ref
+from obox.contrib.attachments import attachments
+from obox.data import Mapped, Model, col, fk, owned, ref
 from obox.testing import TestApp
 from obox.ui import Inline, MultiSelect, Select, Stack, TreeSelect
-from obox.uploads import attachments
 from sqlalchemy import select
 
 

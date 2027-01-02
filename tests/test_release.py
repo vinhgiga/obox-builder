@@ -1,15 +1,14 @@
 from datetime import UTC, datetime
 
 import pytest
+import settings
+from obox.contrib.attachments import Attachment
 from obox.core import Context
-from obox.files import Attachment
-from obox.query import Count, Day, Query
+from obox.data import Count, Day, Query
 from sample.models import Category, Entry
 from sample.views import EntryCreate, EntryUpdate
 from sqlalchemy import insert, select
 from test_app import login
-
-import settings
 
 BASE = "/sample/entry"
 DATA = {"category_id": "1", "at": "2026-12-25 00:05"}
@@ -67,7 +66,7 @@ async def test_files(shop, monkeypatch):
 
 
 async def test_scoped_write_and_hook_error(shop, monkeypatch):
-    from obox.services import _SERVICE_REGISTRY, ModelService
+    from obox.data.service import _SERVICE_REGISTRY, ModelService
 
     class EntryScopeService(ModelService[Entry]):
         __abstract__ = True
@@ -145,7 +144,7 @@ async def test_lookup(shop, monkeypatch):
     assert "Category 19999" in (await shop.get(BASE + "/1/update")).text
     assert (await shop.post(url, data={**DATA, "category_id": "30000"})).status_code == 422
 
-    from obox.services import _SERVICE_REGISTRY, ModelService
+    from obox.data.service import _SERVICE_REGISTRY, ModelService
 
     class CategoryScopeService(ModelService[Category]):
         __abstract__ = True

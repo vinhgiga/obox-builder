@@ -147,7 +147,7 @@ async def test_race(client):
 
 async def test_bar_date_filter(client, monkeypatch):
     from checksheet.views import Dashboard
-    from obox.query import Count
+    from obox.data import Count
 
     client.today = date(2026, 12, 1)
     await create(client)

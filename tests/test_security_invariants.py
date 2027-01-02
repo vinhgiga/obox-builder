@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 from obox import DeleteView, DetailView, GridView, ModelService, Settings, UpdateView, route
-from obox.db import Mapped, Model, ModelConfig, col, fk, rel
-from obox.query import where as compile_where
+from obox.data import Mapped, Model, ModelConfig, col, fk, rel
+from obox.data import where as compile_where
 from obox.testing import TestApp
 from sqlalchemy import Integer, String, Uuid, select
 
@@ -272,9 +272,9 @@ async def test_phase6_requirements_background_paginator_policies_and_cache(
     """Covers §2.2: paginator_class, background_over, comment/history policy, cache_ttl."""
     from obox import AnalyticsView, FieldType, grid, register_type
     from obox import ui as c
-    from obox.comments import Comment, add_comment
-    from obox.history import HistoryEntry, record_history
-    from obox.tasks import TaskRecord
+    from obox.contrib.comments import Comment, add_comment
+    from obox.contrib.tasks import TaskRecord
+    from obox.data.history import HistoryEntry, record_history
 
     paginator_calls: list[int] = []
 

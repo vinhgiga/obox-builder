@@ -2,9 +2,8 @@ from datetime import UTC, datetime, time, timedelta
 
 from dateutil.rrule import rrulestr
 from obox import ModelService, ValidationError
-from obox.db import reorder
-from obox.query import Predicate, Today
-from obox.uploads import purge
+from obox.contrib.attachments import purge
+from obox.data import Predicate, Today, reorder
 from sqlalchemy import inspect
 
 from .models import Execution, ExecutionItem, Schedule, Template, TemplateItem
@@ -12,7 +11,7 @@ from .models import Execution, ExecutionItem, Schedule, Template, TemplateItem
 
 class TemplateService(ModelService[Template], model=Template):
     async def before_update(self, obj, data):
-        await self.prepare_orders(self._get_ctx(), obj)
+        await self.prepare_orders(self.ctx, obj)
 
     @staticmethod
     async def prepare_orders(ctx, template):
@@ -35,13 +34,12 @@ class ExecutionService(ModelService[Execution], model=Execution):
     APPROVABLE = PENDING & Predicate({"items": {"some": {}, "every": {"status": {"not": None}}}})
 
     def scope(self, user):
-        ctx = self._get_ctx()
-        if not ctx.has_perm("checksheet.execution.all"):
+        if not self.ctx.has_perm("checksheet.execution.all"):
             return {"created_by_id": user.id}
         return None
 
     async def after_create(self, obj):
-        await self.create_items(self._get_ctx(), obj)
+        await self.create_items(self.ctx, obj)
 
     @staticmethod
     async def create_items(ctx, execution):
@@ -79,10 +77,10 @@ class ExecutionService(ModelService[Execution], model=Execution):
 
 class ScheduleService(ModelService[Schedule], model=Schedule):
     async def after_create(self, obj):
-        await self.generate(self._get_ctx(), obj)
+        await self.generate(self.ctx, obj)
 
     async def before_delete(self, obj):
-        await self.purge_future(self._get_ctx(), obj)
+        await self.purge_future(self.ctx, obj)
     @staticmethod
     async def add_schedules(ctx, queryset, *, template_id, interval_pattern):
         for item in await ctx.db.scalars(queryset):
